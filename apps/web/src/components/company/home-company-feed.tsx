@@ -5,7 +5,7 @@ import { useMemo, useState, useSyncExternalStore } from "react"
 import { ArrowUpRight, ShieldCheck, UserRound } from "lucide-react"
 
 import { WebButton } from "@/components/ui/web-button"
-import { useCompanySearch } from "@/lib/queries/company-search"
+import { useCompanyCatalog } from "@/lib/queries/company-search"
 
 import { CompanyCard } from "./company-card"
 import { CompanyListSkeleton } from "./company-list-skeleton"
@@ -17,7 +17,7 @@ const serverReady = () => false
 
 export function HomeCompanyFeed() {
   const hydrated = useSyncExternalStore(subscribeToHydration, clientReady, serverReady)
-  const { data, isPending, error, refetch } = useCompanySearch()
+  const { data, isPending, error, refetch } = useCompanyCatalog()
   const [visibleCount, setVisibleCount] = useState(6)
   const [activeTab, setActiveTab] = useState<"recommended" | "latest">("recommended")
   const companies = useMemo(() => filterAndSortCompanies(data ?? [], {
@@ -55,7 +55,7 @@ export function HomeCompanyFeed() {
 }
 
 export function HomeCompanySidebar() {
-  const { data = [], isPending, error } = useCompanySearch()
+  const { data = [], isPending, error } = useCompanyCatalog()
   const newlyListed = useMemo(() => filterAndSortCompanies(data.filter((company) => (company.reviewCount ?? 0) === 0), {
     query: "", city: "全部", ratedOnly: false, sort: "recent",
   }).slice(0, 5), [data])

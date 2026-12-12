@@ -1,13 +1,13 @@
 "use client"
 
-import { Suspense, useMemo } from "react"
+import { Suspense, useMemo, useState } from "react"
 import { Building2 } from "lucide-react"
 
 import { CompanyCard } from "@/components/company/company-card"
 import { CompanyListSkeleton } from "@/components/company/company-list-skeleton"
 import { SolidSearchInput } from "@/components/ui/solid-search-input"
-import { useCompanySearch } from "@/lib/queries/company-search"
-import { filterAndSortCompanies, type DirectorySort } from "@/lib/company-directory"
+import { useCompanyCatalog } from "@/lib/queries/company-search"
+import { filterAndSortCompanies, type DirectoryCompany, type DirectorySort } from "@/lib/company-directory"
 import { replaceUrlSearchParams, useUrlSearchParams } from "@/lib/use-url-search-params"
 
 export function CompanyDirectory() {
@@ -28,8 +28,8 @@ function DirectoryResults() {
     replaceUrlSearchParams(next)
   }
   function resetFilters() { replaceUrlSearchParams(new URLSearchParams()) }
-  const { data: companies = [], isPending: loading, error, refetch } = useCompanySearch()
-  const cities = ["全部", ...Array.from(new Set([...companies.map((company) => company.city).filter(Boolean), ...(city === "全部" ? [] : [city])])).sort((a, b) => a.localeCompare(b, "zh-CN"))]
+  const { data: companies = [], isPending: loading, error, refetch } = useCompanyCatalog()
+  const cities = useMemo(() => ["全部", ...Array.from(new Set([...companies.map((company) => company.city).filter(Boolean), ...(city === "全部" ? [] : [city])])).sort((a, b) => a.localeCompare(b, "zh-CN"))], [companies, city])
 
   const filteredCompanies = useMemo(() => filterAndSortCompanies(companies, { query, city, sort, ratedOnly }), [city, companies, query, sort, ratedOnly])
 
@@ -78,11 +78,7 @@ function DirectoryResults() {
 
       <div className="flex flex-wrap items-center justify-between gap-2 py-3"><p className="text-sm text-muted-foreground" aria-live="polite">找到 {filteredCompanies.length} 家公司 · {filteredCompanies.filter((company) => (company.reviewCount ?? 0) > 0).length} 家有评价</p>{(query || city !== "全部" || ratedOnly || sort !== "reviews") && <button type="button" className="min-h-11 text-sm font-medium text-primary-deep underline" onClick={resetFilters}>清除筛选</button>}</div>
       {filteredCompanies.length ? (
-        <div data-testid="company-directory-grid" className="grid gap-3 sm:gap-4 lg:grid-cols-2">
-          {filteredCompanies.map((company) => (
-            <CompanyCard key={company.id} company={company} />
-          ))}
-        </div>
+        <DirectoryCards key={params.toString()} companies={filteredCompanies} />
       ) : (
         <div className="border-y border-border py-12 text-center">
           <Building2 className="mx-auto size-8 text-muted-foreground" />
@@ -92,4 +88,15 @@ function DirectoryResults() {
       )}
     </div>
   )
+}
+
+function DirectoryCards({ companies }: { companies: DirectoryCompany[] }) {
+  const [limit, setLimit] = useState(24)
+  return <>
+    <div data-testid="company-directory-grid" className="grid gap-3 sm:gap-4 lg:grid-cols-2">
+      {companies.slice(0, limit).map(company => <CompanyCard key={company.id} company={company} />)}
+    </div>
+    {limit < companies.length && <button type="button" className="mt-4 min-h-12 w-full rounded-lg border border-border text-sm font-medium"
+      onClick={() => setLimit(value => value + 24)}>查看更多公司（已显示 {limit} / {companies.length}）</button>}
+  </>
 }

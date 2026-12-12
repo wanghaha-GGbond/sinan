@@ -3,6 +3,7 @@
 import { useQuery } from "@tanstack/react-query"
 
 import { searchCompanies } from "@/lib/api/companies"
+import type { DirectoryCompany } from "@/lib/company-directory"
 import type { CompanyListItem } from "@/lib/types"
 
 export type CompanySearchParams = {
@@ -43,5 +44,18 @@ export function useCompanySearch(params: CompanySearchParams = {}, enabled = tru
   return useQuery({
     ...companySearchOptions(params),
     enabled,
+  })
+}
+
+export function useCompanyCatalog() {
+  return useQuery({
+    queryKey: ["companies", "catalog"],
+    queryFn: async ({ signal }): Promise<DirectoryCompany[]> => {
+      const response = await fetch("/api/companies/search?catalog=1", { signal })
+      if (!response.ok) throw new Error(`HTTP ${response.status}`)
+      return (await response.json()).companies
+    },
+    staleTime: 60_000,
+    gcTime: 10 * 60_000,
   })
 }

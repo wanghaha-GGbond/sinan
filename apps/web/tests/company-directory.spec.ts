@@ -27,3 +27,11 @@ test("unattributed review history is not mistaken for a zero-valued independent 
   for (const sort of ["score", "recommendation"] as const) expect(filterAndSortCompanies(companies, { ...filters, sort }).map(c => c.id)).toEqual(["rated", "history"])
   expect(filterAndSortCompanies(companies, filters).map(c => c.id)).toEqual(["history", "rated"])
 })
+
+test("company search reaches the full directory by legal name, code or brand", () => {
+  const target = { ...company("顺丰控股", 0, 0), registeredName: "顺丰控股股份有限公司", aliases: ["顺丰速运", "002352", "SF Express"] }
+  const catalog = [...Array.from({ length: 70 }, (_, i) => company(String(i), 1, 6)), target]
+  for (const query of ["顺丰控股股份有限公司", "顺丰速运", "002352", "sf express"]) {
+    expect(filterAndSortCompanies(catalog, { ...filters, query })).toEqual([target])
+  }
+})

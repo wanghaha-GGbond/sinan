@@ -2,7 +2,14 @@ import type { CompanyListItem } from "./types"
 import { companyRatingSampleCount } from "./company-rating-samples"
 
 export type DirectorySort = "reviews" | "score" | "recommendation" | "recent"
-type DirectoryCompany = Pick<CompanyListItem, "id" | "name" | "shortName" | "englishName" | "aliases" | "industry" | "city" | "createdAt" | "directionScore" | "recommendationRate" | "reviewCount" | "ratingSampleCount">
+export type DirectoryCompany = Pick<CompanyListItem, "id" | "name" | "shortName" | "englishName" | "aliases" | "industry" | "city" | "createdAt" | "directionScore" | "recommendationRate" | "reviewCount" | "ratingSampleCount">
+  & Partial<Pick<CompanyListItem, "registeredName" | "size" | "description" | "highlights">>
+
+export function matchesCompany(company: DirectoryCompany, keyword: string) {
+  return !keyword || [company.name, company.shortName, company.registeredName, company.englishName,
+    company.industry, company.city, ...(company.aliases ?? [])]
+    .some(value => value?.toLowerCase().includes(keyword))
+}
 
 function publicMetric(value: number | undefined, count: number | undefined, maximum: number) {
   return (count ?? 0) > 0 && typeof value === "number" && Number.isFinite(value) && value >= 0 && value <= maximum ? value : -1
@@ -18,16 +25,16 @@ export function filterAndSortCompanies<T extends DirectoryCompany>(
   { query, city, sort, ratedOnly }: { query: string; city: string; sort: DirectorySort; ratedOnly: boolean },
 ): T[] {
   const keyword = query.trim().toLowerCase()
+  const collator = new Intl.Collator("zh-CN")
   return companies.filter((company) =>
     (city === "全部" || company.city === city)
     && (!ratedOnly || (company.reviewCount ?? 0) > 0)
-    && (!keyword || [company.name, company.shortName, company.englishName, company.industry, company.city, ...(company.aliases ?? [])]
-      .some((value) => value?.toLowerCase().includes(keyword))),
+    && matchesCompany(company, keyword)
   ).sort((a, b) => {
     const metric = sort === "score" ? publicMetric(b.directionScore, companyRatingSampleCount(b), 10) - publicMetric(a.directionScore, companyRatingSampleCount(a), 10)
       : sort === "recommendation" ? publicMetric(b.recommendationRate, companyRatingSampleCount(b), 100) - publicMetric(a.recommendationRate, companyRatingSampleCount(a), 100)
       : sort === "recent" ? dateValue(b.createdAt) - dateValue(a.createdAt)
       : (b.reviewCount ?? 0) - (a.reviewCount ?? 0)
-    return metric || a.name.localeCompare(b.name, "zh-CN") || a.id.localeCompare(b.id)
+    return metric || collator.compare(a.name, b.name) || a.id.localeCompare(b.id)
   })
 }

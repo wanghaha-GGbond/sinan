@@ -3,7 +3,8 @@
 import Link from "next/link"
 import { useInfiniteQuery } from "@tanstack/react-query"
 import { useAuth } from "@/lib/auth-context"
-import type { CompanyListItem, ReviewListItem } from "@/lib/types"
+import type { DirectoryCompany } from "@/lib/company-directory"
+import type { ReviewListItem } from "@/lib/types"
 import { CompanyLogo } from "@/components/company/company-logo"
 import { WebButton } from "@/components/ui/web-button"
 import { ZaichangIcon } from "@/components/ui/zaichang-icon"
@@ -11,7 +12,7 @@ import { forumFetch } from "./forum-client"
 
 type ReviewPage = { reviews: ReviewListItem[]; nextCursor: string | null }
 
-export function CompanyReviewFeed({ companyId, companies }: { companyId: string; companies: CompanyListItem[] }) {
+export function CompanyReviewFeed({ companyId, companies }: { companyId: string; companies: DirectoryCompany[] }) {
   const { user, loading } = useAuth()
   const reviews = useInfiniteQuery({
     queryKey: ["community", "company-reviews", user?.id ?? "anonymous", companyId],

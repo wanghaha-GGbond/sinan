@@ -1,3 +1,4 @@
+import { companyScore, companyRecommendation } from "../lib/company-metrics"
 import { useEffect, useState } from "react"
 import { View, Text, StyleSheet, FlatList, TouchableOpacity, ActivityIndicator } from "react-native"
 import { Link, router } from "expo-router"
@@ -38,11 +39,11 @@ export default function SearchScreen() {
         contentContainerStyle={S.list}
         ListHeaderComponent={
           <View style={S.header}>
-            <SolidTopbar back title="搜索公司" subtitle="知道公司名时再搜，推荐流仍是主入口。" />
+            <SolidTopbar back title="搜索公司" subtitle="支持公司全称、简称和证券代码" />
             <IntelNav />
             <View style={S.searchSection}>
               <SolidInput
-                placeholder="搜索公司、行业、城市、岗位..."
+                placeholder="搜索公司、品牌、行业或城市"
                 value={query}
                 onChangeText={setQuery}
                 autoFocus
@@ -97,11 +98,11 @@ function CompanySearchCard({ company }: { company: CompanyListItem }) {
               <Text style={S.name} numberOfLines={1}>{company.shortName ?? company.name}</Text>
               <Text style={S.meta} numberOfLines={1}>{company.industry} · {company.city}</Text>
             </View>
-            <ScoreChip score={company.directionScore ?? 0} compact />
+            <ScoreChip score={companyScore(company)} compact />
           </View>
 
           <View style={S.metrics}>
-            <MetricPill label="推荐入职率" value={`${company.recommendationRate ?? 0}%`} />
+            <MetricPill label="推荐入职率" value={companyRecommendation(company)} />
             <View style={S.salaryPill}>
               <Text style={S.salaryLabel}>公司规模</Text>
               <Text style={S.salaryValue}>{company.size ?? "待补充"}</Text>
@@ -117,7 +118,7 @@ function CompanySearchCard({ company }: { company: CompanyListItem }) {
           </View>
 
           <Text style={S.reviewCount}>{(company.reviewCount ?? 0).toLocaleString()} 条真实体验</Text>
-          {company.description ? <Text style={S.vibe} numberOfLines={2}>{company.description}</Text> : null}
+          {company.description || company.registeredName ? <Text style={S.vibe} numberOfLines={2}>{company.description || company.registeredName}</Text> : null}
           <View style={S.actionRow}>
             <SolidButton title="看这家公司  ›" variant="primary" size="sm" />
           </View>

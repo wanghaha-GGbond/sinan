@@ -12,12 +12,13 @@ import {
 } from "lucide-react"
 
 import { Input } from "@/components/ui/input"
+import { CompanySelect } from "@/components/company/company-select"
 import { WebButton } from "@/components/ui/web-button"
 import { WebSurface } from "@/components/ui/web-surface"
 import { Textarea } from "@/components/ui/textarea"
 import { useAuth } from "@/lib/auth-context"
 import { SessionUnavailable } from "@/components/common/session-unavailable"
-import { useCompanySearch } from "@/lib/queries/company-search"
+import { useCompanyCatalog } from "@/lib/queries/company-search"
 
 type ProofType = "work_email" | "business_document"
 
@@ -29,7 +30,7 @@ export function VerificationForm({
   initialCompanyName: string
 }) {
   const { user, loading, sessionUnavailable } = useAuth()
-  const { data: companyOptions = [] } = useCompanySearch()
+  const { data: companyOptions = [] } = useCompanyCatalog()
   const [companyId, setCompanyId] = useState(initialCompanyId)
   const [companyName, setCompanyName] = useState(initialCompanyName)
   const [applicantName, setApplicantName] = useState("")
@@ -271,23 +272,9 @@ export function VerificationForm({
               <label htmlFor="verification-company" className="mb-1.5 block text-sm font-medium text-foreground">
                 选择公司
               </label>
-              <select
-                id="verification-company"
-                value={companyId}
-                onChange={(event) => chooseCompany(event.target.value)}
-                className="h-11 w-full rounded-lg border border-input bg-card px-3 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
-                required
-              >
-                <option value="">请选择公司</option>
-                {companyId && !companyOptions.some((company) => company.id === companyId) ? (
-                  <option value={companyId}>{companyName}</option>
-                ) : null}
-                {companyOptions.map((company) => (
-                  <option key={company.id} value={company.id}>
-                    {company.name} · {company.city}
-                  </option>
-                ))}
-              </select>
+              <CompanySelect id="verification-company" label="选择公司" companies={companyOptions}
+                value={companyId} onChange={chooseCompany} fallback={companyName}
+                className="h-11 w-full rounded-lg border border-input bg-card px-3 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50" />
             </div>
           </fieldset>
 
