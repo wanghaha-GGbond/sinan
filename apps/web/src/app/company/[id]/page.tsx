@@ -3,6 +3,7 @@ import { ArrowUpRight } from "lucide-react"
 import { notFound } from "next/navigation"
 
 import { CompanyDecisionInsights } from "@/components/company/company-decision-insights"
+import { CompanyDiscussionPreview } from "@/components/company/company-discussion-preview"
 import { CompanyPageHeader } from "@/components/company/company-page-header"
 import { CompanyDimensionSummaryPanel } from "@/components/company/company-dimension-summary"
 import { CompanyEvidenceRail } from "@/components/company/company-evidence-rail"
@@ -56,17 +57,17 @@ export default async function CompanyPage({ params }: { params: Promise<{ id: st
       <div className="mx-auto w-full max-w-page">
       <CompanyPageHeader company={company} active="概览" />
 
-      {reviewCount > 0 ? <div className="mt-8"><CompanyDecisionInsights company={company} /></div> : null}
-
       <div className="mt-8 grid gap-8 min-[1200px]:grid-cols-[minmax(0,1fr)_280px]">
         <div className="min-w-0 rounded-lg border border-border bg-card p-5 sm:p-7">
-          <h2 className="mb-5 text-xl font-semibold">评价概览</h2>
+          <CompanyDiscussionPreview companyId={company.id} />
+          <h2 className="mb-5 mt-6 text-xl font-semibold">评价概览</h2>
           {mappedReviews.length === 0 ? (
             <div className="border-y border-border py-10">
               <h3 className="text-lg font-semibold">暂无评价</h3>
               <Link href={`/submit/review?companyId=${encodeURIComponent(company.id)}`} className="mt-4 inline-flex min-h-11 items-center gap-2 text-sm font-semibold text-primary-deep hover:underline">分享你的经历<ArrowUpRight className="size-4" aria-hidden="true" /></Link>
             </div>
           ) : <div data-testid="company-review-feed" className="min-w-0"><CompanyReviewFeed companyId={company.id} reviews={mappedReviews} reviewCount={company.reviewCount ?? mappedReviews.length} previewLimit={1} /></div>}
+          {reviewCount > 0 ? <div className="mt-6"><CompanyDecisionInsights company={company} /></div> : null}
           <div className="mt-6"><CompanyDimensionSummaryPanel dimensions={company.dimensionSummary} /></div>
           {reviewCount > 0 ? <div className="mt-8">
             <DepartmentInsights insights={departmentInsights} />
