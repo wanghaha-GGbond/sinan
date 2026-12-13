@@ -1,17 +1,22 @@
 import type { NextRequest } from "next/server"
+import { z } from "zod"
 import { forumFiltersSchema, forumPostInput, ForumError } from "@/lib/forum"
 import { getAuthUserFromRequest } from "@/lib/server/auth"
 import { getForumFeed, createForumPost, companyDiscussionPreview } from "@/lib/server/forum-service"
 import { forumRoute, forumJson, readForumJson, limitForumWrite, forumUser } from "@/lib/server/forum-http"
+const companyPreviewParams = z.object({ preview: z.literal("company"), companyId: z.uuid() }).strict()
 export async function GET(request: NextRequest) {
   return forumRoute(async () => {
-    const filters = forumFiltersSchema.safeParse(Object.fromEntries(request.nextUrl.searchParams))
+    const params = Object.fromEntries(request.nextUrl.searchParams)
+    if (params.preview !== undefined) {
+      const preview = companyPreviewParams.safeParse(params)
+      if (!preview.success) throw new ForumError(400, "讨论预览参数无效")
+      const viewer = await getAuthUserFromRequest(request)
+      return forumJson(await companyDiscussionPreview(preview.data.companyId, viewer?.userId))
+    }
+    const filters = forumFiltersSchema.safeParse(params)
     if (!filters.success) throw new ForumError(400, "筛选条件无效")
     const viewer = await getAuthUserFromRequest(request)
-    if (request.nextUrl.searchParams.get("preview") === "company") {
-      if (!filters.data.companyId) throw new ForumError(400, "请选择公司")
-      return forumJson(await companyDiscussionPreview(filters.data.companyId, viewer?.userId))
-    }
     return forumJson(await getForumFeed(filters.data, viewer?.userId))
   })
 }
