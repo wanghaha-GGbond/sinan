@@ -1,3 +1,4 @@
+import { fulfillCompanySearch } from "./directory-fixture"
 import { expect, test } from "@playwright/test"
 import sources from "../src/data/company-logo-sources.json"
 
@@ -26,7 +27,7 @@ for (const theme of ["light", "dark"]) for (const width of [390, 1280]) {
     page.on("request", request => {
       if (request.resourceType() === "image" && !request.url().startsWith("http://127.0.0.1:3108/")) externalImages.push(request.url())
     })
-    await page.route("**/api/companies/search**", route => route.fulfill({ json: { companies } }))
+    await page.route("**/api/companies/search**", route => fulfillCompanySearch(route, { json: { companies } }))
     await page.goto("/companies")
     if (theme === "dark") await expect(page.locator("html")).toHaveClass(/\bdark\b/)
     else await expect(page.locator("html")).not.toHaveClass(/\bdark\b/)
@@ -45,7 +46,7 @@ for (const theme of ["light", "dark"]) for (const width of [390, 1280]) {
 test("missing and unreviewed logos retain non-tracking fallback", async ({ page }) => {
   const source = sources[0]
   await page.route(`**${source.asset}`, route => route.fulfill({ status: 404, body: "missing" }))
-  await page.route("**/api/companies/search**", route => route.fulfill({ json: { companies: [companies[0], { id: "unknown", name: "未知公司", logoUrl: "https://tracker.invalid/pixel", city: "北京", industry: "科技" }] } }))
+  await page.route("**/api/companies/search**", route => fulfillCompanySearch(route, { json: { companies: [companies[0], { id: "unknown", name: "未知公司", logoUrl: "https://tracker.invalid/pixel", city: "北京", industry: "科技" }] } }))
   const requests: string[] = []
   page.on("request", request => requests.push(request.url()))
   await page.goto("/companies")

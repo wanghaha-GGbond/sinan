@@ -1,3 +1,4 @@
+import { fulfillCompanySearch } from "./directory-fixture"
 import { expect, test, type Page } from "@playwright/test"
 
 const companyId = "10000000-0000-4000-8000-000000000001"
@@ -11,7 +12,7 @@ const posts = [
 
 async function fixture(page: Page) {
   await page.route("**/api/auth/me", route => route.fulfill({ json: { user: null } }))
-  await page.route("**/api/companies/search**", route => route.fulfill({ json: { companies } }))
+  await page.route("**/api/companies/search**", route => fulfillCompanySearch(route, { json: { companies } }))
   await page.route("**/api/forum/posts?**", route => route.fulfill({ json: { posts, nextCursor: null } }))
   await page.route(`**/api/forum/posts/${postId}`, route => route.fulfill({ json: { post: posts[0], replies: [], myReplies: [], nextCursor: null } }))
   await page.route("**/api/reviews?**", route => route.fulfill({ json: { reviews: [], nextCursor: null } }))

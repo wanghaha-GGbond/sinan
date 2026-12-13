@@ -66,9 +66,10 @@ export function useCompanySuggestions() {
   })
 }
 
-export function useCompanyCatalog() {
+export function useCompanyCatalog(enabled = true) {
   return useQuery({
     queryKey: catalogKey,
+    enabled,
     queryFn: async ({ signal }): Promise<DirectoryCompany[]> => {
       const response = await fetch("/api/companies/search?catalog=1", { signal })
       if (!response.ok) throw new Error(`HTTP ${response.status}`)
