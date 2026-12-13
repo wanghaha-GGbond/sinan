@@ -8,6 +8,7 @@ import { WebButton } from "@/components/ui/web-button"
 import { Textarea } from "@/components/ui/textarea"
 import { useAuth } from "@/lib/auth-context"
 import { withNext } from "@/lib/navigation"
+import { useUrlSearchParams } from "@/lib/use-url-search-params"
 import { forumCategories, forumPostInput } from "@/lib/forum"
 import type { DirectoryCompany } from "@/lib/company-directory"
 import { forumFetch, forumBody } from "./forum-client"
@@ -19,6 +20,7 @@ export function PostComposer({ companies, companyId = "", returnTo }: { companie
   return <ComposerForm key={user.id + ":" + companyId} companies={companies} initialCompanyId={companyId} />
 }
 function ComposerForm({ companies, initialCompanyId }: { companies: DirectoryCompany[]; initialCompanyId: string }) {
+  const initiallyOpen = useUrlSearchParams().get("compose") === "1"
   const router = useRouter(), busy = useRef(false)
   const submission = useRef<{ signature: string; id: string } | null>(null)
   const [companyId, setCompanyId] = useState(initialCompanyId)
@@ -40,7 +42,7 @@ function ComposerForm({ companies, initialCompanyId }: { companies: DirectoryCom
     finally { busy.current = false; setSaving(false) }
   }
   const field = "min-h-11 w-full rounded-lg border border-input bg-card px-3 text-sm text-foreground focus-visible:outline-2 focus-visible:outline-ring"
-  return <details id="forum-composer" className="scroll-mt-24 border-b border-border">
+  return <details id="forum-composer" open={initiallyOpen || undefined} className="scroll-mt-24 border-b border-border">
     <summary className="flex min-h-20 cursor-pointer list-none items-center gap-3 px-4 py-4 text-sm text-muted-foreground focus-visible:outline-2 focus-visible:outline-ring sm:px-6"><span className="grid size-10 shrink-0 place-items-center rounded-full bg-primary-tint text-primary-deep"><ZaichangIcon name="conversation" /></span><span className="flex-1">今天想聊点什么？</span><span className="text-xs text-primary-deep">发帖</span></summary>
     <form onSubmit={submit} className="grid gap-4 border-t border-border p-5">
       <div className="grid gap-4 sm:grid-cols-2">

@@ -51,6 +51,17 @@ async function blockedCondition(viewer?: string) {
 }
 const companyVisible = and(eq(companies.reviewStatus, "reviewable"), isNull(companies.deletedAt))!
 
+/** A company overview needs titles, not twenty complete posts and their bodies. */
+export async function companyDiscussionPreview(companyId: string, viewer?: string) {
+  const db = await database()
+  const posts = await db.select({ id: forumPosts.id, title: forumPosts.title, category: forumPosts.category })
+    .from(forumPosts).innerJoin(companies, eq(companies.id, forumPosts.companyId))
+    .where(and(companyVisible, eq(forumPosts.companyId, companyId), eq(forumPosts.status, "visible"),
+      isNull(forumPosts.deletedAt), await blockedCondition(viewer)))
+    .orderBy(desc(forumPosts.createdAt), desc(forumPosts.id)).limit(3)
+  return { posts }
+}
+
 export async function getForumFeed(filters: ForumFilters, viewer?: string) {
   if (filters.feed !== "all" && !viewer) throw new ForumError(401, "登录后查看")
   const cursor = parseForumCursor(filters), db = await database()
