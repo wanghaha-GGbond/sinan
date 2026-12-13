@@ -1,3 +1,4 @@
+import { fulfillCompanySearch } from "./directory-fixture"
 import { expect, test, type Page } from "@playwright/test"
 
 const id = "northstar-tech"
@@ -7,7 +8,7 @@ async function fixtures(page: Page, trustLevel?: number) {
   await page.route("**/api/promise-records?**", route => route.fulfill({ json: { records: [] } }))
   await page.route("**/api/companies/search**", route => {
     const q = new URL(route.request().url()).searchParams.get("q") ?? ""
-    return route.fulfill({ json: { companies: !q || company.name.includes(q) ? [company] : [] } })
+    return fulfillCompanySearch(route, { json: { companies: !q || company.name.includes(q) ? [company] : [] } })
   })
 }
 

@@ -1,13 +1,13 @@
 "use client"
 
-import { Suspense, useMemo, useState } from "react"
+import { Suspense } from "react"
+import { keepPreviousData, useQuery } from "@tanstack/react-query"
 import { Building2 } from "lucide-react"
 
 import { CompanyCard } from "@/components/company/company-card"
 import { CompanyListSkeleton } from "@/components/company/company-list-skeleton"
 import { SolidSearchInput } from "@/components/ui/solid-search-input"
-import { useCompanyCatalog } from "@/lib/queries/company-search"
-import { filterAndSortCompanies, type DirectoryCompany, type DirectorySort } from "@/lib/company-directory"
+import { directorySort, type DirectoryPage } from "@/lib/company-directory"
 import { replaceUrlSearchParams, useUrlSearchParams } from "@/lib/use-url-search-params"
 
 export function CompanyDirectory() {
@@ -18,28 +18,36 @@ function DirectoryResults() {
   const params = useUrlSearchParams()
   const query = params.get("q") ?? ""
   const city = params.get("city") || "全部"
-  const requestedSort = params.get("sort") ?? "reviews"
-  const sort: DirectorySort = ["reviews", "score", "recommendation", "recent"].includes(requestedSort) ? requestedSort as DirectorySort : "reviews"
+  const sort = directorySort(params.get("sort"))
+  const requestedPage = Number(params.get("page"))
+  const page = Number.isSafeInteger(requestedPage) && requestedPage > 0 && requestedPage <= 1_000_000 ? requestedPage : 1
   const ratedOnly = params.get("rated") === "1"
   function update(key: string, value: string) {
     const next = new URLSearchParams(window.location.search)
+    if (key !== "page") next.delete("page")
     if (value) next.set(key, value)
     else next.delete(key)
     replaceUrlSearchParams(next)
   }
   function resetFilters() { replaceUrlSearchParams(new URLSearchParams()) }
-  const { data: companies = [], isPending: loading, error, refetch } = useCompanyCatalog()
-  const cities = useMemo(() => ["全部", ...Array.from(new Set([...companies.map((company) => company.city).filter(Boolean), ...(city === "全部" ? [] : [city])])).sort((a, b) => a.localeCompare(b, "zh-CN"))], [companies, city])
-
-  const filteredCompanies = useMemo(() => filterAndSortCompanies(companies, { query, city, sort, ratedOnly }), [city, companies, query, sort, ratedOnly])
-
-  if (loading) {
-    return <CompanyListSkeleton variant="directory" />
-  }
-
-  if (error && !companies.length) {
-    return <div className="border-y border-border py-8 text-sm text-muted-foreground" role="status">公司数据暂时不可用，请稍后再试。<button type="button" className="ml-3 min-h-11 px-3 font-medium text-foreground underline" onClick={() => void refetch()}>重试</button></div>
-  }
+  const result = useQuery({
+    queryKey: ["companies", "directory-page", query.trim(), city, sort, ratedOnly, page],
+    queryFn: async ({ signal }): Promise<DirectoryPage> => {
+      const search = new URLSearchParams({ page: String(page), sort })
+      if (city !== "全部") search.set("city", city)
+      if (query.trim()) search.set("q", query.trim())
+      if (ratedOnly) search.set("rated", "1")
+      const response = await fetch(`/api/companies/search?${search}`, { signal })
+      if (!response.ok) throw new Error(`HTTP ${response.status}`)
+      const data = await response.json() as DirectoryPage
+      if (!Array.isArray(data.companies) || !Array.isArray(data.cities) || !Number.isInteger(data.total))
+        throw new Error("公司目录数据格式有误")
+      return data
+    }, staleTime: 60_000, placeholderData: keepPreviousData, retry: false,
+  })
+  const data = result.isPlaceholderData ? undefined : result.data
+  const cities = ["全部", ...new Set([...(result.data?.cities ?? []), ...(city === "全部" ? [] : [city])])]
+  const filtered = Boolean(query || city !== "全部" || ratedOnly || sort !== "reviews")
 
   return (
     <div data-testid="company-directory">
@@ -76,27 +84,24 @@ function DirectoryResults() {
         </div>
       </div>
 
-      <div className="flex flex-wrap items-center justify-between gap-2 py-3"><p className="text-sm text-muted-foreground" aria-live="polite">找到 {filteredCompanies.length} 家公司 · {filteredCompanies.filter((company) => (company.reviewCount ?? 0) > 0).length} 家有评价</p>{(query || city !== "全部" || ratedOnly || sort !== "reviews") && <button type="button" className="min-h-11 text-sm font-medium text-primary-deep underline" onClick={resetFilters}>清除筛选</button>}</div>
-      {filteredCompanies.length ? (
-        <DirectoryCards key={params.toString()} companies={filteredCompanies} />
+      <div className="flex flex-wrap items-center justify-between gap-2 py-3"><p className="text-sm text-muted-foreground" aria-live="polite">{data && `找到 ${data.total} 家公司 · ${data.ratedCount} 家有评价`}</p>{filtered && <button type="button" className="min-h-11 text-sm font-medium text-primary-deep underline" onClick={resetFilters}>清除筛选</button>}</div>
+      {result.isError ? <div role="status">公司数据暂时不可用，请稍后再试。<button className="min-h-11 px-3 underline" onClick={() => void result.refetch()}>重试</button></div>
+      : !data ? <CompanyListSkeleton variant="directory" /> : data.companies.length ? (
+        <div data-testid="company-directory-grid" className="grid gap-3 sm:gap-4 lg:grid-cols-2">
+          {data.companies.map(company => <CompanyCard key={company.id} company={company} />)}
+        </div>
       ) : (
         <div className="border-y border-border py-12 text-center">
           <Building2 className="mx-auto size-8 text-muted-foreground" />
-          <p className="mt-3 font-semibold text-foreground">{companies.length ? "没有匹配的公司" : "还没有收录的公司"}</p>
-          {companies.length > 0 && <p className="mt-2 text-sm text-muted-foreground">试试其他关键词，或清除上方筛选。</p>}
+          <p className="mt-3 font-semibold text-foreground">{page > 1 ? "本页没有公司" : filtered ? "没有匹配的公司" : "还没有收录的公司"}</p>
+          {filtered && <p className="mt-2 text-sm text-muted-foreground">试试其他关键词，或清除上方筛选。</p>}
         </div>
       )}
+      {(page > 1 || data?.nextPage) ? <nav aria-label="公司目录分页" className="mt-4 flex items-center justify-between gap-3 text-sm">
+        <button type="button" className="min-h-11 rounded-lg border px-4 disabled:opacity-50" disabled={page <= 1} onClick={() => update("page", page === 2 ? "" : String(page - 1))}>上一页</button>
+        <span aria-live="polite">第 {page} 页</span>
+        <button type="button" className="min-h-11 rounded-lg border px-4 disabled:opacity-50" disabled={!data?.nextPage} onClick={() => data?.nextPage && update("page", String(data.nextPage))}>下一页</button>
+      </nav> : null}
     </div>
   )
-}
-
-function DirectoryCards({ companies }: { companies: DirectoryCompany[] }) {
-  const [limit, setLimit] = useState(24)
-  return <>
-    <div data-testid="company-directory-grid" className="grid gap-3 sm:gap-4 lg:grid-cols-2">
-      {companies.slice(0, limit).map(company => <CompanyCard key={company.id} company={company} />)}
-    </div>
-    {limit < companies.length && <button type="button" className="mt-4 min-h-12 w-full rounded-lg border border-border text-sm font-medium"
-      onClick={() => setLimit(value => value + 24)}>查看更多公司（已显示 {limit} / {companies.length}）</button>}
-  </>
 }

@@ -1,3 +1,4 @@
+import { fulfillCompanySearch } from "./directory-fixture"
 import { expect, test } from "@playwright/test"
 
 const widths = [1440, 1280, 768, 390, 375]
@@ -45,7 +46,7 @@ for (const width of widths) {
 }
 
 test("directory filters and handles missing scores without inventing stars", async ({ page }) => {
-  await page.route("**/api/companies/search**", (route) => route.fulfill({ json: { companies: [
+  await page.route("**/api/companies/search**", (route) => fulfillCompanySearch(route, { json: { companies: [
     { id: "empty", name: "暂无样本科技", city: "杭州", industry: "科技", reviewCount: 0, directionScore: 0 },
     { id: "rated", name: "已评价科技", city: "北京", industry: "科技", reviewCount: 10, directionScore: 8 },
   ] } }))

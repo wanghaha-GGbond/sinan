@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto"
-import { eq } from "drizzle-orm"
+import { eq, inArray } from "drizzle-orm"
 import { NextRequest } from "next/server"
 import { expect, test } from "../database-fixture"
 import { db } from "../../src/db/client"
@@ -14,6 +14,31 @@ import { signToken } from "../../src/lib/server/auth"
 
 let companyId = ""
 const ratingAuthorIds: string[] = []
+test("database directory pages are bounded, stable and search every alias before pagination", async () => {
+  const group = randomUUID()
+  const fixtures = Array.from({ length: 32 }, (_, i) => ({
+    name: `${group}-${String(i).padStart(2, "0")}`, city: "上海", industry: "软件",
+    reviewStatus: i === 31 ? "pending_review" as const : "reviewable" as const,
+    aliases: i >= 30 ? [`品牌${group}`, `000002-${group}`] : [],
+  }))
+  const inserted = await db.insert(companies).values(fixtures).returning({ id: companies.id })
+  const get = async (params: Record<string, string>) => {
+    const response = await GET(new NextRequest(`https://example.test/api/companies/search?${new URLSearchParams(params)}`))
+    expect(response.status).toBe(200)
+    return response.json()
+  }
+  try {
+    const first = await get({ page: "1", q: group }), second = await get({ page: "2", q: group })
+    expect(first).toMatchObject({ total: 31, ratedCount: 0, nextPage: 2 })
+    expect(first.companies).toHaveLength(24); expect(second.companies).toHaveLength(7)
+    expect(second.nextPage).toBeNull()
+    expect(new Set([...first.companies, ...second.companies].map(row => row.id)).size).toBe(31)
+    for (const term of fixtures[30].aliases) for (const mode of [{ page: "1", q: term }, { q: term }]) {
+      expect((await get(mode as Record<string, string>)).companies.map((row: { id: string }) => row.id)).toEqual([inserted[30].id])
+    }
+    expect((await get({ page: "1", q: group, rated: "1" })).total).toBe(0)
+  } finally { await db.delete(companies).where(inArray(companies.id, inserted.map(row => row.id))) }
+})
 test.afterEach(async () => {
   if (!companyId) return
   await db.delete(reviews).where(eq(reviews.companyId, companyId))

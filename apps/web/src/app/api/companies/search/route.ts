@@ -6,6 +6,8 @@ import { toPublicCompanyView } from "@/lib/server/company-view"
 import { inferPublicCBTI } from "@/lib/server/company-cbti"
 import { mockCompanyToPublicView } from "@/lib/server/public-company-data"
 import { companies as mockCompanies } from "@/lib/mock-data"
+import { directoryPageSize, directorySort, filterAndSortCompanies } from "@/lib/company-directory"
+import { getDirectoryPage } from "@/lib/server/directory-page"
 
 const publicCacheHeaders = {
   "Cache-Control": "public, max-age=60, stale-while-revalidate=300",
@@ -28,6 +30,10 @@ export async function GET(request: NextRequest) {
   const q = (searchParams.get("q") ?? "").trim()
   const city = searchParams.get("city") ?? undefined
   const industry = searchParams.get("industry") ?? undefined
+  const page = searchParams.has("page") ? Number(searchParams.get("page")) : null
+  const sort = directorySort(searchParams.get("sort")), rated = searchParams.get("rated") === "1"
+  if (page !== null && (!Number.isSafeInteger(page) || page < 1 || page > 1_000_000))
+    return NextResponse.json({ error: "页码无效" }, { status: 400 })
 
   // TODO: includeMySubmissions will be supported once anonymous profile auth is in place
   // const includeMySubmissions = searchParams.get("includeMySubmissions") === "true"
@@ -42,6 +48,14 @@ export async function GET(request: NextRequest) {
       }
 
       const normalizedQuery = q.toLowerCase()
+      if (page !== null) {
+        const all = mockCompanies.map(mockCompanyToPublicView)
+        const rows = filterAndSortCompanies(all, { query: q, city: city || "全部", sort, ratedOnly: rated })
+        const start = (page - 1) * directoryPageSize
+        return NextResponse.json({ companies: rows.slice(start, start + directoryPageSize), total: rows.length,
+          ratedCount: rows.filter(row => (row.reviewCount ?? 0) > 0).length, cities: [...new Set(all.map(row => row.city))].sort(),
+          nextPage: start + directoryPageSize < rows.length ? page + 1 : null }, { headers: publicCacheHeaders })
+      }
       const matchingCompanies = mockCompanies.filter((company) => {
         const matchesQuery = !normalizedQuery || [company.name, company.shortName, company.registeredName, company.englishName, company.city, company.industry, ...(company.alias ?? [])]
           .filter(Boolean)
@@ -56,6 +70,7 @@ export async function GET(request: NextRequest) {
       )
     }
 
+    if (page !== null) return NextResponse.json(await getDirectoryPage(page, q, city || "", sort, rated), { headers: publicCacheHeaders })
     const { db } = await import("@/db/client")
 
     const conditions: ReturnType<typeof and>[] = [
@@ -70,7 +85,7 @@ export async function GET(request: NextRequest) {
       conditions.push(eq(companies.industry, industry))
     }
 
-    // The Web directory filters locally. Send its public card fields only, without
+    // Older catalog consumers still request all public card fields, without
     // applying the mobile autocomplete limit or exposing questionnaire signals.
     if (searchParams.get("catalog") === "1" && !q && !city && !industry) {
       const rows = await db.select({

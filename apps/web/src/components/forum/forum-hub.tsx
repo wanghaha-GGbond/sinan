@@ -34,7 +34,7 @@ function ReviewDiscussions() {
 
 export function ForumHub({ company, directory = false }: { company?: CompanyListItem; directory?: boolean }) {
   const { user, loading } = useAuth(), params = useUrlSearchParams(), client = useQueryClient()
-  const catalog = useCompanyCatalog()
+  const catalog = useCompanyCatalog(!directory)
   const companies = useMemo(() => company && !catalog.data?.some(c => c.id === company.id) ? [company, ...(catalog.data ?? [])] : catalog.data ?? [], [catalog.data, company])
   const companyId = company?.id ?? params.get("companyId") ?? "", selected = companies.find(c => c.id === companyId)
   const feed = params.get("feed") === "mine" ? "mine" : params.get("feed") === "following" ? "following" : "all"

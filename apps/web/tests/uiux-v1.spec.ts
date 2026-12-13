@@ -1,3 +1,4 @@
+import { fulfillCompanySearch } from "./directory-fixture"
 import { expect, test } from "@playwright/test"
 
 test("Zaichang uses Z across navigation and install icons without publishing the slogan", async ({ page, request }) => {
@@ -139,7 +140,7 @@ for (const width of [375, 390, 768, 1280, 1440]) {
 
 test("directory retains filters, ten-point scores, clearing and keyboard navigation", async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 812 })
-  await page.route("**/api/companies/search**", (route) => route.fulfill({ json: { companies: [
+  await page.route("**/api/companies/search**", (route) => fulfillCompanySearch(route, { json: { companies: [
     { id: "empty", name: "暂无样本公司", city: "杭州", industry: "科技", reviewCount: 0, directionScore: 9 },
     { id: "rated", name: "AnExtremelyLongCompanyNameWithoutAnySpacesForLayoutTesting", city: "北京", industry: "科技", reviewCount: 12, directionScore: 8, recommendationRate: 90 },
   ] } }))
@@ -177,7 +178,7 @@ test("integrated community has a real empty state, never demo discussions", asyn
 for (const width of [375, 1280]) {
   test(`PR5 filters integrate with existing real-data directory ${width}px`, async ({ page }, testInfo) => {
     await page.setViewportSize({ width, height: 900 })
-    await page.route("**/api/companies/search**", (route) => route.fulfill({ json: { companies: [
+    await page.route("**/api/companies/search**", (route) => fulfillCompanySearch(route, { json: { companies: [
       { id: "empty", name: "新收录公司", city: "杭州", industry: "科技", reviewCount: 0, directionScore: 10, recommendationRate: 100, createdAt: "2026-10-31", aliases: ["新星"], englishName: "New Star" },
       { id: "rated", name: "真实零分公司", city: "杭州", industry: "科技", reviewCount: 1, directionScore: 0, recommendationRate: 0, createdAt: "2026-01-01" },
     ] } }))
@@ -234,7 +235,7 @@ test("directory loading matches responsive cards and keeps short-page footer at 
   const pending = new Promise<void>((resolve) => { release = resolve })
   await page.route("**/api/companies/search**", async (route) => {
     await pending
-    await route.fulfill({ json: { companies: [] } })
+    await fulfillCompanySearch(route, { json: { companies: [] } })
   })
   try {
     await page.goto("/companies")
@@ -257,7 +258,7 @@ test("directory loading matches responsive cards and keeps short-page footer at 
 
 test("failed catalog has a working retry, not fabricated companies", async ({ page }) => {
   let fail = true
-  await page.route("**/api/companies/search**", (route) => route.fulfill(fail
+  await page.route("**/api/companies/search**", (route) => fulfillCompanySearch(route, fail
     ? { status: 503, json: { error: "unavailable" } }
     : { json: { companies: [{ id: "recovered", name: "重试成功公司", city: "杭州", industry: "科技", reviewCount: 0 }] } }))
   await page.goto("/companies")

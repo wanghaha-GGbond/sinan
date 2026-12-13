@@ -1,3 +1,4 @@
+import { fulfillCompanySearch } from "./directory-fixture"
 import { expect, test, type Page } from "@playwright/test"
 
 const company = (id: string, name: string) => ({
@@ -11,12 +12,12 @@ async function isolateApis(page: Page) {
   await page.route("**/api/forum/posts?**", route => route.fulfill({ json: { posts: [], nextCursor: null } }))
 }
 
-test("community, company discovery, directory and search reuse one catalog request", async ({ page }) => {
+test("discovery reuses its catalog and the directory requests one bounded page", async ({ page }) => {
   await isolateApis(page)
-  let catalogRequests = 0
+  const requests: URLSearchParams[] = []
   await page.route("**/api/companies/search**", (route) => {
-    catalogRequests++
-    return route.fulfill({ json: { companies: catalog } })
+    requests.push(new URL(route.request().url()).searchParams)
+    return fulfillCompanySearch(route, { json: { companies: catalog } })
   })
   await page.goto("/")
   await expect(page.getByRole("heading", { name: "社区", exact: true })).toBeVisible()
@@ -26,7 +27,7 @@ test("community, company discovery, directory and search reuse one catalog reque
   await page.getByTestId("home-recommend-feed").getByRole("link", { name: "全部公司", exact: true }).click()
   await expect(page.getByTestId("company-directory")).toBeVisible()
   await expect(page.getByRole("heading", { name: "测试公司甲" })).toBeVisible()
-  expect(catalogRequests).toBe(1)
+  expect(requests.map(p => [p.get("catalog"), p.get("page")])).toEqual([["1", null], [null, "1"]])
 
   await page.getByRole("link", { name: "返回在场首页" }).click()
   await page.getByRole("navigation", { name: "社区板块" }).getByRole("link", { name: "找公司", exact: true }).click()
@@ -34,7 +35,29 @@ test("community, company discovery, directory and search reuse one catalog reque
   await expect(page.getByRole("button", { name: "测试公司甲", exact: true })).toBeVisible()
   // An empty search must not show the entire catalog as search results.
   await expect(page.getByRole("heading", { name: "测试公司甲" })).toHaveCount(0)
-  expect(catalogRequests).toBe(1)
+  expect(requests).toHaveLength(2)
+})
+
+test("direct directory visit pages without a catalog and resets to page one on alias search", async ({ page }) => {
+  await isolateApis(page)
+  const rows = Array.from({ length: 31 }, (_, i) => ({ ...company(String(i), `公司${String(i).padStart(2, "0")}`), aliases: i === 30 ? ["品牌样例", "000002"] : [] }))
+  const requests: URLSearchParams[] = []
+  await page.route("**/api/companies/search**", route => {
+    requests.push(new URL(route.request().url()).searchParams)
+    return fulfillCompanySearch(route, { json: { companies: rows } })
+  })
+  await page.goto("/companies")
+  await expect(page.getByTestId("company-directory-item")).toHaveCount(24)
+  await page.getByRole("button", { name: "下一页" }).click()
+  await expect(page.getByTestId("company-directory-item")).toHaveCount(7)
+  await expect(page).toHaveURL(/page=2/)
+  for (const term of ["000002", "品牌样例"]) {
+    await page.getByLabel("搜索公司", { exact: true }).fill(term)
+    await expect(page.getByTestId("company-directory-item")).toHaveCount(1)
+    await expect(page.getByTestId("company-directory-item")).toContainText("公司30")
+    await expect(page).not.toHaveURL(/page=2/)
+  }
+  expect(requests.every(p => p.has("page") && !p.has("catalog"))).toBe(true)
 })
 
 test("opening search directly uses bounded suggestions, not the full directory", async ({ page }) => {

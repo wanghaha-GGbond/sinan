@@ -2,6 +2,11 @@ import type { CompanyListItem } from "./types"
 import { companyRatingSampleCount } from "./company-rating-samples"
 
 export type DirectorySort = "reviews" | "score" | "recommendation" | "recent"
+export const directoryPageSize = 24
+export type DirectoryPage = { companies: DirectoryCompany[]; total: number; ratedCount: number; cities: string[]; nextPage: number | null }
+export function directorySort(value: string | null): DirectorySort {
+  return value === "score" || value === "recommendation" || value === "recent" ? value : "reviews"
+}
 export type DirectoryCompany = Pick<CompanyListItem, "id" | "name" | "shortName" | "englishName" | "aliases" | "industry" | "city" | "createdAt" | "directionScore" | "recommendationRate" | "reviewCount" | "ratingSampleCount">
   & Partial<Pick<CompanyListItem, "registeredName" | "size" | "description" | "highlights">>
 
