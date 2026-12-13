@@ -37,6 +37,18 @@ test("community, company discovery, directory and search reuse one catalog reque
   expect(catalogRequests).toBe(1)
 })
 
+test("opening search directly uses bounded suggestions, not the full directory", async ({ page }) => {
+  await isolateApis(page)
+  const requests: string[] = []
+  await page.route("**/api/companies/search**", route => {
+    requests.push(new URL(route.request().url()).search)
+    return route.fulfill({ json: { companies: catalog } })
+  })
+  await page.goto("/search")
+  await expect(page.getByRole("button", { name: "测试公司甲", exact: true })).toBeVisible()
+  expect(requests).toEqual([""])
+})
+
 test("slow searches keep previous cards visible and clearing removes the results", async ({ page }) => {
   await isolateApis(page)
   let finishSecond!: () => void

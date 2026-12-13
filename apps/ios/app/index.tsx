@@ -1,3 +1,4 @@
+import { companyScore } from "../lib/company-metrics"
 import { useEffect, useState } from "react"
 import { ActivityIndicator, ScrollView, StyleSheet, Text, TouchableOpacity, View } from "react-native"
 import { Link } from "expo-router"
@@ -34,7 +35,7 @@ export default function HomeScreen() {
           <View style={S.heroActions}><Link href="/search" asChild><SolidButton title="搜索公司" /></Link><Link href="/research" asChild><SolidButton title="浏览研报" variant="secondary" /></Link></View>
         </SolidCard>
 
-        <Text style={S.sectionTitle}>最新公司</Text>
+        <Text style={S.sectionTitle}>推荐公司</Text>
         {loading ? <ActivityIndicator style={S.loader} color={COLORS.primary} /> : null}
         {error ? <Text style={S.error}>{error}</Text> : null}
         {!loading && !error && companies.length === 0 ? <Text style={S.empty}>首批公司正在审核入库。</Text> : null}
@@ -43,7 +44,7 @@ export default function HomeScreen() {
             <Link key={company.id} href={`/company/${company.id}`} asChild>
               <TouchableOpacity activeOpacity={0.92}>
                 <SolidCard variant="subtle" style={S.card}>
-                  <View style={S.cardHead}><View style={S.cardMain}><Text style={S.name}>{company.shortName ?? company.name}</Text><Text style={S.meta}>{company.industry} · {company.city} · {company.size ?? "规模待补充"}</Text></View><ScoreChip score={company.directionScore ?? 0} /></View>
+                  <View style={S.cardHead}><View style={S.cardMain}><Text style={S.name}>{company.shortName ?? company.name}</Text><Text style={S.meta}>{company.industry} · {company.city} · {company.size ?? "规模待补充"}</Text></View><ScoreChip score={companyScore(company)} /></View>
                   {company.description ? <Text style={S.description} numberOfLines={3}>{company.description}</Text> : null}
                   <View style={S.cardBottom}><Text style={S.reviews}>{company.reviewCount ?? 0} 条公开评价</Text><SolidButton title="看这家公司" size="sm" /></View>
                 </SolidCard>

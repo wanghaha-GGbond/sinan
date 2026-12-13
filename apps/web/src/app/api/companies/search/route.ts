@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import { and, eq, isNull, or, sql } from "drizzle-orm"
 import { companies } from "@/db/schema/companies"
-import { companyStatistics } from "@/lib/server/company-statistics"
+import { companyStatistics, type CompanyStatistics } from "@/lib/server/company-statistics"
 import { toPublicCompanyView } from "@/lib/server/company-view"
 import { inferPublicCBTI } from "@/lib/server/company-cbti"
 import { mockCompanyToPublicView } from "@/lib/server/public-company-data"
@@ -9,6 +9,18 @@ import { companies as mockCompanies } from "@/lib/mock-data"
 
 const publicCacheHeaders = {
   "Cache-Control": "public, max-age=60, stale-while-revalidate=300",
+}
+
+function publicMetrics(aggregate: CompanyStatistics | null) {
+  const ratingSampleCount = Number(aggregate?.ratingCount ?? 0)
+  return {
+    reviewCount: Number(aggregate?.totalCount ?? 0),
+    ratingSampleCount,
+    directionScore: ratingSampleCount ? Number(aggregate?.avgDirection ?? 0) : 0,
+    recommendationRate: ratingSampleCount
+      ? Math.round((Number(aggregate?.recommendCount ?? 0) / ratingSampleCount) * 100)
+      : 0,
+  }
 }
 
 export async function GET(request: NextRequest) {
@@ -31,7 +43,7 @@ export async function GET(request: NextRequest) {
 
       const normalizedQuery = q.toLowerCase()
       const matchingCompanies = mockCompanies.filter((company) => {
-        const matchesQuery = !normalizedQuery || [company.name, company.shortName, company.englishName, ...(company.alias ?? [])]
+        const matchesQuery = !normalizedQuery || [company.name, company.shortName, company.registeredName, company.englishName, company.city, company.industry, ...(company.alias ?? [])]
           .filter(Boolean)
           .some((value) => value?.toLowerCase().includes(normalizedQuery))
         const matchesCity = !city || company.city === city
@@ -58,43 +70,62 @@ export async function GET(request: NextRequest) {
       conditions.push(eq(companies.industry, industry))
     }
 
+    // The Web directory filters locally. Send its public card fields only, without
+    // applying the mobile autocomplete limit or exposing questionnaire signals.
+    if (searchParams.get("catalog") === "1" && !q && !city && !industry) {
+      const rows = await db.select({
+        id: companies.id, name: companies.name, shortName: companies.shortName,
+        registeredName: companies.registeredName, englishName: companies.englishName,
+        aliases: companies.aliases, city: companies.city, industry: companies.industry,
+        createdAt: companies.createdAt, size: companies.size, description: companies.description,
+        statistics: sql<CompanyStatistics | null>`case when ${companies.id} in (
+          select company_id from reviews where status in ('visible', 'limited_visible') and deleted_at is null
+        ) then ${companyStatistics()} end`,
+      }).from(companies).where(and(...conditions))
+        .orderBy(sql`${companies.source} = 'import'`, sql`${companies.createdAt} desc`, companies.id)
+      return NextResponse.json({
+        companies: rows.map(({ statistics, ...company }) => ({
+          ...company, ...(statistics ? publicMetrics(statistics) : {}),
+        })),
+      }, { headers: publicCacheHeaders })
+    }
+
+    // Keep bulk imports from displacing the entire existing suggestion list.
+    const ranking = q ? [] : [sql`${companies.source} = 'import'`]
     if (q) {
-      const pattern = `%${q}%`
-      conditions.push(
-        or(
-          sql`${companies.name} ILIKE ${pattern}`,
-          sql`${companies.shortName} ILIKE ${pattern}`,
-          sql`${companies.registeredName} ILIKE ${pattern}`,
-          sql`${companies.englishName} ILIKE ${pattern}`
-        )!
-      )
+      const pattern = `%${q.replace(/[\\%_]/g, "\\$&")}%`
+      conditions.push(or(
+        sql`${companies.name} ILIKE ${pattern}`,
+        sql`${companies.shortName} ILIKE ${pattern}`,
+        sql`${companies.registeredName} ILIKE ${pattern}`,
+        sql`${companies.englishName} ILIKE ${pattern}`,
+        sql`${companies.city} ILIKE ${pattern}`,
+        sql`${companies.industry} ILIKE ${pattern}`,
+        sql`exists (select 1 from unnest(${companies.aliases}) term where term ilike ${pattern})`,
+      ))
+      ranking.push(sql`case when lower(${companies.name}) = lower(${q})
+        or lower(${companies.shortName}) = lower(${q})
+        or lower(${companies.registeredName}) = lower(${q})
+        or exists (select 1 from unnest(${companies.aliases}) term where lower(term) = lower(${q}))
+        then 0 else 1 end`)
     }
 
     const rows = await db
       .select({ company: companies, statistics: companyStatistics() })
       .from(companies)
       .where(and(...conditions))
-      .orderBy(sql`${companies.createdAt} DESC`)
+      .orderBy(...ranking, sql`${companies.createdAt} DESC`, companies.id)
       .limit(50)
 
     if (!rows.length) return NextResponse.json({ companies: [] }, { headers: publicCacheHeaders })
 
     return NextResponse.json(
       {
-        companies: rows.map(({ company: row, statistics: aggregate }) => {
-          const reviewCount = Number(aggregate?.totalCount ?? 0)
-          const ratingSampleCount = Number(aggregate?.ratingCount ?? 0)
-          return {
-            ...toPublicCompanyView(row),
-            directionScore: ratingSampleCount ? Number(aggregate?.avgDirection ?? 0) : 0,
-            recommendationRate: ratingSampleCount
-              ? Math.round((Number(aggregate?.recommendCount ?? 0) / ratingSampleCount) * 100)
-              : 0,
-            reviewCount,
-            ratingSampleCount,
-            cbti: inferPublicCBTI(aggregate.signals),
-          }
-        }),
+        companies: rows.map(({ company: row, statistics: aggregate }) => ({
+          ...toPublicCompanyView(row),
+          ...publicMetrics(aggregate),
+          cbti: inferPublicCBTI(aggregate.signals),
+        })),
       },
       { headers: publicCacheHeaders },
     )

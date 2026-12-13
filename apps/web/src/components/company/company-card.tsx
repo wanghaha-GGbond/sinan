@@ -4,17 +4,17 @@ import { ArrowRight } from "lucide-react"
 import { CompanyRating, companyDisplayScore } from "./company-rating"
 import { CompanyLogo } from "./company-logo"
 
-import type { CompanyListItem } from "@/lib/api/types"
+import type { DirectoryCompany } from "@/lib/company-directory"
 import type { Company } from "@/lib/types"
 import { companyRatingSampleCount } from "@/lib/company-rating-samples"
 
-type CompanyCardCompany = Company | CompanyListItem
+type CompanyCardCompany = Company | DirectoryCompany
 
 export function CompanyCard({ company, variant = "directory" }: { company: CompanyCardCompany; variant?: "directory" | "feed" }) {
-  const displayName = (company as CompanyListItem).shortName ?? company.name
+  const displayName = company.shortName ?? company.name
   const reviewCount = company.reviewCount ?? 0
   const score = companyDisplayScore(company.directionScore, companyRatingSampleCount(company))
-  const summary = company.description || company.highlights?.slice(0, 2).join(" · ")
+  const summary = company.description || company.highlights?.slice(0, 2).join(" · ") || company.registeredName
   const isFeed = variant === "feed"
 
   return (

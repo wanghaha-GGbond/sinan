@@ -1,3 +1,4 @@
+import { companyScore, companyRecommendation } from "../../../lib/company-metrics"
 import { useEffect, useState } from "react"
 import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from "react-native"
 import { Link, useLocalSearchParams, router } from "expo-router"
@@ -58,14 +59,14 @@ export default function CompanyScreen() {
               <SolidCard variant="elevated" style={S.heroCard}>
                 <Text style={S.title}>{company.shortName ?? company.name}</Text>
                 <Text style={S.meta}>{company.industry} · {company.city} · {company.size ?? "规模待补充"}</Text>
-                {company.description ? <Text style={S.description}>{company.description}</Text> : null}
+                {company.description || company.registeredName ? <Text style={S.description}>{company.description || company.registeredName}</Text> : null}
                 <View style={S.scoreRow}>
                   <View style={S.scoreBlock}>
-                    <Text style={S.score}>{company.directionScore?.toFixed(1) ?? "—"}</Text>
+                    <Text style={S.score}>{companyScore(company)}</Text>
                     <Text style={S.scoreLabel}>方向分</Text>
                   </View>
                   <View style={S.metricBlock}>
-                    <Text style={S.metricValue}>{company.recommendationRate ?? 0}%</Text>
+                    <Text style={S.metricValue}>{companyRecommendation(company)}</Text>
                     <Text style={S.metricLabel}>推荐入职</Text>
                   </View>
                   <View style={S.metricBlock}>

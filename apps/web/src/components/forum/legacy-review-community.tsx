@@ -8,7 +8,7 @@ import { useQuery } from "@tanstack/react-query"
 
 import { WebButton } from "@/components/ui/web-button"
 import { WebEmptyState } from "@/components/ui/web-empty-state"
-import { useCompanySearch } from "@/lib/queries/company-search"
+import { useCompanyCatalog } from "@/lib/queries/company-search"
 import { useAuth } from "@/lib/auth-context"
 import type { CommunityFeedItem } from "@/lib/community-types"
 
@@ -22,7 +22,7 @@ export function LegacyReviewCommunity({ embedded = false }: { embedded?: boolean
   const [type, setType] = useState<"all" | "question" | "supplement">("all")
   const [sort, setSort] = useState<SortKey>("useful")
   const { user, loading: authLoading } = useAuth()
-  const { data: companies = [] } = useCompanySearch()
+  const { data: companies = [] } = useCompanyCatalog()
   const industries = useMemo(() => Array.from(new Set(companies.map((company) => company.industry))).sort(), [companies])
   const cities = useMemo(() => Array.from(new Set(companies.map((company) => company.city))).sort(), [companies])
   const selectedCompany = useMemo(() => companies.find((company) => company.id === selectedCompanyId), [companies, selectedCompanyId])

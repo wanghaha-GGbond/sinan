@@ -5,7 +5,8 @@ import dynamic from "next/dynamic"
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query"
 import { SlidersHorizontal, ChevronDown } from "lucide-react"
 import { useAuth } from "@/lib/auth-context"
-import { useCompanySearch } from "@/lib/queries/company-search"
+import { matchesCompany } from "@/lib/company-directory"
+import { useCompanyCatalog } from "@/lib/queries/company-search"
 import { replaceUrlSearchParams, useUrlSearchParams } from "@/lib/use-url-search-params"
 import { withNext } from "@/lib/navigation"
 import { dialogueEnabled } from "@/lib/dialogue-feature"
@@ -33,7 +34,7 @@ function ReviewDiscussions() {
 
 export function ForumHub({ company, directory = false }: { company?: CompanyListItem; directory?: boolean }) {
   const { user, loading } = useAuth(), params = useUrlSearchParams(), client = useQueryClient()
-  const catalog = useCompanySearch()
+  const catalog = useCompanyCatalog()
   const companies = useMemo(() => company && !catalog.data?.some(c => c.id === company.id) ? [company, ...(catalog.data ?? [])] : catalog.data ?? [], [catalog.data, company])
   const companyId = company?.id ?? params.get("companyId") ?? "", selected = companies.find(c => c.id === companyId)
   const feed = params.get("feed") === "mine" ? "mine" : params.get("feed") === "following" ? "following" : "all"
@@ -60,7 +61,8 @@ export function ForumHub({ company, directory = false }: { company?: CompanyList
     }, getNextPageParam: page => page.nextCursor ?? undefined, staleTime: 0, gcTime: 0, retry: false,
   })
   const rows = Array.from(new Map((posts.data?.pages.flatMap(p => p.posts) ?? []).map(p => [p.id, p])).values())
-  const matching = companies.filter(c => `${c.name} ${c.shortName ?? ""}`.toLowerCase().includes(search.toLowerCase()))
+  const keyword = search.trim().toLowerCase()
+  const matching = useMemo(() => companies.filter(c => matchesCompany(c, keyword)), [companies, keyword])
   function filter(key: string, value: string) { const next = new URLSearchParams(params); if (value) next.set(key, value); else next.delete(key); replaceUrlSearchParams(next) }
   function switchBoard(value: string) {
     if ((params.get("view") ?? "") === value) return
@@ -121,12 +123,13 @@ export function ForumHub({ company, directory = false }: { company?: CompanyList
         <label className="sr-only" htmlFor="forum-company-search">查找公司论坛</label><input id="forum-company-search" value={search} onChange={e => setSearch(e.target.value)} placeholder="查找公司" className="my-3 min-h-11 w-full rounded-lg border border-input bg-card px-3 text-sm outline-none focus-visible:outline-2 focus-visible:outline-ring" />
         <div className="flex flex-col gap-1 pb-1">
           <Link href={companyHref()} className="inline-flex min-h-11 shrink-0 items-center rounded-lg px-2 text-sm hover:bg-muted">全部公司</Link>
-          {(expanded || search ? matching : matching.slice(0, 8)).map(c => <Link key={c.id} href={companyHref(c.id)} aria-current={companyId === c.id ? "page" : undefined} className={`inline-flex min-h-11 shrink-0 items-center gap-2 rounded-lg px-2 text-sm hover:bg-muted ${companyId === c.id ? "bg-primary-tint font-medium text-primary-deep" : ""}`}><CompanyLogo company={c} className="size-7 rounded-md p-1 text-xs sm:size-7" /><span>{c.shortName || c.name}</span></Link>)}
+          {matching.slice(0, expanded || search ? 40 : 8).map(c => <Link key={c.id} href={companyHref(c.id)} aria-current={companyId === c.id ? "page" : undefined} className={`inline-flex min-h-11 shrink-0 items-center gap-2 rounded-lg px-2 text-sm hover:bg-muted ${companyId === c.id ? "bg-primary-tint font-medium text-primary-deep" : ""}`}><CompanyLogo company={c} className="size-7 rounded-md p-1 text-xs sm:size-7" /><span>{c.shortName || c.name}</span></Link>)}
         </div>
+        {(expanded || search) && matching.length > 40 && <Link className="block py-3 text-sm underline" href={`/companies?q=${encodeURIComponent(search)}`}>在目录中查看全部 {matching.length} 家公司</Link>}
         {catalog.isPending && <p role="status" className="py-2 text-xs text-muted-foreground">正在加载公司…</p>}
         {catalog.isError && <button type="button" className="min-h-11 text-sm underline" onClick={() => void catalog.refetch()}>重新加载公司</button>}
         {!catalog.isPending && !catalog.isError && !matching.length && <p className="py-2 text-sm text-muted-foreground">没有匹配的公司</p>}
-        {!search && matching.length > 8 && <button type="button" className="mt-2 min-h-11 text-sm text-primary-deep" onClick={() => setExpanded(!expanded)}>{expanded ? "收起公司" : `查看全部 ${matching.length} 家公司`}</button>}
+        {!search && matching.length > 8 && <button type="button" className="mt-2 min-h-11 text-sm text-primary-deep" onClick={() => setExpanded(!expanded)}>{expanded ? "收起公司" : matching.length > 40 ? "展开更多公司" : `查看全部 ${matching.length} 家公司`}</button>}
         <p className="mt-5 border-t border-border pt-4 text-xs leading-6 text-muted-foreground">讨论具体经历，不公开他人隐私。</p>
         </div>
       </aside>

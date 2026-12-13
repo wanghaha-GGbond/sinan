@@ -23,6 +23,7 @@ test.use({ extraHTTPHeaders: releaseTestProxyHeaders(testClientId, process.env.R
 let inviterId = ""
 let moderatorId = ""
 let companyId = ""
+let companyAlias = ""
 let registeredUserId = ""
 let reviewId = ""
 let inviteCode = ""
@@ -44,6 +45,7 @@ test.beforeAll(async () => {
   const [company] = await db.insert(companies).values({
     name: `Release Company ${suffix}`,
     shortName: `Release ${suffix}`,
+    aliases: [`Alias ${suffix}`],
     city: "上海",
     industry: "软件服务",
     reviewStatus: "reviewable",
@@ -51,6 +53,7 @@ test.beforeAll(async () => {
     description: "隔离公司资料展示验收，不代表真实公司。",
   }).returning({ id: companies.id })
   companyId = company.id
+  companyAlias = `Alias ${suffix}`
 })
 
 test.afterAll(async () => {
@@ -184,6 +187,13 @@ test("邀请注册、评价审核公开和账号注销形成真实数据库闭�
   const publicCompany = (await detailAfterReview.json()).company
   expect(publicCompany.reviewCount).toBe(1)
   expect(publicCompany.directionScore).toBe(8)
+
+  const catalogResponse = await request.get("/api/companies/search?catalog=1")
+  expect(catalogResponse.status()).toBe(200)
+  const catalog = (await catalogResponse.json()).companies
+  expect(catalog).toContainEqual(expect.objectContaining({ id: companyId, reviewCount: 1, directionScore: 8 }))
+  const byAlias = await request.get(`/api/companies/search?q=${encodeURIComponent(companyAlias)}`)
+  expect((await byAlias.json()).companies[0]).toMatchObject({ id: companyId })
 
   const companyPageResponse = await request.get(`/company/${companyId}`)
   expect(companyPageResponse.status()).toBe(200)

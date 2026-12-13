@@ -1,14 +1,14 @@
 "use client"
 
 import Link from "next/link"
-import { Suspense, useEffect, useMemo, useState } from "react"
+import { Suspense, useEffect, useState } from "react"
 import { Search, TrendingUp, ArrowRight } from "lucide-react"
 
 import { CompanyCard } from "@/components/company/company-card"
 import { WebButton } from "@/components/ui/web-button"
 import { WebEmptyState } from "@/components/ui/web-empty-state"
 import { WebSearchField } from "@/components/ui/web-search-field"
-import { useCompanySearch } from "@/lib/queries/company-search"
+import { useCompanySearch, useCompanySuggestions } from "@/lib/queries/company-search"
 import { replaceUrlSearchParams, useUrlSearchParams } from "@/lib/use-url-search-params"
 
 export default function SearchPage() {
@@ -25,17 +25,11 @@ function SearchContent() {
     else next.delete("q")
     replaceUrlSearchParams(next)
   }
-  const catalogQuery = useCompanySearch()
+  const { data: suggestions = [] } = useCompanySuggestions()
   const searchQuery = useCompanySearch(
     { q: debouncedQuery },
     Boolean(debouncedQuery.trim()),
   )
-  const suggestions = useMemo(() => {
-    const names = (catalogQuery.data ?? [])
-      .map((company) => company.shortName || company.name)
-      .filter((name): name is string => Boolean(name))
-    return names.slice(0, 6)
-  }, [catalogQuery.data])
 
   // debounce
   useEffect(() => {
