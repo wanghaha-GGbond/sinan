@@ -1,12 +1,13 @@
-import { and, or, eq, inArray, notInArray, isNull, desc, asc, lt, gt, ilike, sql, type SQL } from "drizzle-orm"
+import { and, or, eq, inArray, isNull, desc, asc, lt, gt, ilike, sql, type SQL } from "drizzle-orm"
 import { forumPosts, forumReplies, forumVotes, forumFollows, forumReports, forumModerationEvents } from "@/db/schema/forum"
 import { companies } from "@/db/schema/companies"
 import { users } from "@/db/schema/users"
 import { ForumError, forumCursor, parseForumCursor, forumSearchPattern, type ForumFilters, type ForumPost, type ForumReply } from "@/lib/forum"
 import { hasSensitive, hasAttackWord } from "@/lib/content-guard"
-import { getBlockedReviewAuthorKeys } from "./public-review-query"
+import { alias } from "drizzle-orm/pg-core"
+import { notifyForumDecision, unblocked } from "./forum-inbox"
 import type { z } from "zod"
-import type { forumPostInput } from "@/lib/forum"
+import type { feedbackLabels, forumPostInput } from "@/lib/forum"
 
 type Database = typeof import("@/db/client").db
 type Tx = Parameters<Parameters<Database["transaction"]>[0]>[0]
@@ -30,8 +31,9 @@ function safeContent(text: string) {
   if (hasSensitive(text) || hasAttackWord(text)) throw new ForumError(400, "请移除隐私信息或攻击性表达后再提交")
 }
 const usefulCount = sql<number>`(select count(*)::integer from forum_votes v where v.post_id = ${forumPosts.id})`
-const replyCount = sql<number>`(select count(*)::integer from forum_replies r where r.post_id = ${forumPosts.id} and r.status = 'visible' and r.deleted_at is null)`
+
 function fields(viewer?: string) {
+  const replyCount = sql<number>`(select count(*)::integer from forum_replies r where r.post_id = ${forumPosts.id} and r.status = 'visible' and r.deleted_at is null and ${unblocked(viewer, sql`r.author_user_id`) ?? sql`true`})`
   return { row: forumPosts, companyName: companies.name, usefulCount, replyCount,
     isUseful: viewer ? sql<boolean>`exists(select 1 from forum_votes v where v.post_id = ${forumPosts.id} and v.user_id = ${viewer}::uuid)` : sql<boolean>`false` }
 }
@@ -45,11 +47,17 @@ function replyView(r: typeof forumReplies.$inferSelect, author: string | null, v
   return { id: r.id, content: r.content, status: r.status, authorLabel: "匿名成员", isMine: Boolean(viewer && r.authorUserId === viewer),
     isPostAuthor: Boolean(author && r.authorUserId === author), createdAt: r.createdAt.toISOString() }
 }
-async function blockedCondition(viewer?: string) {
-  const blocked = await getBlockedReviewAuthorKeys(viewer)
-  return blocked.userIds.size ? or(isNull(forumPosts.authorUserId), notInArray(forumPosts.authorUserId, [...blocked.userIds])) : undefined
-}
 const companyVisible = and(eq(companies.reviewStatus, "reviewable"), isNull(companies.deletedAt))!
+
+// Unpersonalized projection for crawlers and share cards. No privileged author preview.
+export async function publicForumCard(id: string) {
+  const db = await database()
+  const [card] = await db.select({ title: forumPosts.title, company: companies.name })
+    .from(forumPosts).innerJoin(companies, eq(companies.id, forumPosts.companyId))
+    .where(and(eq(forumPosts.id, id), companyVisible, isNull(forumPosts.deletedAt), eq(forumPosts.status, "visible")))
+    .limit(1)
+  return card ?? null
+}
 
 /** A company overview needs titles, not twenty complete posts and their bodies. */
 export async function companyDiscussionPreview(companyId: string, viewer?: string) {
@@ -57,7 +65,7 @@ export async function companyDiscussionPreview(companyId: string, viewer?: strin
   const posts = await db.select({ id: forumPosts.id, title: forumPosts.title, category: forumPosts.category })
     .from(forumPosts).innerJoin(companies, eq(companies.id, forumPosts.companyId))
     .where(and(companyVisible, eq(forumPosts.companyId, companyId), eq(forumPosts.status, "visible"),
-      isNull(forumPosts.deletedAt), await blockedCondition(viewer)))
+      isNull(forumPosts.deletedAt), unblocked(viewer, forumPosts.authorUserId)))
     .orderBy(desc(forumPosts.createdAt), desc(forumPosts.id)).limit(3)
   return { posts }
 }
@@ -65,7 +73,7 @@ export async function companyDiscussionPreview(companyId: string, viewer?: strin
 export async function getForumFeed(filters: ForumFilters, viewer?: string) {
   if (filters.feed !== "all" && !viewer) throw new ForumError(401, "登录后查看")
   const cursor = parseForumCursor(filters), db = await database()
-  const conditions: (SQL | undefined)[] = [companyVisible, isNull(forumPosts.deletedAt), await blockedCondition(viewer)]
+  const conditions: (SQL | undefined)[] = [companyVisible, isNull(forumPosts.deletedAt), unblocked(viewer, forumPosts.authorUserId)]
   if (filters.companyId) conditions.push(eq(forumPosts.companyId, filters.companyId))
   if (filters.category) conditions.push(eq(forumPosts.category, filters.category))
   if (filters.q) {
@@ -84,23 +92,40 @@ export async function getForumFeed(filters: ForumFilters, viewer?: string) {
   return { posts: page.map(r => postView(r, viewer)), nextCursor: rows.length > 20 && last ? forumCursor(filters, { id: last.row.id, createdAt: last.row.createdAt, usefulCount: Number(last.usefulCount) }) : null }
 }
 
-export async function getForumDetail(id: string, viewer?: string, cursor?: string) {
+export async function getForumDetail(id: string, viewer?: string, cursor?: string, focus?: string) {
   const db = await database()
   const [item] = await db.select(fields(viewer)).from(forumPosts).innerJoin(companies, eq(companies.id, forumPosts.companyId))
-    .where(and(eq(forumPosts.id, id), isNull(forumPosts.deletedAt), companyVisible, await blockedCondition(viewer),
+    .where(and(eq(forumPosts.id, id), isNull(forumPosts.deletedAt), companyVisible, unblocked(viewer, forumPosts.authorUserId),
       viewer ? or(eq(forumPosts.status, "visible"), eq(forumPosts.authorUserId, viewer)) : eq(forumPosts.status, "visible"))).limit(1)
   if (!item) throw new ForumError(404, "帖子不存在或暂不可见")
   const replyFilters: ForumFilters = { companyId: id, feed: "all", sort: "latest", cursor }
   const position = parseForumCursor(replyFilters)
-  const blocked = await getBlockedReviewAuthorKeys(viewer)
-  const rows = await db.select().from(forumReplies).where(and(eq(forumReplies.postId, id), eq(forumReplies.status, "visible"), isNull(forumReplies.deletedAt),
-    blocked.userIds.size ? or(isNull(forumReplies.authorUserId), notInArray(forumReplies.authorUserId, [...blocked.userIds])) : undefined,
-    position ? or(gt(forumReplies.createdAt, position.date), and(eq(forumReplies.createdAt, position.date), gt(forumReplies.id, position.id))) : undefined,
-  )).orderBy(asc(forumReplies.createdAt), asc(forumReplies.id)).limit(51)
-  const my = viewer ? await db.select().from(forumReplies).where(and(eq(forumReplies.postId, id), eq(forumReplies.authorUserId, viewer),
-    inArray(forumReplies.status, ["pending_review", "hidden", "rejected"]), isNull(forumReplies.deletedAt))).orderBy(desc(forumReplies.createdAt)).limit(20) : []
-  const last = rows[49]
-  return { post: postView(item, viewer), replies: rows.slice(0, 50).map(r => replyView(r, item.row.authorUserId, viewer)),
+  const parent = alias(forumReplies, "quoted")
+  const visible = and(eq(forumReplies.postId, id), eq(forumReplies.status, "visible"), isNull(forumReplies.deletedAt),
+    unblocked(viewer, forumReplies.authorUserId))
+  // Join the current public parent instead of saving a copy of a possibly withdrawn reply.
+  const query = () => db.select({ reply: forumReplies, parentId: parent.id,
+    excerpt: sql<string | null>`left(${parent.content}, 80)`, parentAuthor: parent.authorUserId })
+    .from(forumReplies).leftJoin(parent, and(eq(parent.id, forumReplies.parentReplyId),
+      eq(parent.postId, forumReplies.postId), eq(parent.status, "visible"), isNull(parent.deletedAt), unblocked(viewer, parent.authorUserId)))
+  const [rows, my, focused] = await Promise.all([
+    query().where(and(visible, position ? or(gt(forumReplies.createdAt, position.date),
+      and(eq(forumReplies.createdAt, position.date), gt(forumReplies.id, position.id))) : undefined))
+      .orderBy(asc(forumReplies.createdAt), asc(forumReplies.id)).limit(51),
+    viewer && !cursor ? db.select().from(forumReplies).where(and(eq(forumReplies.postId, id), eq(forumReplies.authorUserId, viewer),
+      inArray(forumReplies.status, ["pending_review", "hidden", "rejected"]), isNull(forumReplies.deletedAt)))
+      .orderBy(...(focus ? [sql`(${forumReplies.id} = ${focus}::uuid) desc`] : []),
+        desc(forumReplies.createdAt), desc(forumReplies.id)).limit(20) : [],
+    focus && !cursor ? query().where(and(visible, eq(forumReplies.id, focus))).limit(1) : [],
+  ])
+  const view = (row: typeof rows[number]): ForumReply => ({
+    ...replyView(row.reply, item.row.authorUserId, viewer),
+    parent: row.parentId && row.excerpt ? { id: row.parentId, excerpt: row.excerpt,
+      isPostAuthor: !!row.parentAuthor && row.parentAuthor === item.row.authorUserId } : null,
+  })
+  const last = rows[49]?.reply
+  return { post: postView(item, viewer), replies: rows.slice(0, 50).map(view),
+    focusedReply: focused[0] ? view(focused[0]) : null,
     myReplies: my.map(r => replyView(r, item.row.authorUserId, viewer)), nextCursor: rows.length > 50 && last ? forumCursor(replyFilters, { ...last, usefulCount: 0 }) : null }
 }
 
@@ -122,16 +147,25 @@ async function lockedPost(tx: Tx, id: string, requirePublicCompany = true) {
   if (requirePublicCompany) await publicCompany(tx, post.companyId)
   return post
 }
-export async function replyToForum(userId: string, id: string, content: string, requestId: string) {
+export async function replyToForum(userId: string, id: string, content: string, requestId: string, parentReplyId?: string) {
   safeContent(content)
   const db = await database()
   return db.transaction(async tx => {
     await activeUser(tx, userId); const post = await lockedPost(tx, id)
     if (post.status !== "visible") throw new ForumError(404, "帖子暂不可回复")
-    const [reply] = await tx.insert(forumReplies).values({ postId: id, authorUserId: userId, content, requestId, status: "pending_review" }).onConflictDoNothing().returning({ id: forumReplies.id, status: forumReplies.status })
+    const [available] = await tx.select({ id: forumPosts.id }).from(forumPosts)
+      .where(and(eq(forumPosts.id, id), unblocked(userId, forumPosts.authorUserId))).limit(1)
+    if (!available) throw new ForumError(404, "帖子暂不可回复")
+    if (parentReplyId) {
+      const [parent] = await tx.select({ id: forumReplies.id }).from(forumReplies).where(and(
+        eq(forumReplies.id, parentReplyId), eq(forumReplies.postId, id), eq(forumReplies.status, "visible"),
+        isNull(forumReplies.deletedAt), unblocked(userId, forumReplies.authorUserId))).limit(1)
+      if (!parent) throw new ForumError(404, "这条回复已不可见，请取消引用后重试")
+    }
+    const [reply] = await tx.insert(forumReplies).values({ postId: id, parentReplyId, authorUserId: userId, content, requestId, status: "pending_review" }).onConflictDoNothing().returning({ id: forumReplies.id, status: forumReplies.status })
     if (reply) return reply
     const [existing] = await tx.select().from(forumReplies).where(and(eq(forumReplies.authorUserId, userId), eq(forumReplies.requestId, requestId))).limit(1)
-    if (!existing || existing.deletedAt || existing.postId !== id || existing.content !== content) throw new ForumError(409, "提交编号已使用，请刷新后重试")
+    if (!existing || existing.deletedAt || existing.postId !== id || existing.parentReplyId !== (parentReplyId ?? null) || existing.content !== content) throw new ForumError(409, "提交编号已使用，请刷新后重试")
     return { id: existing.id, status: existing.status }
   })
 }
@@ -212,7 +246,7 @@ export async function getForumQueue() {
     postId: post.id, companyName: name, title: post.title, content: report.replyId ? reply?.content ?? "已删除" : post.content, status: reply?.status ?? post.status, reason: report.reason }))
   return { pending, reported }
 }
-export async function moderateForum(moderator: string, data: { kind: "post" | "reply"; id: string; postId: string; status: "visible" | "hidden" | "rejected"; expectedStatus: string; reason: string }) {
+export async function moderateForum(moderator: string, data: { kind: "post" | "reply"; id: string; postId: string; status: "visible" | "hidden" | "rejected"; expectedStatus: string; reason: string; feedback?: keyof typeof feedbackLabels }) {
   const db = await database()
   return db.transaction(async tx => {
     await activeUser(tx, moderator, true); const post = await lockedPost(tx, data.postId, data.status === "visible")
@@ -227,6 +261,7 @@ export async function moderateForum(moderator: string, data: { kind: "post" | "r
     if (!["pending_review", "visible", "hidden", "rejected"].includes(target.status)) throw new ForumError(409, "内容状态已变化")
     if (data.kind === "reply") await tx.update(forumReplies).set({ status: data.status }).where(eq(forumReplies.id, data.id))
     else await tx.update(forumPosts).set({ status: data.status, updatedAt: new Date() }).where(eq(forumPosts.id, data.id))
+    if (target.status !== data.status) await notifyForumDecision(tx, post, reply, data.status, data.feedback)
     await tx.insert(forumModerationEvents).values({ postId: post.id, replyId: data.kind === "reply" ? data.id : null, actorUserId: moderator,
       fromStatus: target.status, toStatus: data.status, reason: data.reason })
     await tx.update(forumReports).set({ resolvedAt: new Date() }).where(and(eq(forumReports.postId, post.id),

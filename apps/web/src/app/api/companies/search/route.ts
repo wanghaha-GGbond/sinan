@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server"
+import { z } from "zod"
 import { and, eq, isNull, or, sql } from "drizzle-orm"
 import { companies } from "@/db/schema/companies"
 import { companyStatistics, type CompanyStatistics } from "@/lib/server/company-statistics"
@@ -28,6 +29,10 @@ function publicMetrics(aggregate: CompanyStatistics | null) {
 export async function GET(request: NextRequest) {
   const { searchParams } = new URL(request.url)
   const q = (searchParams.get("q") ?? "").trim()
+  const picker = searchParams.get("picker") === "1"
+  const id = picker ? searchParams.get("id") : null
+  if (picker && (q.length > 80 || (id !== null && !z.uuid().safeParse(id).success)))
+    return NextResponse.json({ error: "公司查询参数无效" }, { status: 400 })
   const city = searchParams.get("city") ?? undefined
   const industry = searchParams.get("industry") ?? undefined
   const page = searchParams.has("page") ? Number(searchParams.get("page")) : null
@@ -65,7 +70,7 @@ export async function GET(request: NextRequest) {
         return matchesQuery && matchesCity && matchesIndustry
       })
       return NextResponse.json(
-        { companies: matchingCompanies.map(mockCompanyToPublicView) },
+        { companies: (picker ? matchingCompanies.filter(c => !id || id === c.id).slice(0, 12) : matchingCompanies).map(mockCompanyToPublicView) },
         { headers: publicCacheHeaders },
       )
     }
@@ -125,6 +130,14 @@ export async function GET(request: NextRequest) {
         then 0 else 1 end`)
     }
 
+    // The discussion picker needs company labels, not the directory or a ratings aggregation.
+    if (picker) {
+      if (id) conditions.push(eq(companies.id, id))
+      const rows = await db.select({ id: companies.id, name: companies.name, shortName: companies.shortName, city: companies.city })
+        .from(companies).where(and(...conditions))
+        .orderBy(...ranking, sql`${companies.createdAt} DESC`, companies.id).limit(12)
+      return NextResponse.json({ companies: rows }, { headers: publicCacheHeaders })
+    }
     const rows = await db
       .select({ company: companies, statistics: companyStatistics() })
       .from(companies)

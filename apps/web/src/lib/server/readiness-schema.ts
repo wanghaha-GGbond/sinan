@@ -16,8 +16,8 @@ export async function verifyReadinessSchema(execute: (query: SQL) => Promise<{ r
       p.day, p.energy, p.pressure, p.work_minutes, p.company_id, p.end_minute
     from users u, password_reset_tokens t, security_rate_limits r, registration_codes c, pulse_checkins p where false
   `)
-  await execute(sql`select f.status, f.company_id, f.request_id, r.post_id, r.request_id, v.user_id, s.company_id, p.reason, e.to_status
-    from forum_posts f, forum_replies r, forum_votes v, forum_follows s, forum_reports p, forum_moderation_events e where false`)
+  await execute(sql`select f.status, f.company_id, f.request_id, r.post_id, r.request_id, r.parent_reply_id, v.user_id, s.company_id, p.reason, e.to_status, n.recipient_id, n.read_at, n.feedback
+    from forum_posts f, forum_replies r, forum_votes v, forum_follows s, forum_reports p, forum_moderation_events e, forum_notifications n where false`)
   await execute(sql`select s.status, s.request_id, s.guest_consent_confirmed, s.recap_consent_confirmed, s.private_instructions,
     s.selection_mode, s.min_bid_points, s.points_settled_at, a.user_id, a.request_id, a.question, a.status, a.bid_points, a.points_state, e.actor_user_id
     from dialogue_sessions s, dialogue_applications a, dialogue_audit_events e where false`)

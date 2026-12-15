@@ -204,6 +204,13 @@
       "when": 1797033600000,
       "tag": "0028_expand_company_directory",
       "breakpoints": true
+    },
+    {
+      "idx": 29,
+      "version": "7",
+      "when": 1797292800000,
+      "tag": "0029_forum_conversations",
+      "breakpoints": true
     }
   ]
 }

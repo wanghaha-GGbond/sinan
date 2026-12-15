@@ -33,8 +33,15 @@ test("database directory pages are bounded, stable and search every alias before
     expect(first.companies).toHaveLength(24); expect(second.companies).toHaveLength(7)
     expect(second.nextPage).toBeNull()
     expect(new Set([...first.companies, ...second.companies].map(row => row.id)).size).toBe(31)
-    for (const term of fixtures[30].aliases) for (const mode of [{ page: "1", q: term }, { q: term }]) {
-      expect((await get(mode as Record<string, string>)).companies.map((row: { id: string }) => row.id)).toEqual([inserted[30].id])
+    const picker = await get({ picker: "1", q: group })
+    expect(picker.companies).toHaveLength(12)
+    expect(Object.keys(picker.companies[0]).sort()).toEqual(["city", "id", "name", "shortName"])
+    expect((await get({ picker: "1", id: inserted[31].id })).companies).toEqual([])
+    for (const term of fixtures[30].aliases) {
+      const modes: Record<string, string>[] = [{ page: "1", q: term }, { q: term }, { picker: "1", q: term }]
+      for (const mode of modes) {
+        expect((await get(mode)).companies.map((row: { id: string }) => row.id)).toEqual([inserted[30].id])
+      }
     }
     expect((await get({ page: "1", q: group, rated: "1" })).total).toBe(0)
   } finally { await db.delete(companies).where(inArray(companies.id, inserted.map(row => row.id))) }

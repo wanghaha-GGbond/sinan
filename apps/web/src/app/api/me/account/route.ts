@@ -2,7 +2,7 @@ import { and, asc, count, eq, inArray, isNull, or, sql } from "drizzle-orm"
 import { NextRequest, NextResponse } from "next/server"
 
 import { users } from "@/db/schema/users"
-import { forumPosts, forumReplies, forumVotes, forumFollows, forumReports } from "@/db/schema/forum"
+import { forumPosts, forumReplies, forumVotes, forumFollows, forumReports, forumNotifications } from "@/db/schema/forum"
 import { pulseCheckins } from "@/db/schema/pulse-checkins"
 import { dialogueApplications, dialogueSessions, dialogueAuditEvents } from "@/db/schema/dialogues"
 import { passwordResetTokens } from "@/db/schema/password-reset-tokens"
@@ -64,6 +64,7 @@ export async function DELETE(request: NextRequest) {
       await tx.delete(dialogueApplications).where(eq(dialogueApplications.userId, authUser.userId))
       await tx.update(dialogueSessions).set({ createdBy: null }).where(eq(dialogueSessions.createdBy, authUser.userId))
       await tx.update(dialogueAuditEvents).set({ actorUserId: null }).where(eq(dialogueAuditEvents.actorUserId, authUser.userId))
+      await tx.delete(forumNotifications).where(eq(forumNotifications.recipientId, authUser.userId))
       await tx.delete(forumFollows).where(eq(forumFollows.userId, authUser.userId))
       await tx.delete(forumVotes).where(eq(forumVotes.userId, authUser.userId))
       await tx.update(forumReports).set({ reporterUserId: null }).where(eq(forumReports.reporterUserId, authUser.userId))
