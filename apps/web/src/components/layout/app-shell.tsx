@@ -9,6 +9,7 @@ import { WebNav } from "@/components/ui/web-nav"
 import { ThemeToggle } from "@/components/ui/theme-toggle"
 import { mainNavigation } from "@/lib/app-navigation"
 import { useAuth } from "@/lib/auth-context"
+import { ForumBell } from "@/components/forum/forum-bell"
 
 function MainNav() {
   const pathname = usePathname()
@@ -24,6 +25,7 @@ function MainNav() {
           <ThemeToggle />
           {user ? (
             <>
+              <ForumBell userId={user.id} />
               <WebButton asChild variant="quiet" className="min-h-11 lg:hidden" aria-label="个人主页">
                 <Link href="/me">个人主页</Link>
               </WebButton>

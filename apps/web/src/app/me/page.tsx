@@ -414,6 +414,7 @@ function MeContent({
 
       {pulseEnabled ? <MyWorkRecords /> : null}
       <nav aria-label="我的社区" className="flex flex-wrap gap-2 text-sm">
+        <WebButton asChild variant="secondary"><Link href="/me/notifications">消息与审核结果</Link></WebButton>
         <WebButton asChild variant="secondary"><Link href="/community?feed=mine">我的帖子</Link></WebButton>
         <WebButton asChild variant="secondary"><Link href="/community?feed=following">关注的公司动态</Link></WebButton>
         {dialogueEnabled({ NEXT_PUBLIC_DIALOGUE_ENABLED: process.env.NEXT_PUBLIC_DIALOGUE_ENABLED }) ? <WebButton asChild variant="secondary"><Link href="/me/dialogues">我的对话报名</Link></WebButton> : null}

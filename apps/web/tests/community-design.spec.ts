@@ -34,9 +34,9 @@ for (const width of [320, 390, 1280]) for (const theme of ["light", "dark"]) {
     await expect.poll(() => icon.evaluate(element => element instanceof SVGGraphicsElement ? element.getBBox().width : 0)).toBeGreaterThan(0)
     if (width < 1024) {
       await expect(page.getByLabel("查找公司论坛", { exact: true })).toBeHidden()
-      await page.getByRole("button", { name: "找公司", exact: true }).click()
-      await expect(page.getByLabel("查找公司论坛", { exact: true })).toBeVisible()
-      await page.getByRole("button", { name: "找公司", exact: true }).click()
+      await expect(page.getByRole("button", { name: "找公司", exact: true })).toHaveCount(0)
+      await expect(page.getByRole("link", { name: "找公司", exact: true })).toHaveCount(1)
+      await expect(page.getByRole("heading", { name: posts[0].title })).toBeInViewport()
     } else await expect(page.getByLabel("查找公司论坛", { exact: true })).toBeVisible()
     await expect(page.getByRole("navigation", { name: "社区板块" }).getByRole("link", { name: "聊工作" })).toHaveAttribute("aria-current", "page")
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)

@@ -145,3 +145,73 @@ test("follow and vote failures never show success; successful follow is persiste
   const vote = page.getByRole("button", { name: "赞同 · 0", exact: true }); await vote.click()
   await expect(page.getByText("点赞暂时不可用", { exact: true })).toBeVisible(); await expect(vote).toHaveAttribute("aria-pressed", "false")
 })
+
+test("the home feed does not wait for auth or download company data to render posts", async ({ page }) => {
+  const requests: string[] = []
+  await fixture(page)
+  let finish!: () => void
+  const auth = new Promise<void>(resolve => { finish = resolve })
+  await page.route("**/api/auth/me", async r => { await auth; await r.fulfill({ json: { user: null } }) })
+  page.on("request", r => { if (r.url().includes("/api/companies/search")) requests.push(r.url()) })
+  try {
+    await page.goto("/", { waitUntil: "domcontentloaded" })
+    await expect(page.getByTestId("forum-post")).toBeVisible()
+    expect(requests).toEqual([])
+  } finally { finish() }
+  await page.locator("#forum-composer summary").click()
+  await expect(page.getByLabel("发帖公司", { exact: true })).toBeVisible()
+  await page.getByRole("searchbox", { name: "按品牌、公司或证券代码查找" }).fill("000002")
+  await expect.poll(() => requests.some(url => new URL(url).searchParams.get("q") === "000002")).toBe(true)
+  expect(requests.every(url => new URL(url).searchParams.get("picker") === "1")).toBe(true)
+})
+
+test("guest composer passes a single draft through sign-in, scoped to the company, with no auto-post", async ({ page }) => {
+  await fixture(page)
+  const title = "请问周末调休方便吗？", content = "想知道团队是怎么安排加班和调休的。"
+  let posts = 0
+  await page.route("**/api/forum/posts", route => { posts++; return route.abort() })
+  await page.goto(`/community?companyId=${companyId}`)
+  await page.locator("#forum-composer summary").click()
+  await page.getByLabel("标题", { exact: true }).fill(title)
+  await page.getByLabel("正文", { exact: true }).fill(content)
+  await page.getByRole("button", { name: "登录并保留草稿" }).click()
+  await page.waitForURL(/\/login\?next=/)
+  const next = new URL(page.url()).searchParams.get("next")!
+  expect(next).toContain(companyId)
+  expect(decodeURIComponent(next)).not.toContain(title)
+  expect(decodeURIComponent(next)).not.toContain(content)
+  await page.route("**/api/auth/me", r => r.fulfill({ json: { user: { id: "signed-in", role: "user" } } }))
+  await page.goto(next)
+  await expect(page.getByLabel("标题", { exact: true })).toHaveValue(title)
+  await expect(page.getByRole("textbox", { name: "正文", exact: true })).toHaveValue(content)
+  await expect(page.getByLabel("发帖公司", { exact: true })).toHaveValue(companyId)
+  expect(posts).toBe(0)
+  await page.reload()
+  await page.locator("#forum-composer summary").click()
+  await expect(page.getByRole("textbox", { name: "正文", exact: true })).toHaveValue("")
+})
+
+test("withdrawn posts do not generate a card from stale feed data", async ({ page }) => {
+  await fixture(page)
+  await page.route(`**/api/forum/posts/${postId}/share`, r => r.fulfill({ status: 404, json: { error: "帖子暂不可分享" } }))
+  await page.goto("/community")
+  await page.getByRole("button", { name: "分享", exact: true }).click()
+  await expect(page.getByRole("dialog")).toContainText("帖子暂不可分享")
+  await expect(page.getByRole("dialog").locator("canvas")).toHaveCount(0)
+})
+
+test("sharing uses the published title and company only, and exports a PNG", async ({ page }, info) => {
+  await fixture(page)
+  await page.setViewportSize({ width: 390, height: 845 })
+  const title = "周末临时加班，调休一般要提前多久申请？"
+  await page.route(`**/api/forum/posts/${postId}/share`, r => r.fulfill({ json: { title, company: "测试公司" } }))
+  await page.goto("/community?sort=useful")
+  await page.getByRole("button", { name: "分享", exact: true }).click()
+  const card = page.getByRole("dialog").getByRole("img", { name: "测试公司 · " + title })
+  await expect(card).toBeVisible()
+  const download = page.waitForEvent("download")
+  await page.getByRole("button", { name: "保存图片" }).click()
+  const file = await download
+  expect(file.suggestedFilename()).toMatch(/\.png$/)
+  await file.saveAs(info.outputPath("share.png"))
+})
