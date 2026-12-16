@@ -81,6 +81,7 @@
 .water-directory {
   background: linear-gradient(165deg, var(--tide), transparent 106px), var(--card);
 }
+[data-water="hub"] { display: flow-root; }
 [data-water="thread"] > div { background-color: var(--card); }
 [data-water] :is(textarea, input):focus-visible {
   outline: 2px solid var(--lagoon);
@@ -88,15 +89,35 @@
 }
 [data-water] [aria-invalid="true"]:focus-visible { outline-color: var(--destructive); }
 
+.forum-bar .web-nav-inner { max-width: 67rem; }
+.forum-bar .web-nav-actions { gap: 4px; }
+.forum-menu-links a {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 0 12px;
+  min-height: 46px;
+  border-radius: 12px;
+  font-weight: 500;
+}
+.forum-menu-links a:hover { background: var(--muted); }
+.forum-menu-links a[aria-current] {
+  color: var(--primary-deep);
+  background: var(--primary-tint);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .forum-drawer { transition: transform 250ms cubic-bezier(.2,.85,.25,1); }
+  .forum-drawer:is([data-starting-style],[data-ending-style]) { transform: translateX(100%); }
+}
 .water-boards {
-  display: grid;
   position: relative;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   isolation: isolate;
   border-radius: 999px;
   background: color-mix(in srgb, var(--tide), var(--foreground) 4%);
   padding: 4px;
-  margin: 0 12px 12px;
+  margin-right: 32px;
+  width: 348px;
 }
 .water-login-switch {
   isolation: isolate;
@@ -129,11 +150,9 @@
   border-radius: inherit;
 }
 .water-boards > [aria-current] { color: var(--lagoon); }
-@media (min-width: 1024px) {
-  .water-boards { position: absolute; left: 144px; top: 6px; width: 368px; margin: 0; }
-}
+
 @media (max-width: 639px) {
-  .water-feed { border-inline: none; border-radius: 20px 20px 0 0; }
+  .water-feed { border: none; border-radius: 0; box-shadow: none; }
 }
 
 @media (prefers-reduced-motion: no-preference) and (forced-colors: none) {

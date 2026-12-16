@@ -16,15 +16,15 @@ import { forumFetch, forumBody } from "./forum-client"
 
 const draftSchema = z.object({ title: z.string().max(100), content: z.string().max(3000),
   companyId: z.union([z.uuid(), z.literal("")]), category: forumCategorySchema })
-type Props = { compact: boolean; prompt: string; companyId: string; selected?: ForumCompany; returnTo: string }
+type Props = { inline: boolean; compact: boolean; prompt: string; companyId: string; selected?: ForumCompany; returnTo: string }
 
 export function PostComposer(props: Props) {
   const { user, loading } = useAuth()
-  if (loading) return <div className="h-16 border-b border-border" aria-busy="true" />
+  if (loading) return props.inline && <div className="h-16 border-b border-border" aria-busy="true" />
   return <ComposerForm key={(user?.id || "guest") + ":" + props.companyId} {...props} signedIn={!!user} />
 }
 
-function ComposerForm({ companyId: initialCompanyId, selected, returnTo, prompt, compact, signedIn }: Props & { signedIn: boolean }) {
+function ComposerForm({ companyId: initialCompanyId, selected, returnTo, prompt, inline, compact, signedIn }: Props & { signedIn: boolean }) {
   const params = useUrlSearchParams()
   const scope = "post:" + initialCompanyId
   const [draft] = useState(() => signedIn ? restoreGuestDraft(scope, draftSchema) : undefined)
@@ -62,13 +62,13 @@ function ComposerForm({ companyId: initialCompanyId, selected, returnTo, prompt,
     finally { busy.current = false; setSaving(false) }
   }
   const field = "min-h-11 w-full rounded-lg border border-input bg-card px-3 text-sm text-foreground focus-visible:outline-2 focus-visible:outline-ring"
-  return <div className="relative border-b border-border bg-card">
-    <details id="forum-composer" open={open} onToggle={e => setOpen(e.currentTarget.open)} className="scroll-mt-24">
-      <summary className={`flex min-h-16 cursor-pointer list-none items-center gap-2 pl-4 py-2.5 text-sm text-muted-foreground focus-visible:outline-2 focus-visible:outline-ring sm:pl-6 ${compact ? "pr-16" : "pr-4"}`}>
+  return <div className={inline || open ? "relative border-b border-border bg-card" : ""}>
+    <details id="forum-composer" open={open} onToggle={e => setOpen(e.currentTarget.open)} className={inline ? "scroll-mt-24" : "hidden scroll-mt-24 open:block"}>
+      {inline ? <summary className={`flex min-h-16 cursor-pointer list-none items-center gap-2 pl-4 py-2.5 text-sm text-muted-foreground focus-visible:outline-2 focus-visible:outline-ring sm:pl-6 ${compact ? "pr-16" : "pr-4"}`}>
         <span className="grid size-9 shrink-0 place-items-center rounded-full bg-primary-tint text-primary-deep"><ZaichangIcon name="conversation" /></span>
         <span className={signedIn || open ? "flex-1 truncate" : "flex-1 truncate pr-28"}>{open ? "收起编辑器" : effectiveTitle || "聊点什么？"}</span>
         {(signedIn || open) && <span className="rounded-full bg-primary px-4 py-2 text-xs font-medium text-primary-foreground">{open ? "收起" : "发帖"}</span>}
-      </summary>
+      </summary> : <summary className="flex min-h-11 cursor-pointer list-none items-center justify-end px-4 text-sm text-muted-foreground hover:text-foreground">收起编辑器</summary>}
     <form onSubmit={submit} className="grid gap-4 px-4 pb-5 sm:px-6">
       <div className="grid items-end gap-3 sm:grid-cols-2">
         <div className="grid gap-2 text-sm">
@@ -92,6 +92,6 @@ function ComposerForm({ companyId: initialCompanyId, selected, returnTo, prompt,
       </WebButton>
     </form>
     </details>
-    {!signedIn && !open && <Link href={withNext("/login", returnTo)} className={`absolute top-2.5 inline-flex min-h-11 items-center rounded-full bg-primary-tint px-3 text-sm font-semibold text-primary-deep ${compact ? "right-14" : "right-3"}`}>登录后发帖</Link>}
+    {inline && !signedIn && !open && <Link href={withNext("/login", returnTo)} className={`absolute top-2.5 inline-flex min-h-11 items-center rounded-full bg-primary-tint px-3 text-sm font-semibold text-primary-deep ${compact ? "right-14" : "right-3"}`}>登录后发帖</Link>}
   </div>
 }

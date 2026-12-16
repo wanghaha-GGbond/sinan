@@ -1,6 +1,6 @@
 "use client"
 import { useRef, useState } from "react"
-import { WaterBubble } from "@/components/ui/water-motion"
+import { ForumHeader } from "./forum-header"
 import Link from "next/link"
 import dynamic from "next/dynamic"
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query"
@@ -10,7 +10,6 @@ import { useForumCompanies } from "./use-forum-companies"
 import { useCompanyCatalog } from "@/lib/queries/company-search"
 import { replaceUrlSearchParams, useUrlSearchParams } from "@/lib/use-url-search-params"
 import { withNext } from "@/lib/navigation"
-import { dialogueEnabled } from "@/lib/dialogue-feature"
 import { forumCategories, type ForumPage, type ForumPost } from "@/lib/forum"
 import { WebButton } from "@/components/ui/web-button"
 import { CompanyLogo } from "@/components/company/company-logo"
@@ -111,18 +110,24 @@ export function ForumHub({ company, directory = false }: { company?: CompanyList
     } catch (e) { setFollowError(e instanceof Error ? e.message : "操作失败") }
     finally { followLock.current = false; setFollowingBusy(false) }
   }
-  const ranges = <div className="flex min-h-12 flex-wrap items-center gap-0 pr-16 sm:gap-2" aria-label="动态范围">{([["all", "全部动态"], ["following", "关注的公司"], ["mine", "我的发布"]] as const).map(([v, label]) => <button key={v} type="button" aria-pressed={feed === v} onClick={() => filter("feed", v === "all" ? "" : v)} className={`min-h-12 border-b-2 px-1.5 text-xs sm:px-2 sm:text-sm ${feed === v ? "border-primary font-semibold text-foreground" : "border-transparent text-muted-foreground hover:text-foreground"}`}>{label}</button>)}</div>
+  const ranges = <div className="flex min-h-12 flex-wrap items-center gap-0 sm:gap-2" aria-label="动态范围">{([["all", "全部动态"], ["following", "关注的公司"], ["mine", "我的发布"]] as const).map(([v, label]) => <button key={v} type="button" aria-pressed={feed === v} onClick={() => filter("feed", v === "all" ? "" : v)} className={`min-h-12 border-b-2 px-1.5 text-xs sm:px-2 sm:text-sm ${feed === v ? "border-primary font-semibold text-foreground" : "border-transparent text-muted-foreground hover:text-foreground"}`}>{label}</button>)}</div>
   const compact = !user && feed === "all"
   const reviewHref = `/submit/review${companyId ? `?companyId=${encodeURIComponent(companyId)}` : ""}`
-  return <section data-water={company ? "company" : "hub"} data-testid="forum-hub" className={`${company ? "mt-5" : "bg-background sm:px-6"} break-normal`}><div className="mx-auto w-full max-w-5xl">
-    {!company && <div className="lg:relative">
-    <header className="flex flex-wrap items-center justify-between gap-3 px-4 py-1.5 sm:px-1 lg:min-h-16"><div className="flex items-center gap-1"><WaterBubble /><h1 className="text-xl font-semibold tracking-tight">社区</h1></div><div className="flex items-center gap-2">{dialogueEnabled({ NEXT_PUBLIC_DIALOGUE_ENABLED: process.env.NEXT_PUBLIC_DIALOGUE_ENABLED }) ? <WebButton asChild variant="quiet" size="sm"><Link href="/community/dialogues">对话</Link></WebButton> : null}<WebButton asChild variant="secondary" size="sm"><Link href={reviewHref}><ZaichangIcon name="review" />写评价</Link></WebButton></div></header>
-    <nav aria-label="社区板块" className="water-boards text-sm font-semibold">
-      <Link className="focus-visible:outline-2 focus-visible:outline-ring" href={boardHref("")} onNavigate={directory ? undefined : event => { event.preventDefault(); switchBoard("") }} aria-current={!legacy && !finding ? "page" : undefined}><ZaichangIcon name="conversation" className="size-4" />聊工作</Link>
-      <Link className="focus-visible:outline-2 focus-visible:outline-ring" href={boardHref("reviews")} onNavigate={directory ? undefined : event => { event.preventDefault(); switchBoard("reviews") }} aria-current={legacy ? "page" : undefined}><ZaichangIcon name="review" className="size-4" />公司评价</Link>
-      <Link className="focus-visible:outline-2 focus-visible:outline-ring" href={boardHref("companies")} onNavigate={directory ? undefined : event => { event.preventDefault(); switchBoard("companies") }} aria-current={finding ? "page" : undefined}><ZaichangIcon name="company" className="size-4" />找公司</Link>
-    </nav>
-    {user && ["admin", "moderator"].includes(user.role) && <Link className="inline-flex min-h-11 items-center px-4 text-sm" href="/moderation/forum">审核队列</Link>}</div>}
+  const filters = <div className="space-y-3 pb-4">
+          {(!company || compact) && ranges}
+          <ForumSearch key={q} query={q} onSearch={value => filter("q", value)} />
+          <select aria-label="论坛排序" value={sort} onChange={e => filter("sort", e.target.value === "latest" ? "" : e.target.value)} className="min-h-11 rounded-lg border border-border bg-card px-3 text-sm"><option value="latest">最新发布</option><option value="useful">最多赞同</option></select>
+          <div className="flex flex-wrap gap-2" aria-label="论坛话题">{[["", "全部话题"], ...Object.entries(forumCategories)].map(([v, label]) => <button type="button" key={v} aria-pressed={category === v} onClick={() => filter("category", v)} className={`min-h-11 rounded-full border px-3 text-xs ${category === v ? "border-primary bg-primary-tint text-primary-deep" : "border-border bg-card text-muted-foreground"}`}>{label}</button>)}</div>
+  </div>
+  return <>
+    {!company && <ForumHeader active={finding ? "companies" : legacy ? "reviews" : ""}
+      boardHref={boardHref} switchBoard={directory ? undefined : switchBoard} reviewHref={reviewHref}
+      returnTo={directory ? "/companies" : returnTo} onCompose={() => compose()}
+      filtered={!finding && !legacy && Boolean(q || category || sort === "useful" || feed !== "all")}
+      filters={filters} />}
+    <section data-water={company ? "company" : "hub"} data-testid="forum-hub" className={`${company ? "mt-5" : "bg-background sm:px-6"} break-normal`}>
+    {!company && <h1 className="sr-only">社区</h1>}
+    <div className="mx-auto w-full max-w-5xl">
     {finding ? directory ? <CompanyDirectoryPanel /> : <CompanyDiscovery /> : legacy ? <><CompanyReviewFeed companyId={companyId} companies={catalog.data ?? []} /><ReviewDiscussions /></> : <div className="grid items-start gap-6 sm:my-4 lg:grid-cols-[minmax(0,1fr)_280px]">
       <aside className="water-directory sticky top-20 order-last hidden min-w-0 rounded-2xl border border-border bg-card p-5 lg:block" aria-label="公司论坛目录">
         <h2 className="text-sm font-semibold">公司讨论</h2>
@@ -144,18 +149,13 @@ export function ForumHub({ company, directory = false }: { company?: CompanyList
         {follows.isError && user && <p role="alert" className="text-sm text-destructive">关注列表暂不可用。<button type="button" onClick={() => void follows.refetch()} className="ml-2 min-h-11 underline">重试关注列表</button></p>}
         {followError && <p role="alert" className="text-sm text-destructive">{followError}</p>}
         <div className="relative">
-        <PostComposer companyId={companyId} selected={selected} returnTo={returnTo} prompt={prompt?.scope === companyId ? prompt.title : ""} compact={compact} />
-        <div className={compact ? "px-2 sm:px-4" : "relative flex flex-wrap items-center justify-between border-b border-border px-2 sm:px-4"}>
+        <PostComposer inline={!!company} companyId={companyId} selected={selected} returnTo={returnTo} prompt={prompt?.scope === companyId ? prompt.title : ""} compact={compact} />
+        {company && <div className={compact ? "px-2 sm:px-4" : "relative flex flex-wrap items-center justify-between border-b border-border px-2 sm:px-4"}>
           {!compact && ranges}
         <details key={`${companyId}:${q}:${category}:${sort}`} open={Boolean(q || category || sort === "useful")} className="w-full px-2" data-testid="community-filters">
           <summary className={`absolute right-2 flex min-h-12 min-w-11 cursor-pointer list-none items-center justify-center gap-2 text-xs text-muted-foreground focus-visible:outline-2 focus-visible:outline-ring ${compact ? "top-2" : "top-0"}`}><SlidersHorizontal className="size-4" aria-hidden="true" /><span className={compact ? "sr-only" : ""}>筛选</span>{q || category || sort === "useful" ? <span className="size-1.5 rounded-full bg-primary" /> : null}</summary>
-          <div className="space-y-3 pb-4">
-          {compact && ranges}
-          <ForumSearch key={q} query={q} onSearch={value => filter("q", value)} />
-          <select aria-label="论坛排序" value={sort} onChange={e => filter("sort", e.target.value === "latest" ? "" : e.target.value)} className="min-h-11 rounded-lg border border-border bg-card px-3 text-sm"><option value="latest">最新发布</option><option value="useful">最多赞同</option></select>
-          <div className="flex flex-wrap gap-2" aria-label="论坛话题">{[["", "全部话题"], ...Object.entries(forumCategories)].map(([v, label]) => <button type="button" key={v} aria-pressed={category === v} onClick={() => filter("category", v)} className={`min-h-11 rounded-full border px-3 text-xs ${category === v ? "border-primary bg-primary-tint text-primary-deep" : "border-border bg-card text-muted-foreground"}`}>{label}</button>)}</div>
-          </div>
-        </details></div></div>
+          {filters}
+        </details></div>}</div>
         {feed !== "all" && !user && !loading ? <div className="rounded-xl border border-border bg-card p-6"><WebButton asChild variant="secondary"><Link href={withNext("/login", returnTo)}>登录后查看{feed === "mine" ? "我的发布" : "关注动态"}</Link></WebButton></div>
           : posts.isPending ? <p role="status" className="rounded-xl border border-border bg-card p-6 text-sm text-muted-foreground">正在加载论坛…</p>
           : posts.isError && !posts.isFetchNextPageError ? <div role="alert" className="rounded-xl border border-border bg-card p-6"><p className="text-sm">论坛暂时无法加载</p><WebButton variant="secondary" size="sm" className="mt-3" onClick={() => void posts.refetch()}>重试论坛</WebButton></div>
@@ -169,7 +169,7 @@ export function ForumHub({ company, directory = false }: { company?: CompanyList
         {posts.hasNextPage && <WebButton variant="secondary" disabled={posts.isFetchingNextPage} className="w-full" onClick={() => void posts.fetchNextPage()}>{posts.isFetchingNextPage ? "正在加载…" : posts.isFetchNextPageError ? "重试更多帖子" : "更多帖子"}</WebButton>}
       </div>
     </div>}
-  </div></section>
+  </div></section></>
 }
 function ForumSearch({ query, onSearch }: { query: string; onSearch: (value: string) => void }) {
   const [value, setValue] = useState(query)

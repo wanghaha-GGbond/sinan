@@ -3,6 +3,7 @@ import { expect, test } from "@playwright/test"
 test("首发首页与核心导航可访问", async ({ page }) => {
   await page.goto("/")
   await expect(page.getByRole("heading", { name: "社区", exact: true })).toBeVisible()
+  if ((page.viewportSize()?.width ?? 1280) < 1024) await page.getByRole("button", { name: "社区菜单", exact: true }).click()
   await page.getByRole("navigation", { name: "社区板块" }).getByRole("link", { name: "找公司", exact: true }).click()
   const hero = page.locator("main").first()
   await expect(hero.getByRole("search").getByRole("button", { name: "搜索", exact: true })).toBeVisible()
@@ -114,6 +115,7 @@ test("移动端从社区内部访问公司", async ({ page }, testInfo) => {
   const nav = page.getByRole("navigation", { name: "快捷导航" })
   await expect(nav.getByRole("link")).toHaveCount(2)
   await expect(nav.getByRole("link", { name: "社区", exact: true })).toHaveAttribute("aria-current", "page")
+  if ((page.viewportSize()?.width ?? 1280) < 1024) await page.getByRole("button", { name: "社区菜单", exact: true }).click()
   await page.getByRole("navigation", { name: "社区板块" }).getByRole("link", { name: "找公司", exact: true }).click()
   await page.getByTestId("home-recommend-feed").getByRole("link", { name: "全部公司", exact: true }).click()
   await expect(page).toHaveURL("/companies")

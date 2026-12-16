@@ -36,6 +36,7 @@ test("global theme control persists through navigation and reload", async ({ pag
   expect(await page.evaluate(() => localStorage.getItem("sinan:theme"))).toBe("dark")
   await page.reload()
   await expect(page.locator("html")).toHaveClass(/\bdark\b/)
+  await page.getByRole("button", { name: "社区菜单", exact: true }).click()
   await page.getByTestId("theme-toggle").click()
   await expect(page.locator("html")).not.toHaveClass(/\bdark\b/)
 })

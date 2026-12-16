@@ -18,6 +18,7 @@ for (const width of [320, 390, 1280]) for (const theme of ["light", "dark"]) {
     await page.addInitScript(theme => localStorage.setItem("sinan:theme", theme), theme)
     const errors: string[] = []; page.on("pageerror", error => errors.push(error.message))
     await page.goto("/community")
+    await page.getByRole("button", { name: "社区菜单", exact: true }).click()
     await page.getByRole("link", { name: "对话", exact: true }).click()
     await expect(page).toHaveURL(/\/community\/dialogues$/)
     await expect(page.getByTestId("dialogue-card")).toHaveCount(1)

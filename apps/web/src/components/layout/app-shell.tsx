@@ -36,6 +36,7 @@ function LoginButton({ href }: { href: string }) {
 function MainNav() {
   const pathname = usePathname()
   const { user } = useAuth()
+  if (["/", "/community", "/companies"].includes(pathname)) return null
   const isAuthRoute = pathname.startsWith("/login") || pathname.startsWith("/register") || pathname.startsWith("/invite/")
 
   return (

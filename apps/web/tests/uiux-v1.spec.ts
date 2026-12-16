@@ -119,7 +119,9 @@ for (const width of [375, 390, 768, 1280, 1440]) {
       }
       await expect(page.getByRole("button", { name: "通知", exact: true })).toHaveCount(0)
       await expect(page.getByRole("link", { name: "登录", exact: true })).toBeVisible()
+      if (name !== "detail") await page.getByRole("button", { name: "社区菜单", exact: true }).click()
       await expect(page.getByRole("link", { name: "注册", exact: true })).toBeVisible()
+      if (name !== "detail") await page.keyboard.press("Escape")
       if (name === "companies") {
         const columns = await page.getByTestId("company-directory-grid").evaluate((grid) => getComputedStyle(grid).gridTemplateColumns.split(" ").length)
         expect(columns).toBe(width >= 1024 ? 2 : 1)
@@ -279,6 +281,8 @@ test("dark theme and reduced motion retain usable directory controls", async ({ 
   await expect(page.getByRole("link", { name: /查看北辰/ })).toBeVisible()
   await input.focus()
   await expect(input).toBeFocused()
+  await page.getByRole("button", { name: "社区菜单", exact: true }).click()
+  await expect(page.getByRole("dialog").getByRole("link", { name: "注册" })).toBeVisible()
   const contrasts = await page.evaluate(() => {
     const context = document.createElement("canvas").getContext("2d")!
     const luminance = (color: string) => {
@@ -299,9 +303,11 @@ test("dark theme and reduced motion retain usable directory controls", async ({ 
     const register = document.querySelector('a[href="/register"]')!
     return [
       ratio(getComputedStyle(score).color, getComputedStyle(card).backgroundColor),
-      ratio(getComputedStyle(register).color, getComputedStyle(register).backgroundColor),
+      ratio(getComputedStyle(register).color, getComputedStyle(register.closest('[role="dialog"]')!).backgroundColor),
     ]
   })
   for (const contrast of contrasts) expect(contrast).toBeGreaterThanOrEqual(4.5)
+  await page.keyboard.press("Escape")
+  await expect(page.getByRole("dialog")).toHaveCount(0)
   await page.screenshot({ path: testInfo.outputPath("directory-dark.png"), fullPage: true })
 })

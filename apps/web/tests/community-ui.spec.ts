@@ -35,7 +35,9 @@ for (const width of [375, 1280]) {
     await expect.poll(() => requested.some((url) => url.searchParams.get("sort") === "company")).toBe(true)
     await expect(page.getByRole("link", { name: "查看评价与讨论" }).first()).toHaveAttribute("href", "/company/company-1/reviews/review-1")
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+    await page.getByRole("button", { name: "社区菜单", exact: true }).click()
     await expect(page.getByRole("link", { name: "注册", exact: true })).toBeVisible()
+    await page.keyboard.press("Escape")
     await page.screenshot({ path: testInfo.outputPath(`community-${width}.png`), fullPage: true })
   })
 }

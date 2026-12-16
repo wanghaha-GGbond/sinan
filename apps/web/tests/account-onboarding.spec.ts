@@ -25,6 +25,7 @@ test(`email registration opens from mobile navigation and lands on an editable p
     return route.fulfill({ json: { updated: true, pendingReview: [] } })
   })
   await page.goto("/")
+  await page.getByRole("button", { name: "社区菜单", exact: true }).click()
   await page.getByRole("link", { name: "注册", exact: true }).click()
   await expect(page).toHaveURL(/\/register$/)
   await page.getByRole("textbox", { name: "邮箱", exact: true }).fill("Person@Example.test")
