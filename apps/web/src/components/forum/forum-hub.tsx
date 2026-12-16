@@ -1,5 +1,6 @@
 "use client"
 import { useRef, useState } from "react"
+import { WaterBubble } from "@/components/ui/water-motion"
 import Link from "next/link"
 import dynamic from "next/dynamic"
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query"
@@ -113,17 +114,17 @@ export function ForumHub({ company, directory = false }: { company?: CompanyList
   const ranges = <div className="flex min-h-12 flex-wrap items-center gap-0 pr-16 sm:gap-2" aria-label="动态范围">{([["all", "全部动态"], ["following", "关注的公司"], ["mine", "我的发布"]] as const).map(([v, label]) => <button key={v} type="button" aria-pressed={feed === v} onClick={() => filter("feed", v === "all" ? "" : v)} className={`min-h-12 border-b-2 px-1.5 text-xs sm:px-2 sm:text-sm ${feed === v ? "border-primary font-semibold text-foreground" : "border-transparent text-muted-foreground hover:text-foreground"}`}>{label}</button>)}</div>
   const compact = !user && feed === "all"
   const reviewHref = `/submit/review${companyId ? `?companyId=${encodeURIComponent(companyId)}` : ""}`
-  return <section data-testid="forum-hub" className={`${company ? "mt-5" : "bg-background sm:px-6"} break-normal`}><div className="mx-auto w-full max-w-5xl">
-    {!company && <div className="lg:relative lg:mt-3">
-    <header className="flex flex-wrap items-center justify-between gap-3 px-4 py-1.5 sm:px-1 lg:min-h-16 lg:border-b lg:border-border"><div className="flex items-center gap-2.5"><h1 className="text-xl font-semibold tracking-tight">社区</h1></div><div className="flex items-center gap-2">{dialogueEnabled({ NEXT_PUBLIC_DIALOGUE_ENABLED: process.env.NEXT_PUBLIC_DIALOGUE_ENABLED }) ? <WebButton asChild variant="quiet" size="sm"><Link href="/community/dialogues">对话</Link></WebButton> : null}<WebButton asChild variant="secondary" size="sm"><Link href={reviewHref}><ZaichangIcon name="review" />写评价</Link></WebButton></div></header>
-    <nav aria-label="社区板块" className="flex flex-wrap gap-x-4 border-b border-border px-4 text-sm font-semibold sm:gap-x-6 sm:px-6 lg:absolute lg:left-16 lg:top-2 lg:border-0">
-      <Link className={`inline-flex min-h-12 items-center gap-2 border-b-2 focus-visible:outline-2 focus-visible:outline-ring ${!legacy && !finding ? "border-primary text-foreground" : "border-transparent text-muted-foreground"}`} href={boardHref("")} onNavigate={directory ? undefined : event => { event.preventDefault(); switchBoard("") }} aria-current={!legacy && !finding ? "page" : undefined}><ZaichangIcon name="conversation" className="size-4" />聊工作</Link>
-      <Link className={`inline-flex min-h-12 items-center gap-2 border-b-2 focus-visible:outline-2 focus-visible:outline-ring ${legacy ? "border-primary text-foreground" : "border-transparent text-muted-foreground"}`} href={boardHref("reviews")} onNavigate={directory ? undefined : event => { event.preventDefault(); switchBoard("reviews") }} aria-current={legacy ? "page" : undefined}><ZaichangIcon name="review" className="size-4" />公司评价</Link>
-      <Link className={`inline-flex min-h-12 items-center gap-2 border-b-2 focus-visible:outline-2 focus-visible:outline-ring ${finding ? "border-primary text-foreground" : "border-transparent text-muted-foreground"}`} href={boardHref("companies")} onNavigate={directory ? undefined : event => { event.preventDefault(); switchBoard("companies") }} aria-current={finding ? "page" : undefined}><ZaichangIcon name="company" className="size-4" />找公司</Link>
-      {user && ["admin", "moderator"].includes(user.role) && <Link className="ml-auto inline-flex min-h-12 items-center" href="/moderation/forum">审核队列</Link>}
-    </nav></div>}
+  return <section data-water={company ? "company" : "hub"} data-testid="forum-hub" className={`${company ? "mt-5" : "bg-background sm:px-6"} break-normal`}><div className="mx-auto w-full max-w-5xl">
+    {!company && <div className="lg:relative">
+    <header className="flex flex-wrap items-center justify-between gap-3 px-4 py-1.5 sm:px-1 lg:min-h-16"><div className="flex items-center gap-1"><WaterBubble /><h1 className="text-xl font-semibold tracking-tight">社区</h1></div><div className="flex items-center gap-2">{dialogueEnabled({ NEXT_PUBLIC_DIALOGUE_ENABLED: process.env.NEXT_PUBLIC_DIALOGUE_ENABLED }) ? <WebButton asChild variant="quiet" size="sm"><Link href="/community/dialogues">对话</Link></WebButton> : null}<WebButton asChild variant="secondary" size="sm"><Link href={reviewHref}><ZaichangIcon name="review" />写评价</Link></WebButton></div></header>
+    <nav aria-label="社区板块" className="water-boards text-sm font-semibold">
+      <Link className="focus-visible:outline-2 focus-visible:outline-ring" href={boardHref("")} onNavigate={directory ? undefined : event => { event.preventDefault(); switchBoard("") }} aria-current={!legacy && !finding ? "page" : undefined}><ZaichangIcon name="conversation" className="size-4" />聊工作</Link>
+      <Link className="focus-visible:outline-2 focus-visible:outline-ring" href={boardHref("reviews")} onNavigate={directory ? undefined : event => { event.preventDefault(); switchBoard("reviews") }} aria-current={legacy ? "page" : undefined}><ZaichangIcon name="review" className="size-4" />公司评价</Link>
+      <Link className="focus-visible:outline-2 focus-visible:outline-ring" href={boardHref("companies")} onNavigate={directory ? undefined : event => { event.preventDefault(); switchBoard("companies") }} aria-current={finding ? "page" : undefined}><ZaichangIcon name="company" className="size-4" />找公司</Link>
+    </nav>
+    {user && ["admin", "moderator"].includes(user.role) && <Link className="inline-flex min-h-11 items-center px-4 text-sm" href="/moderation/forum">审核队列</Link>}</div>}
     {finding ? directory ? <CompanyDirectoryPanel /> : <CompanyDiscovery /> : legacy ? <><CompanyReviewFeed companyId={companyId} companies={catalog.data ?? []} /><ReviewDiscussions /></> : <div className="grid items-start gap-6 sm:my-4 lg:grid-cols-[minmax(0,1fr)_280px]">
-      <aside className="sticky top-20 order-last hidden min-w-0 rounded-2xl border border-border bg-card p-5 lg:block" aria-label="公司论坛目录">
+      <aside className="water-directory sticky top-20 order-last hidden min-w-0 rounded-2xl border border-border bg-card p-5 lg:block" aria-label="公司论坛目录">
         <h2 className="text-sm font-semibold">公司讨论</h2>
         <input aria-label="查找公司论坛" type="search" maxLength={80} value={search} onChange={e => setSearch(e.target.value)}
           placeholder="公司、品牌或证券代码" className="my-3 min-h-11 w-full rounded-xl border border-input bg-background px-3 text-sm focus-visible:outline-2 focus-visible:outline-ring" />
@@ -138,7 +139,7 @@ export function ForumHub({ company, directory = false }: { company?: CompanyList
           <Link className="inline-flex min-h-11 items-center text-sm text-muted-foreground" href={`/companies?q=${encodeURIComponent(search.trim())}`}>浏览公司目录 →</Link>
         </div>
       </aside>
-      <div className="min-w-0 overflow-clip rounded-2xl bg-card sm:border sm:border-border">
+      <div className="water-feed min-w-0 overflow-clip bg-card">
         {selected && <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-4 py-4 sm:px-6"><div><h2 className="text-sm font-semibold">{selected.name}论坛</h2><Link className="mt-1 inline-flex min-h-11 items-center text-xs text-muted-foreground underline" href={`/company/${selected.id}`}>公司资料与评分</Link><Link className="ml-3 inline-flex min-h-11 items-center text-xs text-primary-deep" href={reviewHref}>评价这家公司</Link></div>{user ? <WebButton size="sm" variant="secondary" disabled={followingBusy || !follows.data} onClick={() => void follow()}>{follows.data?.companyIds.includes(selected.id) ? "已关注" : "关注公司"}</WebButton> : <WebButton asChild variant="secondary" size="sm"><Link href={withNext("/login", returnTo)}>关注公司</Link></WebButton>}</div>}
         {follows.isError && user && <p role="alert" className="text-sm text-destructive">关注列表暂不可用。<button type="button" onClick={() => void follows.refetch()} className="ml-2 min-h-11 underline">重试关注列表</button></p>}
         {followError && <p role="alert" className="text-sm text-destructive">{followError}</p>}

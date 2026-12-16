@@ -3,7 +3,8 @@
 import { useState, useEffect, useRef } from "react"
 import Link from "next/link"
 import { useRouter, useSearchParams } from "next/navigation"
-import { Compass, Mail, Phone, Loader2 } from "lucide-react"
+import { WaterBubble } from "@/components/ui/water-motion"
+import { Mail, Phone, Loader2 } from "lucide-react"
 
 import { WebButton } from "@/components/ui/web-button"
 import { WebSurface } from "@/components/ui/web-surface"
@@ -100,18 +101,16 @@ export default function LoginPage() {
   const inputError = "border-destructive-bright focus-visible:border-destructive-bright focus-visible:ring-destructive-bright/30 dark:border-destructive dark:focus-visible:border-destructive dark:focus-visible:ring-destructive/30"
 
   return (
-    <div className="flex min-h-[80vh] items-center justify-center px-4">
+    <div data-water="login" className="flex min-h-[80vh] items-center justify-center px-4">
       <WebSurface variant="elevated" className="w-full max-w-form p-8">
         {/* Brand */}
         <div className="mb-8 flex flex-col items-center gap-3">
-          <div className="flex size-14 items-center justify-center rounded-2xl bg-secondary shadow-[0_4px_0_rgba(14,143,95,0.12)]">
-            <Compass className="size-7 text-secondary-foreground" />
-          </div>
+          <WaterBubble />
           <h1 className="text-xl font-semibold text-foreground">登录在场</h1>
         </div>
 
         {/* Toggle email / phone */}
-        <div className="mb-6 flex rounded-2xl bg-muted p-1">
+        <div className="water-login-switch mb-6 flex rounded-2xl bg-muted p-1">
           <button
             type="button"
             onClick={() => {
@@ -121,7 +120,7 @@ export default function LoginPage() {
             aria-pressed={mode === "email"}
             className={`flex flex-1 items-center justify-center gap-2 rounded-xl py-2.5 text-sm font-semibold transition-all ${
               mode === "email"
-                ? "bg-card text-foreground shadow-[0_2px_0_rgba(17,24,39,0.06)]"
+                ? "text-foreground"
                 : "text-muted-foreground hover:text-foreground"
             }`}
           >
@@ -137,7 +136,7 @@ export default function LoginPage() {
             aria-pressed={mode === "phone"}
             className={`flex flex-1 items-center justify-center gap-2 rounded-xl py-2.5 text-sm font-semibold transition-all ${
               mode === "phone"
-                ? "bg-card text-foreground shadow-[0_2px_0_rgba(17,24,39,0.06)]"
+                ? "text-foreground"
                 : "text-muted-foreground hover:text-foreground"
             }`}
           >

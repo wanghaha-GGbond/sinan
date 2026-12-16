@@ -1,7 +1,10 @@
 "use client"
 
 import Link from "next/link"
-import { usePathname } from "next/navigation"
+import { Suspense } from "react"
+import { WaterMotion } from "@/components/ui/water-motion"
+import { withNext } from "@/lib/navigation"
+import { usePathname, useSearchParams } from "next/navigation"
 import { MessageCircle, UserRound } from "lucide-react"
 
 import { WebButton } from "@/components/ui/web-button"
@@ -10,6 +13,25 @@ import { ThemeToggle } from "@/components/ui/theme-toggle"
 import { mainNavigation } from "@/lib/app-navigation"
 import { useAuth } from "@/lib/auth-context"
 import { ForumBell } from "@/components/forum/forum-bell"
+
+function CommunityLogin({ pathname }: { pathname: string }) {
+  const search = useSearchParams()
+  const params = new URLSearchParams()
+  for (const key of ["companyId", "view", "feed", "category", "sort"]) {
+    const value = search.get(key)
+    if (value) params.set(key, value)
+  }
+  const next = params.size ? pathname + "?" + params : pathname
+  return <LoginButton href={withNext("/login", next)} />
+}
+
+function LoginButton({ href }: { href: string }) {
+  return (
+    <WebButton asChild variant="quiet" className="min-h-11" aria-label="登录">
+      <Link href={href}>登录</Link>
+    </WebButton>
+  )
+}
 
 function MainNav() {
   const pathname = usePathname()
@@ -32,9 +54,11 @@ function MainNav() {
             </>
           ) : (
             <>
-              <WebButton asChild variant="quiet" className="min-h-11" aria-label="登录">
-                <Link href="/login">登录</Link>
-              </WebButton>
+              {/^\/(community(?:\/|$)|company\/[^/]+\/community$)/.test(pathname) ? (
+                <Suspense fallback={<LoginButton href={withNext("/login", pathname)} />}>
+                  <CommunityLogin pathname={pathname} />
+                </Suspense>
+              ) : <LoginButton href="/login" />}
               {!isAuthRoute ? <WebButton asChild variant="primary" className="min-h-11"><Link href="/register">注册</Link></WebButton> : null}
             </>
           )}
@@ -68,6 +92,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   return (
     <div className="flex min-h-dvh flex-col bg-background text-foreground max-lg:pb-20">
       <a href="#main-content" className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[100] focus:rounded-lg focus:bg-card focus:px-4 focus:py-3 focus:text-foreground focus:shadow-lg">跳到主要内容</a>
+      <WaterMotion />
       <MainNav />
       <main id="main-content" tabIndex={-1} className="flex-1 scroll-mt-24">
         {children}

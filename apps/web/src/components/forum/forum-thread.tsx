@@ -45,7 +45,7 @@ export function ForumThread({ postId }: { postId: string }) {
     } catch (e) { setError(e instanceof Error ? e.message : "删除失败") }
     finally { lock.current = false; setDeleting(false) }
   }
-  return <section className="break-normal bg-background sm:px-6"><div className="mx-auto max-w-3xl sm:border-x sm:border-border">
+  return <section data-water="thread" className="break-normal bg-background sm:px-6"><div className="mx-auto max-w-3xl sm:border-x sm:border-border">
     <Link href="/community" className="inline-flex min-h-14 items-center gap-2 px-4 text-sm text-muted-foreground hover:text-foreground sm:px-6">← 返回社区</Link>
     {detail.isPending ? <p role="status" className="p-5">正在加载帖子…</p> : (detail.isError && !detail.isFetchNextPageError) || !post ? <div role="alert" className="rounded-xl border border-border bg-card p-6"><h1 className="text-xl font-semibold">帖子暂不可用</h1><p className="mt-2 text-sm text-muted-foreground">{detail.error?.message ?? "内容不存在或暂不可见"}</p><WebButton className="mt-4" variant="secondary" onClick={() => void detail.refetch()}>重试帖子</WebButton></div> : <>
       <article className="border-y border-border bg-card px-4 pb-2 pt-5 sm:px-6">
