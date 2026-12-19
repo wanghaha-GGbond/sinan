@@ -12,6 +12,10 @@ import { POST as submitCompany } from "../../src/app/api/companies/community-sub
 import { users } from "../../src/db/schema/users"
 import { signToken } from "../../src/lib/server/auth"
 
+import { GET as read, PUT as save } from "../../src/app/api/companies/[id]/ratings/route"
+import { getCompanyLeaderboard } from "../../src/lib/server/company-leaders"
+import { companyRatings } from "../../src/db/schema/company-ratings"
+
 let companyId = ""
 const ratingAuthorIds: string[] = []
 test("database directory pages are bounded, stable and search every alias before pagination", async () => {
@@ -154,8 +158,6 @@ test("company ratings use the latest public review per account and never count a
 })
 
 test("employee stars are private per account, override reviews and need three people to rank", async () => {
-  const { GET: read, PUT: save } = await import("../../src/app/api/companies/[id]/ratings/route")
-  const { getCompanyLeaderboard } = await import("../../src/lib/server/company-leaders")
   const [company] = await db.insert(companies).values({
     name: `测试企业${randomUUID()}`, city: "上海", industry: "软件", reviewStatus: "reviewable",
   }).returning()
@@ -204,8 +206,6 @@ test("employee stars are private per account, override reviews and need three pe
 })
 
 test("monthly and annual leaderboards can show twenty eligible companies", async () => {
-  const { companyRatings } = await import("../../src/db/schema/company-ratings")
-  const { getCompanyLeaderboard } = await import("../../src/lib/server/company-leaders")
   const firms = await db.insert(companies).values(Array.from({ length: 21 }, () => ({
     name: `榜单测试-${randomUUID()}`, industry: "软件", city: "上海", reviewStatus: "reviewable" as const,
   }))).returning({ id: companies.id })
