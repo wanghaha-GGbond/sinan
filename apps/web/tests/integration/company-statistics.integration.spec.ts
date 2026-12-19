@@ -32,7 +32,14 @@ test("database directory pages are bounded, stable and search every alias before
     expect(first).toMatchObject({ total: 31, ratedCount: 0, nextPage: 2 })
     expect(first.companies).toHaveLength(24); expect(second.companies).toHaveLength(7)
     expect(second.nextPage).toBeNull()
-    expect(new Set([...first.companies, ...second.companies].map(row => row.id)).size).toBe(31)
+    const ids = [...first.companies, ...second.companies].map(row => row.id)
+    expect(new Set(ids).size).toBe(31)
+    expect(ids).toEqual([...ids].sort())
+    // Even a rename that changes the alphabetical first page must not shift tied entries.
+    const last = ids[ids.length - 1]
+    await db.update(companies).set({ name: `*ST-${group}` }).where(eq(companies.id, last))
+    const again = await get({ page: "1", q: group })
+    expect(again.companies.map((row: { id: string }) => row.id)).toEqual(ids.slice(0, 24))
     const picker = await get({ picker: "1", q: group })
     expect(picker.companies).toHaveLength(12)
     expect(Object.keys(picker.companies[0]).sort()).toEqual(["city", "id", "name", "shortName"])
@@ -194,4 +201,30 @@ test("employee stars are private per account, override reviews and need three pe
   expect((await submit(0)).status).toBe(404)
   expect((await read(new NextRequest(url, { headers: auth(-1) }), context)).status).toBe(404)
   expect((await getCompanyLeaderboard()).month.leaders.find(row => row.id === companyId)).toBeUndefined()
+})
+
+test("monthly and annual leaderboards can show twenty eligible companies", async () => {
+  const { companyRatings } = await import("../../src/db/schema/company-ratings")
+  const { getCompanyLeaderboard } = await import("../../src/lib/server/company-leaders")
+  const firms = await db.insert(companies).values(Array.from({ length: 21 }, () => ({
+    name: `榜单测试-${randomUUID()}`, industry: "软件", city: "上海", reviewStatus: "reviewable" as const,
+  }))).returning({ id: companies.id })
+  const authors = await db.insert(users).values(Array.from({ length: 3 }, () => ({
+    email: `${randomUUID()}@ranking.invalid`,
+  }))).returning({ id: users.id })
+  try {
+    await db.insert(companyRatings).values(firms.flatMap((firm, index) => authors.map(author => ({
+      companyId: firm.id, userId: author.id, role: "current_employee" as const, stars: index === 20 ? 1 : 5,
+      dimensions: { pay_worth: 5, growth: 5, leader: 5, overtime_truth: 5, promise_delivery: 5 },
+    }))))
+    const data = await getCompanyLeaderboard()
+    for (const { leaders } of [data.year, data.month]) {
+      expect(leaders).toHaveLength(20)
+      expect(leaders.every(row => row.score === 5 && row.reviewCount >= 3)).toBe(true)
+      expect(new Set(leaders.map(row => row.id)).size).toBe(20)
+    }
+  } finally {
+    await db.delete(companies).where(inArray(companies.id, firms.map(row => row.id)))
+    await db.delete(users).where(inArray(users.id, authors.map(row => row.id)))
+  }
 })

@@ -36,7 +36,6 @@ export function filterAndSortCompanies<T extends DirectoryCompany>(
   { query, city, sort, ratedOnly }: { query: string; city: string; sort: DirectorySort; ratedOnly: boolean },
 ): T[] {
   const keyword = query.trim().toLowerCase()
-  const collator = new Intl.Collator("zh-CN")
   return companies.filter((company) =>
     (city === "全部" || company.city === city)
     && (!ratedOnly || (company.reviewCount ?? 0) > 0 || (company.ratingCount ?? 0) > 0)
@@ -46,6 +45,6 @@ export function filterAndSortCompanies<T extends DirectoryCompany>(
       : sort === "recommendation" ? publicMetric(b.recommendationRate, companyRatingSampleCount(b), 100) - publicMetric(a.recommendationRate, companyRatingSampleCount(a), 100)
       : sort === "recent" ? dateValue(b.createdAt) - dateValue(a.createdAt)
       : (b.reviewCount ?? 0) - (a.reviewCount ?? 0)
-    return metric || (b.ratingCount ?? 0) - (a.ratingCount ?? 0) || collator.compare(a.name, b.name) || a.id.localeCompare(b.id)
+    return metric || (b.ratingCount ?? 0) - (a.ratingCount ?? 0) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
   })
 }

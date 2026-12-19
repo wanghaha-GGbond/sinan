@@ -11,6 +11,9 @@ export async function getDirectoryPage(page: number, q: string, city: string, so
     reviews: sql`"reviewCount"`, score: sql`"employeeStars"`,
     recommendation: sql`case when "ratingSampleCount" > 0 then "recommendationRate" end`, recent: sql`"createdAt"`,
   }[sort]
+  // UUIDs are independent of the display name. Keep the same tie-breaker for
+  // pagination and JSON aggregation so ties stay stable across page requests.
+  const order = sql`match_priority, ${metric} desc nulls last, "ratingCount" desc, id`
   const offset = (page - 1) * directoryPageSize
   const result = await db.execute(sql`
     with public_companies as (
@@ -36,12 +39,12 @@ export async function getDirectoryPage(page: number, q: string, city: string, so
         ${rated ? sql`and (h.n > 0 or e.votes > 0)` : sql``}
         ${q ? sql`and exists(select 1 from unnest(array[c.name,c."shortName",c."registeredName",c."englishName",c.city,c.industry] || coalesce(c.aliases,'{}')) s where s ilike ${pattern})` : sql``}
     ), page_rows as (
-      select * from matched order by match_priority, ${metric} desc nulls last, "ratingCount" desc, name, id limit ${directoryPageSize} offset ${offset}
+      select * from matched order by ${order} limit ${directoryPageSize} offset ${offset}
     )
     select (select count(*)::int from matched) as total,
       (select count(*)::int from matched where "reviewCount" > 0 or "ratingCount" > 0) as rated_count,
       coalesce((select json_agg(city order by city) from (select distinct city from public_companies where city <> '') cities),'[]') as cities,
-      coalesce((select json_agg(to_jsonb(page_rows) - 'match_priority' order by match_priority,${metric} desc nulls last,"ratingCount" desc,name,id) from page_rows),'[]') as companies
+      coalesce((select json_agg(to_jsonb(page_rows) - 'match_priority' order by ${order}) from page_rows),'[]') as companies
   `)
   const row = result.rows[0] as { total: number; rated_count: number; cities: string[]; companies: DirectoryPage["companies"] }
   return { companies: row.companies, total: row.total, ratedCount: row.rated_count, cities: row.cities, nextPage: offset + directoryPageSize < row.total ? page + 1 : null }

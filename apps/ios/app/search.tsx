@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react"
 import { ActivityIndicator, FlatList, Modal, Pressable, ScrollView, Text, TextInput, View } from "react-native"
 import { router, useFocusEffect } from "expo-router"
-import { Search } from "lucide-react-native"
+import { ChevronDown, Search, Star } from "lucide-react-native"
 import { SolidTopbar } from "../components/SinanPrimitives"
 import { Action, S } from "../components/DirectoryUI"
 import { getDirectory, getLeaderboard, type DirectoryPage, type Leaderboard } from "../lib/api"
@@ -9,10 +9,18 @@ import { getDirectory, getLeaderboard, type DirectoryPage, type Leaderboard } fr
 const sorts = [["reviews","评价最多"], ["score","评分最高"], ["recent","最近收录"]]
 const demo = process.env.EXPO_PUBLIC_DEMO_RATINGS === "true"
 
-function Ranking() {
+const medals = [
+  { backgroundColor: "#fef3c7", color: "#78350f" },
+  { backgroundColor: "#e2e8f0", color: "#334155" },
+  { backgroundColor: "#ffedd5", color: "#7c2d12" },
+]
+
+function Ranking({ onCollapse }: { onCollapse: (y: number) => void }) {
   const [data, setData] = useState<Leaderboard>()
   const [period, setPeriod] = useState<keyof Leaderboard>("year")
+  const [expanded, setExpanded] = useState(false)
   const [error, setError] = useState(false)
+  const top = useRef(0)
   useFocusEffect(useCallback(() => {
     let live = true
     getLeaderboard().then(board => { if (live) { setData(board); setError(false) } })
@@ -20,28 +28,54 @@ function Ranking() {
     return () => { live = false }
   }, []))
   const selected = data?.[period]
-  return <View style={S.panel}>
-    <View style={S.row}>
+  const leaders = selected?.leaders ?? []
+  const visible = expanded ? leaders : leaders.slice(0, 5)
+
+  return <View onLayout={event => { top.current = event.nativeEvent.layout.y }}
+    style={[S.card, { padding: 0, gap: 0, overflow: "hidden" }]}>
+    <View style={[S.row, { padding: 12, backgroundColor: "#edf6f0" }]}>
       <View style={{ flex: 1 }}>
-        <Text style={S.green}>{selected?.label}</Text>
         <Text style={S.name}>公司评分榜</Text>
+        <Text style={S.meta}>{selected?.label}{demo ? " · 示例数据" : ""}</Text>
       </View>
       {(["year","month"] as const).map(key => <Action key={key} label={key === "year" ? "年度" : "本月"}
-        active={period === key} accessibilityState={{ selected: period === key }} onPress={() => setPeriod(key)} />)}
+        active={period === key} accessibilityState={{ selected: period === key }}
+        onPress={() => { if (period !== key) { setPeriod(key); setExpanded(false) } }} />)}
     </View>
-    <Text style={S.meta}>{demo ? "示例数据 · " : ""}按平均分排序，至少 3 人打分。</Text>
-    {error ? <Text style={S.error}>暂时无法加载榜单</Text> : !selected ? <ActivityIndicator /> :
-      !selected.leaders.length ? <Text style={S.text}>这个周期还没有满足条件的公司</Text> :
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 10 }} key={period}>
-        {selected.leaders.map((item, index) =>
+    {error ? <Text style={[S.error, { padding: 12 }]}>暂时无法加载榜单</Text> :
+      !selected ? <ActivityIndicator style={{ padding: 12 }} /> :
+      !leaders.length ? <Text style={[S.meta, { padding: 12 }]}>暂无达到 3 人打分的公司。</Text> : <>
+        {visible.map((item, index) =>
           <Pressable key={item.id} accessibilityRole="link" onPress={() => router.push(`/company/${item.id}`)}
-            style={[S.card, { width: 158, gap: 5 }]}>
-            <View style={S.row}><Text style={S.green}>#{index + 1}</Text><Text style={S.green}>★ {item.score.toFixed(1)}</Text></View>
-            <Text numberOfLines={1} style={S.name}>{item.name}</Text>
-            <Text style={S.meta} numberOfLines={1}>{item.industry} · {item.city}</Text>
-            <Text style={S.meta}>{item.reviewCount} 份评分</Text>
+            accessibilityLabel={`第 ${index + 1} 名，${item.name}，${item.score.toFixed(1)} 分，${item.reviewCount} 份评分`}
+            style={[S.row, { minHeight: 52, marginHorizontal: 12, paddingVertical: 5, borderBottomWidth: 1, borderBottomColor: "#edf0ef" }]}>
+            <Text style={[S.meta, { width: 22, textAlign: "center", lineHeight: 22, fontWeight: "700", borderRadius: 6, overflow: "hidden" }, medals[index]]}>
+              {index + 1}
+            </Text>
+            <View style={{ flex: 1 }}>
+              <Text numberOfLines={1} style={[S.name, { fontSize: 15, lineHeight: 21 }]}>{item.name}</Text>
+              <Text style={S.meta} numberOfLines={1}>{item.industry} · {item.city}</Text>
+            </View>
+            <View style={{ alignItems: "flex-end" }}>
+              <View style={[S.row, { gap: 4 }]}>
+                <Star size={14} color="#096447" fill="#096447" />
+                <Text style={S.green}>{item.score.toFixed(1)}</Text>
+              </View>
+              <Text style={S.meta}>{item.reviewCount} 份评分</Text>
+            </View>
           </Pressable>)}
-      </ScrollView>}
+        <View style={[S.row, { paddingHorizontal: 12, minHeight: 44 }]}>
+          <Text style={[S.meta, { flex: 1, fontSize: 12 }]}>按均分排序 · 至少 3 人打分</Text>
+          {leaders.length > 5 && <Pressable accessibilityRole="button" accessibilityState={{ expanded }}
+            style={[S.row, { minHeight: 44, gap: 2 }]} onPress={() => {
+              if (expanded) onCollapse(top.current)
+              setExpanded(!expanded)
+            }}>
+            <Text style={S.green}>{expanded ? "收起榜单" : `查看前 ${leaders.length} 名`}</Text>
+            <ChevronDown size={16} color="#096447" style={{ transform: [{ rotate: expanded ? "180deg" : "0deg" }] }} />
+          </Pressable>}
+        </View>
+      </>}
   </View>
 }
 
@@ -103,7 +137,7 @@ export default function DirectoryScreen() {
             onPress={() => { setSort(key); setPage(1) }} />)}
         </ScrollView>
       </View>
-      {!picking && !query && !city && page === 1 && sort === "reviews" && <Ranking />}
+      {!picking && !query && !city && page === 1 && sort === "reviews" && <Ranking onCollapse={y => scroll.current?.scrollTo({ y, animated: false })} />}
       <View style={S.row}>
         <Text style={S.name}>{query || city ? "筛选结果" : "全部公司"}</Text>
         {!busy && !error && <Text style={S.meta}>{result?.total.toLocaleString()} 家</Text>}

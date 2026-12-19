@@ -87,7 +87,7 @@ export async function getCompanyLeaderboard(): Promise<CompanyLeaderboardData> {
       .groupBy(companies.id)
       .having(sql`count(*) >= 3`)
       .orderBy(sql`avg(${ratingSamples.score}) DESC`, sql`count(*) DESC`, companies.id)
-      .limit(8)
+      .limit(20)
 
     const [annualRows, monthlyRows, featuredRows] = await Promise.all([
       rankedBetween(year.start, year.end),
