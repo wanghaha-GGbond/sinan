@@ -5,7 +5,7 @@ test("readiness rejects a missing points ledger even when earlier schemas are co
   let calls = 0
   await expect(verifyReadinessSchema(async () => {
     if (++calls === 1) return { rows: [{ id: 1 }] }
-    if (calls === 5) throw new Error("point_entries missing")
+    if (calls === 6) throw new Error("point_entries missing")
     return { rows: [] }
   })).rejects.toThrow("point_entries missing")
 })
@@ -24,7 +24,7 @@ test("readiness validates auth tables even when the migration journal exists", a
 test("ready schema exposes only release compatibility metadata", async () => {
   let calls = 0
   await verifyReadinessSchema(async () => ({ rows: ++calls === 1 ? [{ id: 1 }] : [] }))
-  expect(calls).toBe(5)
+  expect(calls).toBe(6)
   expect(readinessContract.authContract).toBe(2)
   expect(readinessContract.migration).toMatch(/^\d+_/)
 })

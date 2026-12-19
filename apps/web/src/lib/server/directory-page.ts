@@ -8,7 +8,7 @@ export async function getDirectoryPage(page: number, q: string, city: string, so
   const { db } = await import("@/db/client")
   const pattern = `%${q.replace(/[\\%_]/g, "\\$&")}%`
   const metric = {
-    reviews: sql`"reviewCount"`, score: sql`case when "ratingSampleCount" > 0 then "directionScore" end`,
+    reviews: sql`"reviewCount"`, score: sql`"employeeStars"`,
     recommendation: sql`case when "ratingSampleCount" > 0 then "recommendationRate" end`, recent: sql`"createdAt"`,
   }[sort]
   const offset = (page - 1) * directoryPageSize
@@ -24,21 +24,24 @@ export async function getDirectoryPage(page: number, q: string, city: string, so
       select company_id, count(*)::int as n, round(avg(direction_score)::numeric,1) as score,
         round(100.0 * count(*) filter (where recommend_to_join) / count(*))::int as recommendation
       from reviews where ${independentCompanyRatingCondition()} group by company_id
+    ), employee_scores as (
+      select company_id, count(*)::int as votes, round(avg(score),1)::float as stars
+      from company_rating_samples group by company_id
     ), matched as (
-      select c.*, coalesce(h.n,0) as "reviewCount", coalesce(r.n,0) as "ratingSampleCount",
+      select c.*, e.stars as "employeeStars", coalesce(e.votes,0) as "ratingCount", coalesce(h.n,0) as "reviewCount", coalesce(r.n,0) as "ratingSampleCount",
         coalesce(r.score,0) as "directionScore", coalesce(r.recommendation,0) as "recommendationRate",
         ${q ? sql`case when exists(select 1 from unnest(array[c.name,c."shortName",c."registeredName",c."englishName"] || coalesce(c.aliases,'{}')) s where lower(s)=lower(${q})) then 0 else 1 end` : sql`0`} as match_priority
-      from public_companies c left join history h on h.company_id=c.id left join ratings r on r.company_id=c.id
+      from public_companies c left join history h on h.company_id=c.id left join ratings r on r.company_id=c.id left join employee_scores e on e.company_id=c.id
       where true ${city ? sql`and c.city = ${city}` : sql``}
-        ${rated ? sql`and h.n > 0` : sql``}
+        ${rated ? sql`and (h.n > 0 or e.votes > 0)` : sql``}
         ${q ? sql`and exists(select 1 from unnest(array[c.name,c."shortName",c."registeredName",c."englishName",c.city,c.industry] || coalesce(c.aliases,'{}')) s where s ilike ${pattern})` : sql``}
     ), page_rows as (
-      select * from matched order by match_priority, ${metric} desc nulls last, name, id limit ${directoryPageSize} offset ${offset}
+      select * from matched order by match_priority, ${metric} desc nulls last, "ratingCount" desc, name, id limit ${directoryPageSize} offset ${offset}
     )
     select (select count(*)::int from matched) as total,
-      (select count(*)::int from matched where "reviewCount" > 0) as rated_count,
+      (select count(*)::int from matched where "reviewCount" > 0 or "ratingCount" > 0) as rated_count,
       coalesce((select json_agg(city order by city) from (select distinct city from public_companies where city <> '') cities),'[]') as cities,
-      coalesce((select json_agg(to_jsonb(page_rows) - 'match_priority' order by match_priority,${metric} desc nulls last,name,id) from page_rows),'[]') as companies
+      coalesce((select json_agg(to_jsonb(page_rows) - 'match_priority' order by match_priority,${metric} desc nulls last,"ratingCount" desc,name,id) from page_rows),'[]') as companies
   `)
   const row = result.rows[0] as { total: number; rated_count: number; cities: string[]; companies: DirectoryPage["companies"] }
   return { companies: row.companies, total: row.total, ratedCount: row.rated_count, cities: row.cities, nextPage: offset + directoryPageSize < row.total ? page + 1 : null }

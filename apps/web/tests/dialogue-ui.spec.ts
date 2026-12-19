@@ -24,7 +24,7 @@ for (const width of [320, 390, 1280]) for (const theme of ["light", "dark"]) {
     await expect(page.getByTestId("dialogue-card")).toHaveCount(1)
     await expect(page.getByTestId("dialogue-editorial-hero").locator('svg[data-dialogue-art="two-chairs"]')).toBeVisible()
     const nav = page.getByRole("navigation", { name: width < 1024 ? "快捷导航" : "主导航" })
-    await expect(nav.getByRole("link")).toHaveCount(2)
+    await expect(nav.getByRole("link")).toHaveCount(3)
     await expect(nav.getByRole("link", { name: "社区", exact: true })).toHaveAttribute("aria-current", "page")
     await expect(page.getByText(/不可充值、转让或提现/)).toBeVisible()
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)

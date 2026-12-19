@@ -1,234 +1,110 @@
-import { useMemo, useState } from "react"
-import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from "react-native"
-import { Link, useLocalSearchParams } from "expo-router"
-import { getCompany, getCompanyReviews } from "../../../data"
-import { COLORS, RADIUS } from "../../../theme"
-import { MobileReviewCard } from "../../../components/MobileReviewCard"
-import { AppFooter, IntelNav } from "../../../components/AppShellBits"
-import { SolidButton } from "../../../components/SolidButton"
-import { SolidCard } from "../../../components/SolidCard"
-import { SolidInput } from "../../../components/SolidInput"
-import { ScoreChip, SolidTopbar, TagPill } from "../../../components/SinanPrimitives"
+import { useCallback, useState } from "react"
+import { ActivityIndicator, Pressable, ScrollView, Text, View } from "react-native"
+import { router, useFocusEffect, useLocalSearchParams } from "expo-router"
+import { Star } from "lucide-react-native"
+import { SolidTopbar } from "../../../components/SinanPrimitives"
+import { Action, S } from "../../../components/DirectoryUI"
+import { ApiError, companyRating, getCompany, getSession, type EmployeeRating, type RatingResult } from "../../../lib/api"
 
-const scoreOptions = Array.from({ length: 11 }, (_, index) => index)
+const roles = [["current_employee","在职员工"], ["former_employee","前员工"], ["intern","实习生"]] as const
+const metrics = [["pay_worth","薪酬值得"], ["growth","成长空间"], ["leader","直属领导"], ["overtime_truth","加班真实度"], ["promise_delivery","承诺兑现"]] as const
+const empty = { pay_worth: 0, growth: 0, leader: 0, overtime_truth: 0, promise_delivery: 0 }
 
-function explainScore(score: number) {
-  if (score >= 9) return "强烈推荐，较少明显风险"
-  if (score >= 8) return "整体较好，适合重点考虑"
-  if (score >= 7) return "可以考虑，但要看具体岗位"
-  if (score >= 6) return "机会与风险并存"
-  if (score >= 5) return "不确定性较高"
-  if (score >= 4) return "风险较明显"
-  return "高风险，建议谨慎"
+function Stars({ label, value, onChange }: { label: string; value: number; onChange: (v: number) => void }) {
+  return <View style={{ flexDirection: "row" }}>
+    {[1,2,3,4,5].map(n => <Pressable key={n} accessibilityRole="button" accessibilityLabel={label + " " + n + " 星"}
+      accessibilityState={{ selected: value === n }} onPress={() => onChange(n)}
+      style={{ width: 44, height: 44, justifyContent: "center", alignItems: "center" }}>
+      <Star size={28} color={n <= value ? "#087653" : "#9ca8a3"} fill={n <= value ? "#087653" : "none"} />
+    </Pressable>)}
+  </View>
 }
 
-export default function CompanyRatingsScreen() {
+export default function RatingScreen() {
   const { id } = useLocalSearchParams<{ id: string }>()
-  const company = getCompany(id ?? "")
-  const reviews = getCompanyReviews(company.id)
-  const [score, setScore] = useState<number | null>(null)
-  const [note, setNote] = useState("")
-  const [submitted, setSubmitted] = useState(false)
-
-  const displayedScore = score ?? company.directionScore
-  const maxDistribution = useMemo(
-    () => Math.max(...company.scoreDistribution.map((item) => item.count), 1),
-    [company.scoreDistribution]
-  )
-
-  return (
-    <View style={S.container}>
-      <SolidTopbar back title="真实评价" subtitle={company.name} />
-      <IntelNav />
-      <ScrollView contentContainerStyle={S.content}>
-        <SolidCard variant="default" style={S.hero}>
-          <View style={S.heroTop}>
-            <View style={{ flex: 1, minWidth: 0 }}>
-              <Text style={S.companyName}>{company.name}</Text>
-              <Text style={S.title}>真实评价</Text>
-              <Text style={S.desc}>这里优先展示这家公司下面的匿名体验。方向分只是辅助判断，真正有用的信息在评论里。</Text>
-              <View style={S.tags}>
-                <TagPill tone="positive">公司体感 {company.vibe}</TagPill>
-                {company.riskTags.map((tag) => (
-                  <TagPill key={tag} tone={tag.includes("压力") || tag.includes("波动") ? "risk" : "neutral"}>
-                    {tag}
-                  </TagPill>
-                ))}
-              </View>
-            </View>
-            <View style={S.heroStats}>
-              <View>
-                <Text style={S.statLabel}>方向分</Text>
-                <Text style={S.statValue}>{company.directionScore.toFixed(1)}</Text>
-              </View>
-              <View style={S.statDivider} />
-              <View>
-                <Text style={S.statLabel}>真实体验</Text>
-                <Text style={S.statValue}>{company.reviewCount.toLocaleString()}</Text>
-              </View>
-            </View>
-          </View>
-        </SolidCard>
-
-        <SolidCard variant="subtle" style={S.insightCard}>
-          <Text style={S.sectionTitle}>评分维度</Text>
-          <View style={S.dimensionList}>
-            {company.dimensions.map((dimension) => (
-              <View key={dimension.key} style={S.dimensionRow}>
-                <View style={{ flex: 1 }}>
-                  <Text style={S.dimensionLabel}>{dimension.label}</Text>
-                  <Text style={S.dimensionDesc}>{dimension.description}</Text>
-                  <View style={S.track}>
-                    <View style={[S.trackFill, { width: `${dimension.score * 10}%` }]} />
-                  </View>
-                </View>
-                <ScoreChip score={dimension.score.toFixed(1)} compact />
-              </View>
-            ))}
-          </View>
-        </SolidCard>
-
-        <SolidCard variant="subtle" style={S.insightCard}>
-          <Text style={S.sectionTitle}>评分分布</Text>
-          {company.scoreDistribution.map((item) => (
-            <View key={item.score} style={S.distributionRow}>
-              <Text style={S.bucket}>{item.score}</Text>
-              <View style={S.distributionTrack}>
-                <View style={[S.distributionFill, { width: `${(item.count / maxDistribution) * 100}%` }]} />
-              </View>
-              <Text style={S.count}>{item.count}</Text>
-            </View>
-          ))}
-        </SolidCard>
-
-        <SolidCard variant="subtle" style={S.ratingCard}>
-          <Text style={S.sectionTitle}>给这家公司打个方向分</Text>
-          <Text style={S.desc}>可选。提交后只在本地模拟成功状态。</Text>
-          <View style={S.scoreGrid}>
-            {scoreOptions.map((item) => (
-              <TouchableOpacity
-                key={item}
-                activeOpacity={0.76}
-                onPress={() => setScore(item)}
-                style={[S.scoreButton, score === item && S.scoreButtonActive]}
-              >
-                <Text style={[S.scoreButtonText, score === item && S.scoreButtonTextActive]}>{item}</Text>
-              </TouchableOpacity>
-            ))}
-          </View>
-          <View style={S.preview}>
-            <Text style={S.previewLabel}>你的方向分</Text>
-            <Text style={S.previewScore}>{displayedScore.toFixed(1)}</Text>
-            <Text style={S.previewDesc}>{explainScore(displayedScore)}</Text>
-          </View>
-          {score !== null ? (
-            <View style={S.noteBlock}>
-              <SolidInput
-                value={note}
-                maxLength={80}
-                onChangeText={setNote}
-                placeholder="一句话补充：写事实，不写可识别个人身份的信息。"
-                multiline
-                style={S.noteInput}
-              />
-              <Text style={S.noteCount}>{note.length}/80</Text>
-            </View>
-          ) : null}
-          <View style={S.safetyBox}>
-            <Text style={S.safetyText}>提交前请确认没有姓名、工号、手机号、住址等个人身份信息。</Text>
-          </View>
-          <SolidButton title="提交方向分" onPress={() => setSubmitted(true)} />
-          <Link href="/submit" asChild>
-            <SolidButton title="写完整评价" variant="secondary" />
-          </Link>
-          {submitted ? (
-            <View style={S.reward}>
-              <Text style={S.rewardTitle}>你为后来者点亮了一次方向</Text>
-              <Text style={S.rewardText}>方向值 +20 · 连续点灯 +1</Text>
-              <Text style={S.rewardFine}>评价等待审核中</Text>
-            </View>
-          ) : null}
-        </SolidCard>
-
-        {reviews.length === 0 ? (
-          <SolidCard variant="subtle" style={S.insightCard}>
-            <Text style={S.sectionTitle}>暂无评价</Text>
-            <Text style={S.desc}>成为第一个补上这段经历的人。</Text>
-          </SolidCard>
-        ) : (
-          <View style={S.reviewList}>
-            {reviews.map((review) => (
-              <MobileReviewCard key={review.id} review={review} companyId={company.id} />
-            ))}
-          </View>
-        )}
-        <AppFooter />
-      </ScrollView>
-    </View>
-  )
+  return <Editor key={id} id={id} />
 }
 
-const S = StyleSheet.create({
-  container: { flex: 1, backgroundColor: COLORS.bg },
-  content: { padding: 16, gap: 16, paddingBottom: 96 },
-  hero: { padding: 18 },
-  heroTop: { gap: 16 },
-  companyName: { fontSize: 13, color: COLORS.muted },
-  title: { fontSize: 28, fontWeight: "900", color: COLORS.ink, marginTop: 3 },
-  desc: { fontSize: 14, color: COLORS.muted, lineHeight: 22, marginTop: 8 },
-  tags: { flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 14 },
-  heroStats: {
-    borderRadius: RADIUS["2xl"],
-    backgroundColor: COLORS.surfaceHover,
-    paddingHorizontal: 16,
-    paddingVertical: 14,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 16,
-  },
-  statLabel: { fontSize: 12, color: COLORS.muted },
-  statValue: { fontSize: 24, fontWeight: "900", color: COLORS.ink, marginTop: 3 },
-  statDivider: { width: 1, height: 34, backgroundColor: COLORS.border },
-  insightCard: { padding: 18 },
-  sectionTitle: { fontSize: 17, fontWeight: "900", color: COLORS.ink },
-  dimensionList: { gap: 14, marginTop: 14 },
-  dimensionRow: { flexDirection: "row", alignItems: "center", gap: 12 },
-  dimensionLabel: { fontSize: 14, fontWeight: "800", color: COLORS.ink },
-  dimensionDesc: { fontSize: 12, color: COLORS.muted, lineHeight: 18, marginTop: 2 },
-  track: { height: 7, borderRadius: 999, backgroundColor: COLORS.surfaceHover, overflow: "hidden", marginTop: 8 },
-  trackFill: { height: "100%", borderRadius: 999, backgroundColor: COLORS.primary },
-  distributionRow: { flexDirection: "row", alignItems: "center", gap: 10, marginTop: 12 },
-  bucket: { width: 38, fontSize: 12, fontWeight: "800", color: COLORS.inkSoft },
-  distributionTrack: { flex: 1, height: 9, borderRadius: 999, backgroundColor: COLORS.surfaceHover, overflow: "hidden" },
-  distributionFill: { height: "100%", borderRadius: 999, backgroundColor: COLORS.dark },
-  count: { width: 42, textAlign: "right", fontSize: 12, color: COLORS.muted },
-  ratingCard: { padding: 18, gap: 14 },
-  scoreGrid: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
-  scoreButton: {
-    width: 42,
-    height: 38,
-    borderRadius: 999,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    backgroundColor: COLORS.surfaceHover,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  scoreButtonActive: { borderColor: COLORS.primary, backgroundColor: COLORS.primary },
-  scoreButtonText: { fontSize: 13, fontWeight: "800", color: COLORS.inkSoft },
-  scoreButtonTextActive: { color: "#FFFFFF" },
-  preview: { borderRadius: RADIUS["2xl"], backgroundColor: COLORS.surfaceHover, padding: 14 },
-  previewLabel: { fontSize: 12, color: COLORS.muted },
-  previewScore: { fontSize: 28, fontWeight: "900", color: COLORS.ink, marginTop: 4 },
-  previewDesc: { fontSize: 13, color: COLORS.muted, marginTop: 4 },
-  noteBlock: { gap: 6 },
-  noteInput: { minHeight: 88, textAlignVertical: "top" },
-  noteCount: { textAlign: "right", fontSize: 12, color: COLORS.muted },
-  safetyBox: { borderRadius: RADIUS["2xl"], backgroundColor: COLORS.riskSoft, padding: 14 },
-  safetyText: { fontSize: 13, color: COLORS.riskForeground, lineHeight: 20 },
-  reward: { borderRadius: RADIUS["2xl"], backgroundColor: COLORS.primarySoft, padding: 14 },
-  rewardTitle: { fontSize: 14, fontWeight: "800", color: COLORS.primaryForeground },
-  rewardText: { fontSize: 13, color: COLORS.primaryForeground, marginTop: 5 },
-  rewardFine: { fontSize: 12, color: COLORS.primaryForeground, marginTop: 5 },
-  reviewList: { gap: 12 },
-})
+function Editor({ id }: { id: string }) {
+  const [name, setName] = useState("")
+  const [account, setAccount] = useState<string>()
+  const [data, setData] = useState<RatingResult>()
+  const [role, setRole] = useState<EmployeeRating["role"]>()
+  const [stars, setStars] = useState(0)
+  const [scores, setScores] = useState(empty)
+  const [busy, setBusy] = useState(false)
+  const [saved, setSaved] = useState(false)
+  const [error, setError] = useState("")
+  const [retry, setRetry] = useState(0)
+
+  useFocusEffect(useCallback(() => {
+    let live = true
+    setData(undefined)
+    setError("")
+    setSaved(false)
+    Promise.all([getCompany(id), getSession(), companyRating(id)]).then(([company, user, result]) => {
+      if (!live) return
+      setName(company.shortName || company.name)
+      setAccount(user?.id)
+      setData(result)
+      setRole(result.mine?.role)
+      setStars(result.mine?.stars ?? 0)
+      setScores(result.mine?.dimensions ?? empty)
+    }).catch(() => { if (live) setError("暂时无法获取评分") })
+    return () => { live = false }
+  }, [id, retry]))
+
+  const login = () => router.push({ pathname: "/login", params: { next: `/company/${id}/ratings` } })
+  async function save() {
+    if (!role || !stars || metrics.some(([k]) => !scores[k])) return setError("请选择身份、总体评分及全部五项评分。")
+    if (busy) return
+    setBusy(true)
+    setError("")
+    try {
+      const result = await companyRating(id, { role, stars, dimensions: scores })
+      setData(result)
+      setSaved(true)
+    } catch (cause) {
+      if (cause instanceof ApiError && cause.status === 401) login()
+      else setError(cause instanceof Error ? cause.message : "提交未成功，请再试一次")
+    } finally { setBusy(false) }
+  }
+
+  return <View style={S.screen}>
+    <SolidTopbar title="公司评分" back />
+    <ScrollView contentContainerStyle={S.body}>
+      {!data && !!error && <Text accessibilityRole="alert" style={S.error}>{error}</Text>}
+      {!data ? error ? <Action label="重试" onPress={() => setRetry(n => n+1)} /> : <ActivityIndicator /> : <>
+        <Text style={S.title}>{name}</Text>
+        <Text style={S.green}>{data.summary.stars == null ? "暂无评分" :
+          `★ ${data.summary.stars.toFixed(1)} / 5  ·  ${data.summary.count} 份评分${process.env.EXPO_PUBLIC_DEMO_RATINGS === "true" ? "（含示例）" : ""}`}</Text>
+        {saved ? <View style={S.panel}>
+          <Text style={S.name}>你的打分已计入</Text>
+          <Text style={S.text}>你的总体评分为 {stars} 星。</Text>
+          <Action label="去公司社区" active onPress={() => router.push({ pathname: "/community", params: { companyId: id, name } })} />
+          <Action label="修改打分" onPress={() => setSaved(false)} />
+        </View> : !account ? <View style={S.panel}>
+          <Text style={S.name}>给我的公司打分</Text>
+          <Text style={S.text}>按薪酬、成长、直属领导、加班和承诺兑现五项打分。每家公司只计一票，可随时更新。</Text>
+          <Action label="登录后打分" active onPress={login} />
+        </View> : <>
+          <View style={[S.row, { flexWrap: "wrap" }]}>
+            {roles.map(([key, label]) => <Action key={key} label={label} wide active={role === key}
+              accessibilityState={{ selected: role === key }} onPress={() => setRole(key)} />)}
+          </View>
+          <View style={[S.panel, { alignItems: "center" }]}>
+            <Text style={S.name}>总体评分</Text>
+            <Stars label="总体评分" value={stars} onChange={setStars} />
+          </View>
+          {metrics.map(([key,label]) => <View key={key} style={[S.row, { flexWrap: "wrap" }]}>
+            <Text style={S.text}>{label}</Text>
+            <Stars label={label} value={scores[key]} onChange={n => setScores(prev => ({ ...prev, [key]: n }))} />
+          </View>)}
+          <Text style={S.meta}>只公开汇总结果，同一账号在同一家公司只计一次。</Text>
+          {!!error && <Text accessibilityRole="alert" style={S.error}>{error}</Text>}
+          <Action active disabled={busy} label={busy ? "提交中…" : data.mine ? "更新打分" : "提交打分"} onPress={save} />
+        </>}
+      </>}
+    </ScrollView>
+  </View>
+}

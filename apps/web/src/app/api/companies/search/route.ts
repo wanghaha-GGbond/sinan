@@ -75,7 +75,7 @@ export async function GET(request: NextRequest) {
       )
     }
 
-    if (page !== null) return NextResponse.json(await getDirectoryPage(page, q, city || "", sort, rated), { headers: publicCacheHeaders })
+    if (page !== null) return NextResponse.json(await getDirectoryPage(page, q, city || "", sort, rated), { headers: { "Cache-Control": "no-store" } })
     const { db } = await import("@/db/client")
 
     const conditions: ReturnType<typeof and>[] = [

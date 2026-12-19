@@ -56,7 +56,7 @@ export function SolidTopbar({
           </TouchableOpacity>
         ) : (
           <View style={S.brandMark}>
-            <Text style={S.brandText}>司</Text>
+            <Text style={S.brandText}>Z</Text>
           </View>
         )}
         <View style={{ flex: 1, minWidth: 0 }}>

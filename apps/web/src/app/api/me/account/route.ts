@@ -1,6 +1,7 @@
 import { and, asc, count, eq, inArray, isNull, or, sql } from "drizzle-orm"
 import { NextRequest, NextResponse } from "next/server"
 
+import { companyRatings } from "@/db/schema/company-ratings"
 import { users } from "@/db/schema/users"
 import { forumPosts, forumReplies, forumVotes, forumFollows, forumReports, forumNotifications } from "@/db/schema/forum"
 import { pulseCheckins } from "@/db/schema/pulse-checkins"
@@ -60,6 +61,7 @@ export async function DELETE(request: NextRequest) {
       await tx.select({ id: users.id }).from(users).where(eq(users.id, authUser.userId)).for("update")
       await deleteUserPoints(tx, authUser.userId)
       await tx.delete(passwordResetTokens).where(eq(passwordResetTokens.userId, authUser.userId))
+      await tx.delete(companyRatings).where(eq(companyRatings.userId, authUser.userId))
       await tx.delete(pulseCheckins).where(eq(pulseCheckins.userId, authUser.userId))
       await tx.delete(dialogueApplications).where(eq(dialogueApplications.userId, authUser.userId))
       await tx.update(dialogueSessions).set({ createdBy: null }).where(eq(dialogueSessions.createdBy, authUser.userId))

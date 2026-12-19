@@ -211,6 +211,13 @@
       "when": 1797292800000,
       "tag": "0029_forum_conversations",
       "breakpoints": true
+    },
+    {
+      "idx": 30,
+      "version": "7",
+      "when": 1797638400000,
+      "tag": "0030_company_ratings",
+      "breakpoints": true
     }
   ]
 }

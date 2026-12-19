@@ -28,3 +28,12 @@ test("bundled logos match reviewed identities and source checksums", () => {
   }
   expect(companyLogo({ id: "unknown", name: sources[0].name })).toBeNull()
 })
+
+test("imported logos require an exact local identity", () => {
+  const local = JSON.parse(readFileSync("src/data/directory-logos.json", "utf8"))
+  for (const id of Object.keys(local)) {
+    expect(companyLogo({ id, name: local[id].name })).toBe(local[id].asset)
+    expect(companyLogo({ id, name: "其他公司" })).toBeNull()
+    expect(local[id].asset).toMatch(/^\/company-logos\/[a-z0-9-]+\.(png|ico|svg|jpg)$/)
+  }
+})

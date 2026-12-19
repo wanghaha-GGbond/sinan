@@ -21,3 +21,5 @@ export * from "./circles"
 export * from "./dm"
 export * from "./p1-features"
 export * from "./research-indices"
+
+export * from "./company-ratings"

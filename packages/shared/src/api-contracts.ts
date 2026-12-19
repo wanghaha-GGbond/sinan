@@ -17,6 +17,8 @@ export type AuthApiResponse = {
 }
 
 export type CompanyApiItem = {
+  employeeStars?: number | null
+  ratingCount?: number
   id: string
   name: string
   registeredName: string | null
@@ -204,6 +206,8 @@ export function isCompanyApiItem(value: unknown): value is CompanyApiItem {
   const validSource = ["platform_seed", "user_added", "platform_verified", "import"].includes(String(value.source))
 
   return (
+    (value.employeeStars == null || (typeof value.employeeStars === "number" && value.employeeStars >= 0 && value.employeeStars <= 5)) &&
+    (value.ratingCount === undefined || (Number.isSafeInteger(value.ratingCount) && Number(value.ratingCount) >= 0)) &&
     hasString(value, "id") &&
     hasString(value, "name") &&
     hasNullableString(value, "registeredName") &&

@@ -1,0 +1,790 @@
+{
+  "20000000-0000-4000-8000-000001000001": {
+    "name": "平安银行",
+    "asset": "/company-logos/directory-pingan.ico"
+  },
+  "20000000-0000-4000-8000-000001000651": {
+    "name": "格力电器",
+    "asset": "/company-logos/directory-gree.ico"
+  },
+  "20000000-0000-4000-8000-000001000725": {
+    "name": "京东方",
+    "asset": "/company-logos/directory-boe.ico"
+  },
+  "a34ce951-b5a5-59c7-baf5-60c700a2dd8c": {
+    "name": "中国石油天然气集团",
+    "asset": "/company-logos/directory-cnpc.ico"
+  },
+  "f3e29edd-00fa-57b5-b6bd-731c0d3c9a19": {
+    "name": "中国工商银行",
+    "asset": "/company-logos/directory-icbc.png"
+  },
+  "db46af25-2af6-5dc1-9122-fca5ebac9d61": {
+    "name": "中国农业银行",
+    "asset": "/company-logos/directory-abc.ico"
+  },
+  "323bae1d-f3d3-50ac-ae3c-2b8662071579": {
+    "name": "中国建设银行",
+    "asset": "/company-logos/directory-ccb.ico"
+  },
+  "026d9184-7d88-50b0-87dc-ded57dd982df": {
+    "name": "中国银行",
+    "asset": "/company-logos/directory-boc.ico"
+  },
+  "f1880b72-e7b0-5601-8cd6-041b0983ae7a": {
+    "name": "中国移动通信集团",
+    "asset": "/company-logos/directory-cmcc.ico"
+  },
+  "d8841817-d11d-53c4-89c9-ab89d395fea7": {
+    "name": "中国南方电网",
+    "asset": "/company-logos/directory-sge.ico"
+  },
+  "2461994b-ba0d-54d1-8156-821fc2574d38": {
+    "name": "中国电信集团",
+    "asset": "/company-logos/directory-telecom.ico"
+  },
+  "1d9501c5-202c-597e-8875-5e999f873045": {
+    "name": "中粮集团",
+    "asset": "/company-logos/directory-cofco.ico"
+  },
+  "4981cae4-d809-5a8c-ab81-f195f3c1457e": {
+    "name": "交通银行",
+    "asset": "/company-logos/directory-pufa.ico"
+  },
+  "8484353f-1277-5b92-bc1c-a2bd14ca549f": {
+    "name": "招商银行",
+    "asset": "/company-logos/directory-cmb2.ico"
+  },
+  "e650d866-63f2-5228-a434-178fa566b90b": {
+    "name": "中国联合网络通信",
+    "asset": "/company-logos/directory-unicom.ico"
+  },
+  "ebb742b9-7a83-5937-abe9-2440fb65b042": {
+    "name": "兴业银行",
+    "asset": "/company-logos/directory-cib.ico"
+  },
+  "3cea519b-cb67-5df2-af2a-0facdb682ce1": {
+    "name": "上海浦东发展银行",
+    "asset": "/company-logos/directory-spdb.ico"
+  },
+  "e6fa37a8-dd34-5ec6-95f8-64d0cfd7f528": {
+    "name": "海尔智家",
+    "asset": "/company-logos/directory-haier.ico"
+  },
+  "5ccf17d5-05f3-5678-abba-c1808172a451": {
+    "name": "中国民生银行",
+    "asset": "/company-logos/directory-cmbc.ico"
+  },
+  "ab44cb56-055c-51ed-89c7-b1468597646b": {
+    "name": "中国南方航空",
+    "asset": "/company-logos/directory-csair.ico"
+  },
+  "1a4f849c-3853-5e06-9413-ec713eaf8c8a": {
+    "name": "中国东方航空",
+    "asset": "/company-logos/directory-ceair.ico"
+  },
+  "2b789a76-719f-5cc5-a47c-28543fa1fab4": {
+    "name": "安踏体育用品集团",
+    "asset": "/company-logos/directory-anta.ico"
+  },
+  "6fcdda72-fa73-5b84-9793-b3594c6efbbf": {
+    "name": "中通快递（开曼）",
+    "asset": "/company-logos/directory-zto.ico"
+  },
+  "cc50b032-d9dc-5c89-a3d7-7890a6bec7e7": {
+    "name": "无锡药明康德新药开发",
+    "asset": "/company-logos/directory-wuxi.png"
+  },
+  "5bb93e76-c481-533c-8fd9-ed5ddf0c7145": {
+    "name": "海底捞国际控股",
+    "asset": "/company-logos/directory-haidilao.ico"
+  },
+  "b1e7a923-61c3-575a-b3d6-2c8b60219485": {
+    "name": "蜜雪冰城",
+    "asset": "/company-logos/directory-mixue.ico"
+  },
+  "5b89cfa3-b270-51f3-a189-9fede533e367": {
+    "name": "江苏恒瑞医药",
+    "asset": "/company-logos/directory-hengrui.ico"
+  },
+  "29b0994b-f0a1-5525-b3ac-36d73d283317": {
+    "name": "好未来教育集团",
+    "asset": "/company-logos/directory-tal.ico"
+  },
+  "ff4e657c-bbc3-5622-a5bc-824ae64c9024": {
+    "name": "中国中铁",
+    "asset": "/company-logos/directory-crec.png"
+  },
+  "8f14c87b-0fc9-5b8d-9d7a-9b7b693aaf40": {
+    "name": "中国建筑",
+    "asset": "/company-logos/directory-cscec.png"
+  },
+  "c8bffeb0-1e59-5b0d-b731-756bd6160c81": {
+    "name": "中铁一局",
+    "asset": "/company-logos/directory-cr1.png"
+  },
+  "1882eb32-83de-59d4-8e04-b72bad590b2d": {
+    "name": "中铁二局",
+    "asset": "/company-logos/directory-crec.png"
+  },
+  "cb38a010-bc44-599b-9169-298be34a6f60": {
+    "name": "中铁二局建设",
+    "asset": "/company-logos/directory-crec.png"
+  },
+  "6efc2125-2be4-51b5-8e1c-23ebce339e80": {
+    "name": "中铁三局",
+    "asset": "/company-logos/directory-crec.png"
+  },
+  "1cebb0d8-d0dd-523c-9699-227c95a03c96": {
+    "name": "中铁四局",
+    "asset": "/company-logos/directory-crec.png"
+  },
+  "3a648365-eb11-544b-b146-7cfb978e35df": {
+    "name": "中铁五局",
+    "asset": "/company-logos/directory-crec.png"
+  },
+  "18102551-b556-5c7a-8cb4-22654a6e5bf0": {
+    "name": "中铁六局",
+    "asset": "/company-logos/directory-crec.png"
+  },
+  "fb1e61a6-01b0-5a8d-87bb-2291df9162d2": {
+    "name": "中铁七局",
+    "asset": "/company-logos/directory-crec.png"
+  },
+  "d89fca9f-b647-56aa-8684-9e230329d6ba": {
+    "name": "中铁八局",
+    "asset": "/company-logos/directory-crec.png"
+  },
+  "8dc0b123-836c-5c75-a40a-188ef8dc90c4": {
+    "name": "中铁九局",
+    "asset": "/company-logos/directory-crec.png"
+  },
+  "bd8b10ed-c354-5279-aa43-5bcf676bf491": {
+    "name": "中铁十局",
+    "asset": "/company-logos/directory-crec.png"
+  },
+  "8f163f48-d8ea-5809-bbf9-b59686441431": {
+    "name": "中铁大桥局",
+    "asset": "/company-logos/directory-crec.png"
+  },
+  "be95dddc-52fe-5c58-815d-0e6d91616d86": {
+    "name": "中铁隧道局",
+    "asset": "/company-logos/directory-crec.png"
+  },
+  "1b7d6a95-c33e-5b67-a4a4-f4b658765f0a": {
+    "name": "中铁电气化局",
+    "asset": "/company-logos/directory-crec.png"
+  },
+  "89c10816-636e-5c49-bf2b-f77464d1a068": {
+    "name": "中铁武汉电气化局",
+    "asset": "/company-logos/directory-crec.png"
+  },
+  "5efb77bf-b295-5f0a-a023-af797f276ef8": {
+    "name": "中铁建工集团",
+    "asset": "/company-logos/directory-crec.png"
+  },
+  "c2db3559-29c7-590d-ada3-b87fbf7a492c": {
+    "name": "中铁广州工程局",
+    "asset": "/company-logos/directory-crec.png"
+  },
+  "0c2c4cb9-dfff-51d2-92c7-e235939cf913": {
+    "name": "中铁北京工程局",
+    "asset": "/company-logos/directory-crec.png"
+  },
+  "ecaf2d6c-899a-5b3b-8c5e-c4ce8568ac75": {
+    "name": "中铁上海工程局",
+    "asset": "/company-logos/directory-crec.png"
+  },
+  "b14a692e-5c33-502c-96ec-dc283d41c96e": {
+    "name": "中铁国际",
+    "asset": "/company-logos/directory-crec.png"
+  },
+  "d5162b72-0ebc-5a2b-a60b-7e4915d3794f": {
+    "name": "中国海外工程",
+    "asset": "/company-logos/directory-crec.png"
+  },
+  "e3b1487b-b0a9-5f43-9717-5e7206b82fa9": {
+    "name": "中铁二院工程集团",
+    "asset": "/company-logos/directory-crec.png"
+  },
+  "ae1072bf-372f-5334-a330-59df66e91287": {
+    "name": "中铁第六勘察设计院",
+    "asset": "/company-logos/directory-crec.png"
+  },
+  "98b873f1-de89-5109-9c7c-a03d4f961822": {
+    "name": "中铁工程设计咨询",
+    "asset": "/company-logos/directory-crec.png"
+  },
+  "1653d9ea-19f6-5f1a-80ee-3bfbca939fe9": {
+    "name": "中铁大桥勘测设计院",
+    "asset": "/company-logos/directory-crec.png"
+  },
+  "43538296-02eb-572e-9dd7-7ca205efee1b": {
+    "name": "中铁科学研究院",
+    "asset": "/company-logos/directory-crec.png"
+  },
+  "99396c06-2815-57a9-998d-aaf3d433615e": {
+    "name": "中铁华铁工程设计",
+    "asset": "/company-logos/directory-crec.png"
+  },
+  "0e401111-d18c-51dc-8456-7425ba54a1fb": {
+    "name": "中铁水利水电规划设计",
+    "asset": "/company-logos/directory-crec.png"
+  },
+  "0be9b21d-4bca-52a5-b45b-758c87bf80de": {
+    "name": "中铁长江交通设计",
+    "asset": "/company-logos/directory-crec.png"
+  },
+  "60a946ea-7a4c-5af8-a568-5aa128b43e95": {
+    "name": "中铁高新工业",
+    "asset": "/company-logos/directory-crec.png"
+  },
+  "3a98e92c-1547-500b-9e2b-5c33498503cd": {
+    "name": "中铁置业",
+    "asset": "/company-logos/directory-crec.png"
+  },
+  "7922cc25-172b-52cd-83a8-28d1eeac4154": {
+    "name": "中铁交通投资",
+    "asset": "/company-logos/directory-crec.png"
+  },
+  "923d2133-0874-5c6b-9d04-19d66d3c4c77": {
+    "name": "中铁南方投资",
+    "asset": "/company-logos/directory-crec.png"
+  },
+  "074ce728-7c60-5667-8bf0-6098b95d65d5": {
+    "name": "中铁投资",
+    "asset": "/company-logos/directory-crec.png"
+  },
+  "3b6df968-afbe-513c-b07b-ff96398848b1": {
+    "name": "中铁云南建设投资",
+    "asset": "/company-logos/directory-crec.png"
+  },
+  "bb5eb7bb-cf4e-5510-b54a-ecd171c7cb78": {
+    "name": "中铁城市发展投资",
+    "asset": "/company-logos/directory-crec.png"
+  },
+  "4435a78b-886d-5e9e-b839-2523602acdb2": {
+    "name": "中铁(上海)投资",
+    "asset": "/company-logos/directory-crec.png"
+  },
+  "7b5b7179-08ba-5b19-b450-ba7c821b7cc5": {
+    "name": "中国铁工投资建设",
+    "asset": "/company-logos/directory-crec.png"
+  },
+  "0560aa6b-f774-57c0-a84e-3ca26fb0cd1c": {
+    "name": "中铁信托",
+    "asset": "/company-logos/directory-crec.png"
+  },
+  "55b67482-727d-5b70-9a43-111b1f6e2670": {
+    "name": "中铁财务",
+    "asset": "/company-logos/directory-crec.png"
+  },
+  "d0a887a6-f4e9-5148-adc9-e0000ddb66be": {
+    "name": "中铁资本控股（北京）",
+    "asset": "/company-logos/directory-crec.png"
+  },
+  "f76ec0ac-e5f5-59f5-92f6-2b8664d6fbb6": {
+    "name": "中铁资本",
+    "asset": "/company-logos/directory-crec.png"
+  },
+  "ca823d39-43bf-59e9-b10b-08a33535703a": {
+    "name": "中铁资源",
+    "asset": "/company-logos/directory-crec.png"
+  },
+  "fa3d9c58-db34-5c66-a206-341c5b13a1fe": {
+    "name": "中铁物贸",
+    "asset": "/company-logos/directory-crec.png"
+  },
+  "c2e36b75-c2c3-52ea-b56e-37f2131ad663": {
+    "name": "中铁云网信息科技",
+    "asset": "/company-logos/directory-crec.png"
+  },
+  "3af430bb-c547-5ec8-987a-374c16af9e4a": {
+    "name": "中铁人才交流咨询",
+    "asset": "/company-logos/directory-crec.png"
+  },
+  "3332dd35-103c-5323-b103-6b23d6c8099c": {
+    "name": "中建一局",
+    "asset": "/company-logos/directory-cscec.png"
+  },
+  "1b6e8c67-810c-5fa6-834b-8a8ebb253d05": {
+    "name": "中建二局",
+    "asset": "/company-logos/directory-cscec.png"
+  },
+  "89d6f20c-8d34-5dcb-8f2f-fbee9811ea74": {
+    "name": "中建三局",
+    "asset": "/company-logos/directory-cscec.png"
+  },
+  "e009ed3b-2b8f-5c4c-9b5e-99b09a49cc4d": {
+    "name": "中建四局",
+    "asset": "/company-logos/directory-cscec.png"
+  },
+  "b7768470-c7a0-57ba-afa3-cb8feed1a2f6": {
+    "name": "中建五局",
+    "asset": "/company-logos/directory-cscec.png"
+  },
+  "62e9c3c6-ca8f-5a33-8e8a-4917e025c0e0": {
+    "name": "中建六局",
+    "asset": "/company-logos/directory-cscec.png"
+  },
+  "4e4d7844-f630-568f-8140-02f8196e3aae": {
+    "name": "中建七局",
+    "asset": "/company-logos/directory-cscec.png"
+  },
+  "a109d778-490d-5ebd-a918-ed0d14a5256c": {
+    "name": "中建八局",
+    "asset": "/company-logos/directory-cscec.png"
+  },
+  "ccaccc12-47cd-5036-8eb8-5f76c03773f4": {
+    "name": "中国建筑西南设计研究院",
+    "asset": "/company-logos/directory-cscec.png"
+  },
+  "0ff14e0c-7461-5cab-b8a8-6a037bc42693": {
+    "name": "中国建筑装饰",
+    "asset": "/company-logos/directory-cscec.png"
+  },
+  "b835bbc8-7ccf-5b9c-9768-ed5444132c47": {
+    "name": "中建方程投资发展",
+    "asset": "/company-logos/directory-cscec.png"
+  },
+  "676f8f65-3d47-59ed-b21d-bcd539f75cb8": {
+    "name": "中建港航局",
+    "asset": "/company-logos/directory-cscec.png"
+  },
+  "19bbf1d7-1981-5206-b399-32b4db7e499e": {
+    "name": "国铁集团",
+    "asset": "/company-logos/directory-rail.png"
+  },
+  "139dab5a-09d3-55c0-be61-c73fc984d048": {
+    "name": "中国铁路哈尔滨局集团",
+    "asset": "/company-logos/directory-rail.png"
+  },
+  "0fb6002e-2cfc-52d3-bf88-eb8727a012b8": {
+    "name": "中国铁路沈阳局集团",
+    "asset": "/company-logos/directory-rail.png"
+  },
+  "d5009f93-820d-5347-8dc7-ec1697efaa8b": {
+    "name": "中国铁路北京局集团",
+    "asset": "/company-logos/directory-rail.png"
+  },
+  "6dd0db10-8b19-5fef-98c6-eb72ec010ff7": {
+    "name": "中国铁路太原局集团",
+    "asset": "/company-logos/directory-rail.png"
+  },
+  "d998aab4-ace6-5d19-9cd4-6eebd7d84a86": {
+    "name": "中国铁路呼和浩特局集团",
+    "asset": "/company-logos/directory-rail.png"
+  },
+  "c4ff0862-4c3b-576d-87ec-1a883423b5f6": {
+    "name": "中国铁路郑州局集团",
+    "asset": "/company-logos/directory-rail.png"
+  },
+  "afedda35-6e2d-5750-b59f-a7acbc2e656f": {
+    "name": "中国铁路武汉局集团",
+    "asset": "/company-logos/directory-rail.png"
+  },
+  "e08a61dc-65db-564f-8b32-05da5f1df0dc": {
+    "name": "中国铁路西安局集团",
+    "asset": "/company-logos/directory-rail.png"
+  },
+  "6ddd1faa-6601-5cac-8965-5e309a9ff039": {
+    "name": "中国铁路济南局集团",
+    "asset": "/company-logos/directory-rail.png"
+  },
+  "7429aa82-e520-5aea-9b4e-5adfceba1b52": {
+    "name": "中国铁路上海局集团",
+    "asset": "/company-logos/directory-rail.png"
+  },
+  "12b025e9-4b2b-5b33-8a25-ee01c7d7d61f": {
+    "name": "中国铁路南昌局集团",
+    "asset": "/company-logos/directory-rail.png"
+  },
+  "30628ff7-95d5-5633-80f8-dabd2be77142": {
+    "name": "中国铁路广州局集团",
+    "asset": "/company-logos/directory-rail.png"
+  },
+  "a7ac387b-934d-58fe-be4b-e62605d234ec": {
+    "name": "中国铁路南宁局集团",
+    "asset": "/company-logos/directory-rail.png"
+  },
+  "aa705f00-397d-5b21-b1d4-4f29066fd7e3": {
+    "name": "中国铁路成都局集团",
+    "asset": "/company-logos/directory-rail.png"
+  },
+  "886dc45e-1243-5066-891f-2a0dfd0caab5": {
+    "name": "中国铁路昆明局集团",
+    "asset": "/company-logos/directory-rail.png"
+  },
+  "4d1886ad-8b2c-53b6-bacc-5464eb161e23": {
+    "name": "中国铁路兰州局集团",
+    "asset": "/company-logos/directory-rail.png"
+  },
+  "c2b6ff1f-0097-5b5d-84fe-02bfcebb08df": {
+    "name": "中国铁路乌鲁木齐局集团",
+    "asset": "/company-logos/directory-rail.png"
+  },
+  "dd162111-a396-5269-aa7f-758bb0fe0837": {
+    "name": "中国铁路青藏集团",
+    "asset": "/company-logos/directory-rail.png"
+  },
+  "d1dbb989-6476-541f-bba8-d192aceabc01": {
+    "name": "北京京西学校",
+    "asset": "/company-logos/directory-wab.ico"
+  },
+  "4d180fa6-8ef7-5297-93d0-7d9d6c7daa09": {
+    "name": "北京顺义国际学校",
+    "asset": "/company-logos/directory-isb.png"
+  },
+  "c72caad7-e7b6-56ce-889d-1ef1ca008ffc": {
+    "name": "北京德威英国国际学校",
+    "asset": "/company-logos/directory-dcb.ico"
+  },
+  "7f97583f-74d2-5bea-a199-cad1b44f68eb": {
+    "name": "上海美国学校",
+    "asset": "/company-logos/directory-sas.ico"
+  },
+  "ca9c1a28-c53c-54b0-bc7a-3ee25e3b08dd": {
+    "name": "上海新加坡国际学校",
+    "asset": "/company-logos/directory-ssis.png"
+  },
+  "95841226-2fde-5537-9de9-4589ea7b3634": {
+    "name": "上海德威英国国际学校",
+    "asset": "/company-logos/directory-dcb.ico"
+  },
+  "4c7c42b6-08b2-51ab-8b82-0fbd1c05473a": {
+    "name": "广州贝赛思外籍人员子女学校",
+    "asset": "/company-logos/directory-basis.ico"
+  },
+  "a4ea476c-8b2f-5f22-880e-4579e926a18c": {
+    "name": "Shatin Junior School",
+    "asset": "/company-logos/directory-esf.ico"
+  },
+  "661f7d3b-83b5-514b-8937-32bcd3022fea": {
+    "name": "己连拿小学",
+    "asset": "/company-logos/directory-esf.ico"
+  },
+  "c946f3d1-4fa0-57b1-8472-6224e72088e9": {
+    "name": "Clearwater Bay School",
+    "asset": "/company-logos/directory-esf.ico"
+  },
+  "230c7a98-a653-512f-8455-1e4d065e855e": {
+    "name": "Kennedy School",
+    "asset": "/company-logos/directory-esf.ico"
+  },
+  "2b2462d8-06bf-525c-9e4f-2bf3c2a43b36": {
+    "name": "Peak School",
+    "asset": "/company-logos/directory-esf.ico"
+  },
+  "67c9cc1c-cc49-5fc1-9544-702710e5adb4": {
+    "name": "Beacon Hill School",
+    "asset": "/company-logos/directory-esf.ico"
+  },
+  "a8694eb0-0434-55d7-a0ad-b81b4e83330d": {
+    "name": "赛马会善乐学校",
+    "asset": "/company-logos/directory-esf.ico"
+  },
+  "7059013b-3b6d-5789-af14-1fa9563c2fdd": {
+    "name": "鰂鱼涌小学",
+    "asset": "/company-logos/directory-esf.ico"
+  },
+  "aeda44e8-9ed3-5304-954e-f9ae501dfb91": {
+    "name": "Kowloon Junior School",
+    "asset": "/company-logos/directory-esf.ico"
+  },
+  "7e98c335-e8db-5d73-a58a-b0baccf4f760": {
+    "name": "白普理小学",
+    "asset": "/company-logos/directory-esf.ico"
+  },
+  "c4903894-f6b0-5fac-951d-91537002b48d": {
+    "name": "Island School",
+    "asset": "/company-logos/directory-esf.ico"
+  },
+  "620a472c-4d4d-52f5-a264-f570c0a94978": {
+    "name": "Shatin College",
+    "asset": "/company-logos/directory-esf.ico"
+  },
+  "c73d4295-13c9-5b43-85a4-a77069e37342": {
+    "name": "The South Island School",
+    "asset": "/company-logos/directory-esf.ico"
+  },
+  "dd7f115f-859b-56ce-951a-53fb44d80351": {
+    "name": "West Island School",
+    "asset": "/company-logos/directory-esf.ico"
+  },
+  "a7a301c2-dc53-5f18-9ab0-b57e4f379f68": {
+    "name": "King George V School",
+    "asset": "/company-logos/directory-esf.ico"
+  },
+  "8cb47b2a-f6e4-5b5d-a18b-214d859f3be2": {
+    "name": "香港国际学校",
+    "asset": "/company-logos/directory-hkis.ico"
+  },
+  "9ee0a0b3-003d-59ab-8429-dc965c260b87": {
+    "name": "深圳前海哈罗外籍人员子女学校",
+    "asset": "/company-logos/directory-harrow.png"
+  },
+  "d2e16405-4035-550d-a531-1953194f3748": {
+    "name": "深圳贝赛思国际学校",
+    "asset": "/company-logos/directory-basis.ico"
+  },
+  "b941a78e-33c6-52c5-b54c-9cb80ac1f776": {
+    "name": "华润小径湾贝赛思国际学校",
+    "asset": "/company-logos/directory-basis.ico"
+  },
+  "c1fe72b3-719a-53a2-b75c-98f1f683cf81": {
+    "name": "杭州钱江贝赛思国际学校",
+    "asset": "/company-logos/directory-basis.ico"
+  },
+  "fd38f82f-8ea5-59e3-88f3-dd52f31d5985": {
+    "name": "南京贝赛思国际学校",
+    "asset": "/company-logos/directory-basis.ico"
+  },
+  "97d5d995-dcc5-53cc-8c84-26e97cfe2879": {
+    "name": "武汉贝赛思国际学校",
+    "asset": "/company-logos/directory-basis.ico"
+  },
+  "6e6f287b-0b95-5ef5-9b76-d706b9485f13": {
+    "name": "四川贝赛思国际学校",
+    "asset": "/company-logos/directory-basis.ico"
+  },
+  "c7023258-e54a-57d8-a211-e63d13266950": {
+    "name": "上海德威浦西",
+    "asset": "/company-logos/directory-dcb.ico"
+  },
+  "4e483ed6-7993-5fd0-a246-2ffbd2d16fea": {
+    "name": "苏州德威英国国际学校",
+    "asset": "/company-logos/directory-dcb.ico"
+  },
+  "c8cb6487-9d35-5803-8157-63f87bc43002": {
+    "name": "苹果",
+    "asset": "/company-logos/directory-apple.ico"
+  },
+  "a491af8c-2861-5b6c-9238-42c9210bb606": {
+    "name": "保时捷中国",
+    "asset": "/company-logos/directory-altporsche.ico"
+  },
+  "8a79ba02-3054-5959-8870-3c5ad6c85d8f": {
+    "name": "巴斯夫中国",
+    "asset": "/company-logos/directory-basf.ico"
+  },
+  "cd90a327-352e-5ab1-bcda-4ef8b04a77bf": {
+    "name": "耐克中国",
+    "asset": "/company-logos/directory-altnike.ico"
+  },
+  "a6c5ce37-3501-5b4d-aa21-6250ae8786f4": {
+    "name": "思爱普中国",
+    "asset": "/company-logos/directory-sap.ico"
+  },
+  "546856d1-c298-567f-9bb9-f8cd741c0603": {
+    "name": "飞利浦中国",
+    "asset": "/company-logos/directory-philips.ico"
+  },
+  "34c04c76-f129-53e2-aed4-f563c7bfe973": {
+    "name": "上海罗氏制药",
+    "asset": "/company-logos/directory-roche.ico"
+  },
+  "b5479d6d-398d-52f7-9e32-f9567ea62d57": {
+    "name": "可口可乐上海",
+    "asset": "/company-logos/directory-altcoca.ico"
+  },
+  "543e08fc-201d-579f-a066-7ca0c4eabc95": {
+    "name": "英特尔中国",
+    "asset": "/company-logos/directory-altintel.ico"
+  },
+  "f9e24301-b85a-562f-b9b3-fe95afdc97e5": {
+    "name": "麦当劳中国",
+    "asset": "/company-logos/directory-altmcd.ico"
+  },
+  "5d2b57ff-2072-57e0-84ad-7eecd2c16cf1": {
+    "name": "星巴克上海",
+    "asset": "/company-logos/directory-starbucks.ico"
+  },
+  "8d0382be-6eb2-543c-9382-49a769988171": {
+    "name": "毕马威企业咨询",
+    "asset": "/company-logos/directory-kpmg.ico"
+  },
+  "6b959ac8-ffc9-5c1c-8c8b-4416e21a3cf8": {
+    "name": "花旗中国",
+    "asset": "/company-logos/directory-citi.ico"
+  },
+  "8386f790-8c4f-512a-b2cc-72287c6282df": {
+    "name": "微软中国",
+    "asset": "/company-logos/directory-altms.ico"
+  },
+  "078b229c-1732-5a6b-a210-d5f925f9491c": {
+    "name": "亚马逊云科技",
+    "asset": "/company-logos/directory-amazon.ico"
+  },
+  "cf7ef36f-86d2-5063-800c-5a27f485d967": {
+    "name": "英伟达中国",
+    "asset": "/company-logos/directory-nvidia.ico"
+  },
+  "60730477-b1a4-5d58-b40b-ec8b1fdbf428": {
+    "name": "IBM中国",
+    "asset": "/company-logos/directory-ibm.ico"
+  },
+  "7860e2de-fbe3-5e3a-9997-4e524c5cef3a": {
+    "name": "西门子中国",
+    "asset": "/company-logos/directory-siemens.ico"
+  },
+  "6facf2f2-655f-5000-a352-7857fd596796": {
+    "name": "宝马中国",
+    "asset": "/company-logos/directory-altbmw.png"
+  },
+  "d0bd5fc5-32f3-5fb6-93d4-eefed80d9da3": {
+    "name": "丰田中国",
+    "asset": "/company-logos/directory-alttoyota2.ico"
+  },
+  "d4ba2601-f78f-5d93-a901-ceab3267fa67": {
+    "name": "ABB中国",
+    "asset": "/company-logos/directory-altabb.ico"
+  },
+  "130f46e7-faa7-586a-9f09-d1a52d33f329": {
+    "name": "施耐德电气中国",
+    "asset": "/company-logos/directory-altse.ico"
+  },
+  "9af0a1bd-cd5e-599a-97d2-ff8c0adb06aa": {
+    "name": "思科中国",
+    "asset": "/company-logos/directory-cisco.ico"
+  },
+  "00fdd81c-c873-58b7-b02a-d9c4ca270f41": {
+    "name": "索尼中国",
+    "asset": "/company-logos/directory-altsony.ico"
+  },
+  "8ef276f2-337b-529e-b2b1-1a629182d3f3": {
+    "name": "沃尔玛中国",
+    "asset": "/company-logos/directory-altwalmart.ico"
+  },
+  "2ed031c3-c689-567a-b460-ccb86d6a417e": {
+    "name": "宜家中国",
+    "asset": "/company-logos/directory-altikea.ico"
+  },
+  "1e9208af-1283-5b12-a4a8-022f6afed79b": {
+    "name": "德勤中国",
+    "asset": "/company-logos/directory-deloitte.ico"
+  },
+  "78d3319f-a145-5172-8074-630a1d0df412": {
+    "name": "普华永道中国",
+    "asset": "/company-logos/directory-pwc.ico"
+  },
+  "d6753eda-89c1-5356-b54e-2c483b37c962": {
+    "name": "埃森哲中国",
+    "asset": "/company-logos/directory-accenture.ico"
+  },
+  "d18dcb8e-59e4-5f18-acd7-a438f3da6c48": {
+    "name": "波士顿咨询",
+    "asset": "/company-logos/directory-bcg.ico"
+  },
+  "26ea78a6-9f1b-5380-8d76-757fd6246f35": {
+    "name": "戴尔科技中国",
+    "asset": "/company-logos/directory-altdell.ico"
+  },
+  "e79e36af-fb6b-5329-a9b7-4158dff581f3": {
+    "name": "深圳国际预科书院",
+    "asset": "/company-logos/directory-sifc.jpg"
+  },
+  "c416323a-bd34-5458-80d5-bd0676360083": {
+    "name": "剑桥文理与剑桥艺术中国（上海校区）",
+    "asset": "/company-logos/directory-cats.png"
+  },
+  "8ef8eeba-26ec-5b4b-a7dc-e2f747930b65": {
+    "name": "上海民办包玉刚实验高中",
+    "asset": "/company-logos/directory-ykp.jpg"
+  },
+  "bbe77dce-8aec-583a-b375-4b7582b2315a": {
+    "name": "瑞幸咖啡",
+    "asset": "/company-logos/directory-luckin.ico"
+  },
+  "89cd7771-d175-530d-bc92-50ccf02517ee": {
+    "name": "盒马",
+    "asset": "/company-logos/directory-freshippo.png"
+  },
+  "0e8a87d1-3af6-5dbc-a59e-bb97ce8c83ef": {
+    "name": "华住集团",
+    "asset": "/company-logos/directory-huazhu.ico"
+  },
+  "a991c1ca-55ad-5107-8066-4c3c0384ccf0": {
+    "name": "首旅如家",
+    "asset": "/company-logos/directory-homeinns.ico"
+  },
+  "888e206c-5de8-5b81-a090-12ae9e4b44c2": {
+    "name": "厦门航空",
+    "asset": "/company-logos/directory-xiamenair.ico"
+  },
+  "a24a6de0-2d71-5faf-b1d3-083bb48ea111": {
+    "name": "海南航空",
+    "asset": "/company-logos/directory-hainan.ico"
+  },
+  "ace92896-fda4-5c5c-989f-6972b55b628e": {
+    "name": "春秋航空",
+    "asset": "/company-logos/directory-spring.png"
+  },
+  "f180830a-3697-5569-8a5d-450300294b71": {
+    "name": "吉祥航空",
+    "asset": "/company-logos/directory-juneyao.ico"
+  },
+  "3e961f72-c6d7-5d0f-a49f-a2cd7cbb0fb1": {
+    "name": "新东方",
+    "asset": "/company-logos/directory-xdf.png"
+  },
+  "706b6869-1e5d-5e61-ab54-c8bd3102c309": {
+    "name": "高途",
+    "asset": "/company-logos/directory-gaotu.png"
+  },
+  "ca6da2a1-c545-5bbb-a243-d03bb4a4f228": {
+    "name": "霸王茶姬",
+    "asset": "/company-logos/directory-chagee.ico"
+  },
+  "db4212ea-b86d-5835-9a7d-acc9379c3d67": {
+    "name": "达美乐中国",
+    "asset": "/company-logos/directory-dpc.ico"
+  },
+  "ccb8921c-de4b-597c-90ce-034e652ae540": {
+    "name": "特步集团",
+    "asset": "/company-logos/directory-xtep.ico"
+  },
+  "fe552cb1-064a-5de0-8d5d-effea1f89025": {
+    "name": "寒武纪",
+    "asset": "/company-logos/directory-cambricon.ico"
+  },
+  "a11a5593-65da-5a5f-a50e-f20fd9e6f127": {
+    "name": "摩尔线程",
+    "asset": "/company-logos/directory-moore.ico"
+  },
+  "0633f6fb-e37e-5de0-b41b-f5be1be7d46b": {
+    "name": "长鑫科技",
+    "asset": "/company-logos/directory-cxmt.ico"
+  },
+  "c195b077-ed88-5573-9e56-59a0fd34b2e5": {
+    "name": "宇树科技",
+    "asset": "/company-logos/directory-unitree.ico"
+  },
+  "00e40cdd-7585-5bdc-9f1a-9f14347d66b7": {
+    "name": "MiniMax",
+    "asset": "/company-logos/directory-minimax.ico"
+  },
+  "224d905f-2427-5e66-b27b-b0db0b4c78fb": {
+    "name": "深度求索",
+    "asset": "/company-logos/directory-deepseek.ico"
+  },
+  "949aaabf-bcb7-5c18-90da-664082330fb9": {
+    "name": "米哈游",
+    "asset": "/company-logos/directory-mihoyo.ico"
+  },
+  "a79e5cf6-3171-5317-b211-c18f82614f31": {
+    "name": "月之暗面",
+    "asset": "/company-logos/directory-kimi.ico"
+  },
+  "19e05f1e-57e5-5e80-bf2a-83e74350447a": {
+    "name": "万得",
+    "asset": "/company-logos/directory-wind.ico"
+  },
+  "2df25bf1-3f42-5a72-810b-8dc71c9cd395": {
+    "name": "拓竹",
+    "asset": "/company-logos/directory-bambu.ico"
+  },
+  "c5982e42-92a6-5e88-ba19-babdf52e5076": {
+    "name": "智元机器人",
+    "asset": "/company-logos/directory-agibot.ico"
+  }
+}

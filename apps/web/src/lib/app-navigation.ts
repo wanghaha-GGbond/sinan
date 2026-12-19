@@ -5,9 +5,10 @@ export function isPersonalArea(pathname: string) {
 }
 
 export function mainNavigation(pathname: string) {
-  const community = pathname === "/" || ["/community", "/companies", "/company", "/search", "/submit"].some(root => within(pathname, root))
+  const company = ["/companies", "/company", "/search", "/submit", "/rate", "/rankings"].some(root => within(pathname, root))
   return [
-    { href: "/community", label: "社区", active: community },
+    { href: "/community", label: "社区", active: pathname === "/" || within(pathname, "/community") },
+    { href: "/companies", label: "公司", active: company },
     { href: "/me", label: "我的", active: isPersonalArea(pathname) },
   ]
 }

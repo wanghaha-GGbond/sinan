@@ -145,3 +145,53 @@ test("company ratings use the latest public review per account and never count a
   const allRows = await db.select({ id: reviews.id }).from(reviews).where(eq(reviews.companyId, companyId))
   expect(allRows).toHaveLength(16)
 })
+
+test("employee stars are private per account, override reviews and need three people to rank", async () => {
+  const { GET: read, PUT: save } = await import("../../src/app/api/companies/[id]/ratings/route")
+  const { getCompanyLeaderboard } = await import("../../src/lib/server/company-leaders")
+  const [company] = await db.insert(companies).values({
+    name: `测试企业${randomUUID()}`, city: "上海", industry: "软件", reviewStatus: "reviewable",
+  }).returning()
+  companyId = company.id
+  const authors = await db.insert(users).values(Array.from({ length: 3 }, () => ({ email: `${randomUUID()}@employee-test.invalid` }))).returning()
+  ratingAuthorIds.push(...authors.map(row => row.id))
+  const tokens = await Promise.all(authors.map(row => signToken({ userId: row.id, role: "user" })))
+  const context = { params: Promise.resolve({ id: company.id }) }
+  const url = `https://example.test/api/companies/${company.id}/ratings`
+  const payload = { role: "intern", stars: 5, dimensions: { pay_worth: 4, growth: 4, leader: 3, overtime_truth: 2, promise_delivery: 5 } }
+  // There is no Next cookies() context in a direct route call. Use an invalid bearer for guests.
+  const auth = (index: number) => ({ Authorization: "Bearer " + (tokens[index] ?? "invalid") })
+  const submit = (index: number, data: object = payload, origin = "https://example.test") =>
+    save(new NextRequest(url, { method: "PUT", headers: { origin, "Content-Type": "application/json",
+      ...auth(index) }, body: JSON.stringify(data) }), context)
+  const summary = async (index = -1) => (await read(new NextRequest(url, {
+    headers: auth(index),
+  }), context)).json()
+
+  expect((await submit(-1)).status).toBe(401)
+  expect((await submit(0, payload, "https://foreign.test")).status).toBe(403)
+  expect((await submit(0, { ...payload, dimensions: {} })).status).toBe(400)
+  expect((await submit(0, { ...payload, stars: 6 })).status).toBe(400)
+  await db.insert(reviews).values({ companyId, authorUserId: authors[0].id, authorLabel: "匿名同事",
+    directionScore: "6", title: "已有长评价", content: "隔离测试评价正文", status: "visible" })
+  expect(await summary()).toMatchObject({ summary: { count: 1, stars: 3 }, mine: null })
+  expect((await submit(0, { ...payload, stars: 4 })).status).toBe(200)
+  expect((await submit(0)).status).toBe(200)
+  expect(await summary(0)).toMatchObject({ summary: { count: 1, stars: 5 }, mine: payload })
+  expect((await summary(1)).mine).toBeNull()
+  expect((await submit(1)).status).toBe(200)
+  expect((await getCompanyLeaderboard()).year.leaders.find(row => row.id === companyId)).toBeUndefined()
+  expect((await submit(2)).status).toBe(200)
+  const leaders = await getCompanyLeaderboard()
+  for (const board of [leaders.year, leaders.month]) {
+    expect(board.leaders.find(row => row.id === companyId)).toMatchObject({ score: 5, reviewCount: 3 })
+  }
+  const guest = await summary()
+  expect(guest).toMatchObject({ mine: null, summary: { count: 3, stars: 5, growth: 4 } })
+  for (const author of authors) expect(JSON.stringify(guest)).not.toContain(author.id)
+  expect(await getPublicCompanyDetail(companyId)).toMatchObject({ employeeStars: 5, ratingCount: 3, reviewCount: 1 })
+  await db.update(companies).set({ reviewStatus: "rejected" }).where(eq(companies.id, companyId))
+  expect((await submit(0)).status).toBe(404)
+  expect((await read(new NextRequest(url, { headers: auth(-1) }), context)).status).toBe(404)
+  expect((await getCompanyLeaderboard()).month.leaders.find(row => row.id === companyId)).toBeUndefined()
+})

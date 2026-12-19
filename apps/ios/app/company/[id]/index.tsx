@@ -1,7 +1,7 @@
-import { companyScore, companyRecommendation } from "../../../lib/company-metrics"
-import { useEffect, useState } from "react"
+import { companyRecommendation } from "../../../lib/company-metrics"
+import { useCallback, useState } from "react"
 import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from "react-native"
-import { Link, useLocalSearchParams, router } from "expo-router"
+import { useFocusEffect, Link, useLocalSearchParams, router } from "expo-router"
 
 import { AppFooter, IntelNav } from "../../../components/AppShellBits"
 import { MobileReviewCard } from "../../../components/MobileReviewCard"
@@ -23,10 +23,12 @@ export default function CompanyScreen() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState("")
 
-  useEffect(() => {
+  useFocusEffect(useCallback(() => {
     let active = true
     if (!id) return
     setLoading(true)
+    setCompany(null)
+    setError("")
     Promise.all([getCompany(id), getCompanyReviews(id)])
       .then(([nextCompany, nextReviews]) => {
         if (!active) return
@@ -40,7 +42,7 @@ export default function CompanyScreen() {
         if (active) setLoading(false)
       })
     return () => { active = false }
-  }, [id])
+  }, [id]))
 
   return (
     <View style={S.container}>
@@ -62,8 +64,8 @@ export default function CompanyScreen() {
                 {company.description || company.registeredName ? <Text style={S.description}>{company.description || company.registeredName}</Text> : null}
                 <View style={S.scoreRow}>
                   <View style={S.scoreBlock}>
-                    <Text style={S.score}>{companyScore(company)}</Text>
-                    <Text style={S.scoreLabel}>方向分</Text>
+                    <Text style={S.score}>{company.employeeStars == null ? "—" : company.employeeStars.toFixed(1)}</Text>
+                    <Text style={S.scoreLabel}>员工评分 / 5{process.env.EXPO_PUBLIC_DEMO_RATINGS === "true" && company.ratingCount ? "（含示例）" : ""}</Text>
                   </View>
                   <View style={S.metricBlock}>
                     <Text style={S.metricValue}>{companyRecommendation(company)}</Text>
@@ -79,11 +81,12 @@ export default function CompanyScreen() {
                     {(company.riskTags ?? []).slice(0, 4).map((tag) => <Text key={tag} style={S.riskTag}>#{tag}</Text>)}
                   </View>
                 ) : null}
+                <SolidButton title="给公司打分" onPress={() => router.push(`/company/${company.id}/ratings`)} />
                 <View style={S.primaryActions}>
                   <Link href={{ pathname: "/submit", params: { companyId: company.id } }} asChild>
                     <SolidButton title="写匿名评价" style={S.action} />
                   </Link>
-                  <SolidButton title="查看研报" variant="secondary" onPress={() => router.push("/research")} style={S.action} />
+                  <SolidButton title="公司社区" variant="secondary" onPress={() => router.push({ pathname: "/community", params: { companyId: company.id, name: company.shortName || company.name } })} style={S.action} />
                 </View>
               </SolidCard>
 

@@ -35,3 +35,10 @@ test("company search reaches the full directory by legal name, code or brand", (
     expect(filterAndSortCompanies(catalog, { ...filters, query })).toEqual([target])
   }
 })
+
+test("independent stars participate in filters and compare on the same scale as long reviews", () => {
+  const vote = { ...company("quick", 0, 0), employeeStars: 4.5, ratingCount: 1 }
+  const review = company("long", 1, 8)
+  const rows = filterAndSortCompanies([review, vote], { ...filters, ratedOnly: true, sort: "score" })
+  expect(rows).toEqual([vote, review])
+})
