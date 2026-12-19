@@ -13,19 +13,20 @@ import { forumCategories, forumPostInput } from "@/lib/forum"
 import type { DirectoryCompany } from "@/lib/company-directory"
 import { forumFetch, forumBody } from "./forum-client"
 
-export function PostComposer({ companies, companyId = "", returnTo }: { companies: DirectoryCompany[]; companyId?: string; returnTo: string }) {
+export function PostComposer({ companies, companyId = "", returnTo, prompt }: { prompt?: string; companies: DirectoryCompany[]; companyId?: string; returnTo: string }) {
   const { user, loading } = useAuth()
   if (loading) return <p role="status" className="border-b border-border p-5 text-sm text-muted-foreground">正在检查登录状态…</p>
   if (!user) return <div id="forum-composer" className="flex items-center gap-3 border-b border-border px-4 py-4 sm:px-6"><span className="grid size-10 shrink-0 place-items-center rounded-full bg-primary-tint text-primary-deep"><ZaichangIcon name="conversation" /></span><span className="flex-1 text-sm text-muted-foreground">今天想聊点什么？</span><WebButton asChild variant="secondary" size="sm"><Link href={withNext("/login", returnTo)}>登录后发帖</Link></WebButton></div>
-  return <ComposerForm key={user.id + ":" + companyId} companies={companies} initialCompanyId={companyId} />
+  return <ComposerForm key={user.id + ":" + companyId} companies={companies} initialCompanyId={companyId} prompt={prompt} />
 }
-function ComposerForm({ companies, initialCompanyId }: { companies: DirectoryCompany[]; initialCompanyId: string }) {
+function ComposerForm({ companies, initialCompanyId, prompt }: { prompt?: string; companies: DirectoryCompany[]; initialCompanyId: string }) {
   const initiallyOpen = useUrlSearchParams().get("compose") === "1"
   const router = useRouter(), busy = useRef(false)
   const submission = useRef<{ signature: string; id: string } | null>(null)
   const [companyId, setCompanyId] = useState(initialCompanyId)
   const [category, setCategory] = useState<keyof typeof forumCategories>("question")
-  const [title, setTitle] = useState(""), [content, setContent] = useState("")
+  const [typedTitle, setTitle] = useState<string | null>(null), [content, setContent] = useState("")
+  const title = typedTitle ?? prompt ?? ""
   const [error, setError] = useState(""), [saving, setSaving] = useState(false)
   async function submit(event: React.FormEvent) {
     event.preventDefault(); if (busy.current) return

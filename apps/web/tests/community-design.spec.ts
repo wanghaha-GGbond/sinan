@@ -188,3 +188,33 @@ test("malformed discussion responses have retry feedback, not a blank homepage",
   await page.getByRole("button", { name: "重试论坛" }).click()
   await expect(page.getByTestId("forum-post")).toHaveCount(3)
 })
+
+test("planet browsing and inline conversation preserve the mixed feed", async ({ page }) => {
+  await fixture(page)
+  await page.goto("/")
+  const planet = page.getByRole("region", { name: "星球探索" })
+  await expect(planet.locator("canvas")).toBeVisible()
+  await expect(planet.getByText(posts[2].title)).toBeVisible()
+  await planet.getByRole("button", { name: "下一颗星球" }).click()
+  await expect(planet.locator(".os-name")).toContainText(companies[0].shortName)
+  await expect(page.getByTestId("forum-post")).toHaveCount(3)
+  const card = page.getByTestId("forum-post").first()
+  await card.getByRole("button", { name: "0 条回复" }).click()
+  await expect(card.getByRole("link", { name: "登录后回复" })).toBeVisible()
+  await card.getByRole("button", { name: "收起回复" }).click()
+  await page.getByTestId("theme-toggle").click()
+  await expect(page.locator("html")).toHaveClass(/dark/)
+  await planet.locator(".os-orb").click()
+  await expect(page).toHaveURL(url => url.searchParams.get("companyId") === companyId)
+  await expect(page.locator("html")).toHaveClass(/dark/)
+})
+
+test("private and unreviewed text never appears as an orbit excerpt", async ({ page }) => {
+  await fixture(page)
+  await page.route("**/api/forum/posts?**", route => route.fulfill({
+    json: { posts: [{...posts[2], status:"pending_review", isMine:true}], nextCursor:null },
+  }))
+  await page.goto("/community")
+  await expect(page.getByTestId("forum-post")).toContainText("等待审核")
+  await expect(page.getByRole("region",{name:"星球探索"})).not.toContainText(posts[2].title)
+})
