@@ -24,6 +24,7 @@ export function PlanetBrowser({ companies, posts, selected, category }: {
   category: string
 }) {
   const [choice, setChoice] = useState("")
+  const lastMove = useRef<{ from: string; to: string; step: number } | null>(null)
   const touch = useRef<React.Touch | null>(null)
   const visible = posts.filter(post => post.status === "visible")
   const names = new Map(visible.map(post => [post.companyId, post.companyName]))
@@ -36,8 +37,19 @@ export function PlanetBrowser({ companies, posts, selected, category }: {
   const cursor = index >= 0 ? index : 0
   const room = rooms[cursor]
   function move(by: number) {
+    // A late company response can insert planets between the last two stops.
+    const previous = lastMove.current
+    const from = room.companyId || room.category || ""
+    if (previous && previous.step === -by && previous.to === from &&
+        rooms.some(r => (r.companyId || r.category) === previous.from)) {
+      lastMove.current = null
+      setChoice(previous.from)
+      return
+    }
     const next = rooms[(cursor + by + rooms.length) % rooms.length]
-    setChoice(next.companyId || next.category || "")
+    const to = next.companyId || next.category || ""
+    lastMove.current = { from, to, step: by }
+    setChoice(to)
   }
   const matches = visible.filter(p => room.companyId ? p.companyId === room.companyId : p.category === room.category)
   const entries = matches.slice(0, 2)
