@@ -21,13 +21,14 @@ test("discovery reuses its catalog and the directory requests one bounded page",
   })
   await page.goto("/")
   await expect(page.getByRole("heading", { name: "社区", exact: true })).toBeVisible()
+  await expect(page.getByRole("region", { name: "星球探索" }).getByRole("link", { name: "进入测试公司甲公司论坛" })).toBeVisible()
   await page.getByRole("navigation", { name: "社区板块" }).getByRole("link", { name: "找公司", exact: true }).click()
   await expect(page.getByRole("heading", { name: "测试公司甲" })).toBeVisible()
 
   await page.getByTestId("home-recommend-feed").getByRole("link", { name: "全部公司", exact: true }).click()
   await expect(page.getByTestId("company-directory")).toBeVisible()
   await expect(page.getByRole("heading", { name: "测试公司甲" })).toBeVisible()
-  expect(requests.map(p => [p.get("catalog"), p.get("page")])).toEqual([["1", null], [null, "1"]])
+  expect(requests.map(p => [p.get("picker"), p.get("catalog"), p.get("page")])).toEqual([["1", null, null], [null, "1", null], [null, null, "1"]])
 
   await page.getByRole("link", { name: "返回在场首页" }).click()
   await page.getByRole("navigation", { name: "社区板块" }).getByRole("link", { name: "找公司", exact: true }).click()
@@ -35,7 +36,7 @@ test("discovery reuses its catalog and the directory requests one bounded page",
   await expect(page.getByRole("button", { name: "测试公司甲", exact: true })).toBeVisible()
   // An empty search must not show the entire catalog as search results.
   await expect(page.getByRole("heading", { name: "测试公司甲" })).toHaveCount(0)
-  expect(requests).toHaveLength(2)
+  expect(requests).toHaveLength(3)
 })
 
 test("direct directory visit pages without a catalog and resets to page one on alias search", async ({ page }) => {

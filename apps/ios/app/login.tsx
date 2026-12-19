@@ -55,7 +55,7 @@ export default function LoginScreen() {
       <SolidCard variant="elevated" style={S.card}>
         <View style={S.brand}>
           <View style={S.brandMark}>
-            <Text style={S.brandText}>司</Text>
+            <Text style={S.brandText}>Z</Text>
           </View>
           <Text style={S.title}>登录在场</Text>
           <Text style={S.subtitle}>入职前，先看清方向</Text>

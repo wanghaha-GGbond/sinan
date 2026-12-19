@@ -39,6 +39,8 @@ export type CompanyListItem = {
   recommendationRate?: number
   reviewCount?: number
   ratingSampleCount?: number
+  employeeStars?: number | null
+  ratingCount?: number
   salaryRange?: string | null
   riskLevel?: string
   riskTags?: string[]

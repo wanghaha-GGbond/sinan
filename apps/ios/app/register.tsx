@@ -89,7 +89,7 @@ export default function RegisterScreen() {
       <SolidCard variant="elevated" style={S.card}>
         <View style={S.brand}>
           <View style={S.brandMark}>
-            <Text style={S.brandText}>司</Text>
+            <Text style={S.brandText}>Z</Text>
           </View>
           <Text style={S.title}>注册在场</Text>
         </View>

@@ -9,7 +9,7 @@ for (const width of [390, 1440]) {
     await page.goto("/companies")
     const directory = page.getByTestId("company-directory")
     await expect(directory.getByTestId("company-directory-item").first()).toBeVisible()
-    await expect(directory.getByTestId("company-directory-item").first()).toContainText("综合评分 / 10")
+    await expect(directory.getByTestId("company-directory-item").first()).toHaveAccessibleName(/公司评分 \d\.\d 分（满分 5 分）/)
     await expect(directory.getByTestId("company-directory-item").first()).toContainText("条评价")
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
 

@@ -7,6 +7,7 @@ import { users } from "../../src/db/schema/users"
 import { forumPosts, forumReplies, forumFollows, forumModerationEvents } from "../../src/db/schema/forum"
 import { reviewAuthorBlocks } from "../../src/db/schema/review-author-blocks"
 import { createForumPost, getForumFeed, getForumDetail, moderateForum, voteForum, replyToForum, followForum, deleteForumContent, reportForum, getForumQueue } from "../../src/lib/server/forum-service"
+import { forumInbox, readForumNotice } from "../../src/lib/server/forum-inbox"
 import type { ForumFilters } from "../../src/lib/forum"
 const companyIds: string[] = [], userIds: string[] = []
 test.afterEach(async () => {
@@ -98,9 +99,68 @@ test("forum pagination uses complete ties and archived companies never leak post
   const post = (await getForumFeed(f.filters)).posts[0]
   await db.insert(forumReplies).values(Array.from({ length: 52 }, () => ({ postId: post.id, content: "回复分页测试", status: "visible", createdAt: new Date("2026-11-07T00:00:00Z") })))
   const first = await getForumDetail(post.id), next = await getForumDetail(post.id, undefined, first.nextCursor!)
+  const outside = next.replies[1]
+  const focused = await getForumDetail(post.id, f.owner.id, undefined, outside.id)
+  expect(focused.focusedReply?.id).toBe(outside.id)
+  expect(focused.replies).toHaveLength(50)
   expect(first.replies).toHaveLength(50); expect(next.replies).toHaveLength(2)
   expect(new Set([...first.replies, ...next.replies].map(r => r.id)).size).toBe(52)
   await db.update(companies).set({ reviewStatus: "pending_review" }).where(eq(companies.id, f.company.id))
   expect((await getForumFeed(f.filters)).posts).toEqual([])
   await expect(getForumDetail(post.id)).rejects.toMatchObject({ status: 404 })
+})
+
+test("thread replies: approval, self suppression, reads, deleted quotes and live access checks", async () => {
+  const { owner, reader, moderator, input } = await fixture()
+  const p = await createForumPost(owner.id, input)
+  const decide = (id: string, status: "visible" | "hidden" | "rejected", expectedStatus = "pending_review") =>
+    moderateForum(moderator.id, { kind: p.id === id ? "post" : "reply", id, postId: p.id, status, expectedStatus, reason: "internal-note" })
+  await decide(p.id, "visible")
+  const first = await replyToForum(reader.id, p.id, "每周会有项目复盘", randomUUID())
+  expect((await forumInbox(owner.id)).unreadCount).toBe(1)
+  await expect(replyToForum(owner.id, p.id, "还在审核", randomUUID(), first.id)).rejects.toMatchObject({ status: 404 })
+  await decide(first.id, "visible")
+  const messages = await forumInbox(owner.id)
+  expect(messages.unreadCount).toBe(2)
+  expect(JSON.stringify(messages)).not.toContain("internal-note")
+  await readForumNotice(reader.id, messages.items[0].id)
+  expect((await forumInbox(owner.id, undefined, true)).unreadCount).toBe(2)
+  await readForumNotice(owner.id)
+  const key = randomUUID()
+  const follow = await replyToForum(owner.id, p.id, "跨组也会一起吗？", key, first.id)
+  await expect(replyToForum(owner.id, p.id, "跨组也会一起吗？", key)).rejects.toMatchObject({ status: 409 })
+  expect((await forumInbox(reader.id)).items.map(n => n.kind)).toEqual(["moderation"])
+  await decide(follow.id, "visible")
+  expect((await forumInbox(owner.id)).unreadCount).toBe(1)
+  expect((await forumInbox(reader.id)).unreadCount).toBe(2)
+  expect((await getForumDetail(p.id, reader.id, undefined, follow.id)).focusedReply?.parent?.excerpt).toBe("每周会有项目复盘")
+  await deleteForumContent(reader.id, p.id, first.id)
+  expect((await getForumDetail(p.id)).replies[0].parent).toBeNull()
+  expect((await forumInbox(reader.id)).items).toHaveLength(0)
+  await decide(follow.id, "hidden", "visible")
+  expect((await forumInbox(owner.id)).items.find(n => n.replyId === follow.id)?.status).toBe("hidden")
+  expect((await getForumDetail(p.id, reader.id, undefined, follow.id)).focusedReply).toBeNull()
+})
+
+test("inbox never grants access through a hidden post, blocked author or unrelated reply", async () => {
+  const { owner, reader, moderator, input } = await fixture()
+  const [p, other] = await db.insert(forumPosts).values([input, { ...input, requestId: randomUUID() }]
+    .map(value => ({ ...value, authorUserId: owner.id, status: "visible" }))).returning()
+  const comment = await replyToForum(reader.id, p.id, "这是一条测试回答", randomUUID())
+  const action = { kind: "reply" as const, postId: p.id, id: comment.id, expectedStatus: "pending_review", reason: "只限内部" }
+  await moderateForum(moderator.id, { ...action, status: "visible" })
+  await expect(replyToForum(owner.id, other.id, "错误引用", randomUUID(), comment.id)).rejects.toMatchObject({ status: 404 })
+  expect((await forumInbox(owner.id)).unreadCount).toBe(1)
+  await db.insert(reviewAuthorBlocks).values({ blockerUserId: owner.id, blockedAuthorUserId: reader.id })
+  expect((await forumInbox(owner.id)).unreadCount).toBe(0)
+  const view = await getForumDetail(p.id, owner.id, undefined, comment.id)
+  expect(view.focusedReply).toBeNull()
+  expect(view.post.replyCount).toBe(0)
+  await expect(replyToForum(owner.id, p.id, "不可见回复", randomUUID(), comment.id)).rejects.toMatchObject({ status: 404 })
+  await moderateForum(moderator.id, { ...action, status: "rejected", expectedStatus: "visible", feedback: "privacy" })
+  const decision = (await forumInbox(reader.id)).items[0]
+  expect(decision).toMatchObject({ status: "rejected", feedback: "privacy" })
+  expect(JSON.stringify(decision)).not.toContain("只限内部")
+  await moderateForum(moderator.id, { ...action, kind: "post", id: p.id, status: "hidden", expectedStatus: "visible" })
+  expect((await forumInbox(reader.id)).items).toHaveLength(0)
 })

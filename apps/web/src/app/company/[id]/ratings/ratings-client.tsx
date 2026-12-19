@@ -5,6 +5,7 @@ import { useState, useSyncExternalStore } from "react"
 import { useRouter } from "next/navigation"
 import { ArrowRight, PenLine } from "lucide-react"
 
+import { RatingForm } from "@/components/company/rating-form"
 import { CompanyEvidenceRail } from "@/components/company/company-evidence-rail"
 import { CompanyDimensionSummaryPanel } from "@/components/company/company-dimension-summary"
 import { CompanyPageHeader } from "@/components/company/company-page-header"
@@ -23,6 +24,9 @@ export function RatingsClient({ company }: { company: CompanyListItem }) {
   return (
     <section className="min-h-[calc(100vh-160px)] bg-muted px-4 py-4 sm:px-8 sm:py-6"><div className="mx-auto w-full max-w-page">
       <CompanyPageHeader company={company} active="评分" />
+      <div className="mt-4"><RatingForm id={company.id} /></div>
+      <details className="mt-4">
+        <summary className="flex min-h-12 cursor-pointer items-center text-sm font-semibold text-primary-deep">长评价、问卷与方向分（10 分制） ›</summary>
       <div className="mt-6 grid gap-6 min-[1200px]:grid-cols-[minmax(0,1fr)_280px]">
         <div className="min-w-0 space-y-6">
         <div className="self-start rounded-lg border border-border bg-card p-5 sm:p-7">
@@ -52,6 +56,6 @@ export function RatingsClient({ company }: { company: CompanyListItem }) {
         </div>
         <CompanyEvidenceRail company={company} />
       </div>
-    </div></section>
+    </details></div></section>
   )
 }

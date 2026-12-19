@@ -1,0 +1,68 @@
+/* Navigation & feed share the app's theme class; do not filter user content. */
+.planet-hub {--paper:var(--background);--s:var(--muted-foreground);--line:var(--border);--d:var(--s);--solid:var(--foreground);--field:var(--muted);--f:var(--solid);min-height:80vh}
+.planet-layout{display:grid;align-items:start;grid-template-columns:minmax(0,.84fr) minmax(0,1.06fr);gap:24px clamp(36px,6vw,98px);padding:16px 0 42px}
+.planet-layout>aside{grid-area:2/1;position:static;order:0;padding-inline:4%;border:0}
+.planet-layout>aside input{border-radius:24px;padding-inline:20px;background:var(--field);border-color:transparent}
+.planet-layout>aside input ~ div{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+.planet-feed{grid-area:1/2/4/3;min-width:0}
+.planet-feed article[data-testid=forum-post]{padding:26px 20px 16px;overflow-wrap:anywhere}
+.planet-feed article[data-testid=forum-post] h2{font-size:clamp(19px,1.55vw,23px);line-height:1.48;letter-spacing:.005em}
+.planet-feed article[data-testid=forum-post]>a p{font-size:16px;line-height:1.78;margin-top:8px}
+.planet-feed article[data-testid=forum-post]:hover{background:transparent}
+.planet-inline{margin:8px 0 16px;border-left:1px solid var(--line)}
+.planet-inline [aria-label="帖子回复"]{padding-block:8px}
+.planet-feed article[data-testid=forum-post] h2{text-wrap:pretty}
+.planet-feed article[data-testid=forum-post] img{filter:grayscale(1)}
+.planet-layout .os-space{display:flex;position:relative;align-items:center;flex-direction:column;justify-content:center;min-width:0;padding:0;height:auto;align-self:start}
+.os-stage{position:relative;width:100%;aspect-ratio:512/440;touch-action:pan-y;user-select:none;isolation:isolate}
+.os-traces{position:absolute;inset:0;width:100%;height:100%;opacity:.28;pointer-events:none}
+.os-stage:before{content:"";position:absolute;inset:13%;background:radial-gradient(ellipse 50% 50%,#0002 12%,transparent 100%);transform:translate(1%,8%);z-index:-1}
+.dark .os-stage:before{background:radial-gradient(ellipse 50% 50%,#fff3 3%,transparent 100%);transform:none}
+.planet-hub .os-orb{position:absolute;inset:25% 28.5%;border-radius:50%;outline-offset:6px}
+.os-orb canvas{position:absolute;left:50%;top:50%;width:233%;height:auto;max-width:none;translate:-50% -50%;pointer-events:none;transition:transform .8s cubic-bezier(.18,.9,.3,1)}
+.planet-hub .os-node{position:absolute;justify-content:flex-start;gap:10px;max-width:47%;text-align:left;min-height:46px}
+.planet-hub .os-node .satellite{width:36px;height:36px;border-radius:50%;box-shadow:0 0 0 4px var(--paper),0 0 0 5px var(--line)}
+.os-node span{display:grid;min-width:0;gap:1px;background:var(--paper);box-shadow:0 0 9px 3px var(--paper)}
+.os-node b{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:14px;font-weight:590}
+.os-node small{display:block;font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--s)}
+.os-n0{top:8%;left:10%}
+.os-n1{bottom:7%;right:3%}
+.os-n1 .satellite{order:1}
+.planet-hub .os-n1 span{text-align:right}
+.os-dial{display:flex;align-items:center;justify-content:space-between;width:min(78%,315px);margin-top:clamp(16px,4vh,48px)}
+.os-dial button{min-height:44px;min-width:44px}
+.planet-hub .os-dial button:not(.os-name){color:var(--s);border:1px solid var(--line);border-radius:50%}
+.planet-hub .os-name{display:grid;text-align:center;gap:4px}
+.os-name b{font-size:22px;line-height:1.35;letter-spacing:.035em;font-weight:590}
+.os-name span{font-size:13px;color:var(--s)}
+.planet-hub .os-name svg{display:inline-block;vertical-align:0;width:16px;height:16px;margin-left:4px}
+
+.os-orb,.os-node,.os-name,.os-dial button{display:flex;align-items:center;justify-content:center}
+.os-node .satellite{border-radius:50%;padding:6px;background:var(--paper);filter:grayscale(1);flex-shrink:0}
+.os-dial{margin-top:16px}
+.os-dial button svg{width:18px;height:18px}
+.os-name{text-align:center;min-width:0}
+.os-name b{overflow-wrap:anywhere}
+.os-node small{font-size:13px}
+@media(prefers-reduced-motion:no-preference){
+ @keyframes peer-float{from{transform:translateY(-3px)}to{transform:translateY(3px)}}
+ @keyframes orb-arrival{from{opacity:0;transform:translateX(-10px) scale(.96)}}
+ .os-stage{animation:orb-arrival .36s ease-out}
+ .os-node .satellite{animation:peer-float 5s ease-in-out alternate infinite}
+ .os-n1 .satellite{animation-delay:-5s}
+ .os-orb:hover canvas{transform:scale(1.04) rotate(3deg)}
+}
+@media(max-width:1023px){
+ .planet-layout{max-width:740px;margin:auto;display:flex;flex-direction:column;gap:0;padding-top:0}
+ .planet-layout>*{width:100%}
+ .planet-layout>aside{padding:0;border-bottom:1px solid var(--line)}
+ .planet-layout .os-space{display:flex;flex-direction:row;justify-content:space-evenly;gap:8px;padding:4px 0 8px}
+ .os-stage{width:57%;max-width:240px;flex-shrink:0}
+ .os-dial{display:grid;grid-template-columns:1fr 1fr;justify-items:center;gap:9px;width:auto;margin:0}
+ .planet-hub .os-name{grid-row:1;grid-column:1/3}
+ .os-name b{font-size:17px}
+ .os-node span{display:none}
+ .planet-hub .os-node .satellite{width:29px;height:29px;padding:5px}
+ .os-n0{top:0;left:16%}.os-n1{bottom:0;right:16%}
+ .planet-feed article[data-testid=forum-post]{padding:21px 16px 12px}
+}

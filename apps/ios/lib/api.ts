@@ -88,6 +88,7 @@ async function request<T>(
   const token = await getToken()
   const fingerprint = path.includes("/reports") ? await getFingerprint() : null
   const response = await fetch(`${API_URL}${path}`, {
+    credentials: "omit", // The app uses its own bearer session, including in Expo web.
     ...init,
     headers: {
       Accept: "application/json",
@@ -251,4 +252,45 @@ export async function submitReview(input: {
     { method: "POST", body: JSON.stringify(input) },
     isReviewMutationApiResponse,
   )
+}
+
+export type CompanyPreview = Pick<CompanyListItem, "id" | "name" | "shortName" | "industry" | "city" | "employeeStars" | "ratingCount" | "description">
+export type DirectoryPage = { total: number; companies: CompanyPreview[]; cities: string[]; nextPage: number | null }
+type Leader = Pick<CompanyPreview, "id" | "name" | "industry" | "city"> & { score: number; reviewCount: number }
+export type Leaderboard = Record<"year" | "month", { label: string; leaders: Leader[] }>
+export function getLeaderboard() {
+  return request<Leaderboard>("/api/companies/leaderboard")
+}
+export function getDirectory(q: string, page: number, sort: string, city: string) {
+  const params = new URLSearchParams({ q, page: String(page), sort, city })
+  return request<DirectoryPage>("/api/companies/search?" + params)
+}
+
+export type EmployeeRating = {
+  role: "current_employee" | "former_employee" | "intern"
+  stars: number
+  dimensions: Record<"pay_worth" | "growth" | "leader" | "overtime_truth" | "promise_delivery", number>
+}
+export type RatingResult = { mine: EmployeeRating | null; summary: { count: number; stars: number | null } }
+export function companyRating(id: string, rating?: EmployeeRating) {
+  return request<RatingResult>("/api/companies/" + encodeURIComponent(id) + "/ratings",
+    rating ? { method: "PUT", body: JSON.stringify(rating) } : {})
+}
+
+export type ForumPost = {
+  id: string; companyId: string; companyName: string; title: string; content: string
+  authorLabel: string; usefulCount: number; replyCount: number; createdAt: string
+}
+export type ForumReply = Pick<ForumPost, "id" | "authorLabel" | "content">
+export function forumFeed(companyId?: string, cursor?: string) {
+  const params = new URLSearchParams()
+  if (companyId) params.set("companyId", companyId)
+  if (cursor) params.set("cursor", cursor)
+  return request<{ posts: ForumPost[]; nextCursor: string | null }>("/api/forum/posts?" + params)
+}
+export function forumThread(id: string) {
+  return request<{ replies: ForumReply[] }>("/api/forum/posts/" + encodeURIComponent(id))
+}
+export function forumWrite(path: "posts" | `posts/${string}/replies`, input: Record<string, string>) {
+  return request("/api/forum/" + path, { method: "POST", body: JSON.stringify(input) })
 }

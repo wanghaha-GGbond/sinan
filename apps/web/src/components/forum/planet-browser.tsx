@@ -1,0 +1,84 @@
+"use client"
+
+import { useRef, useState } from "react"
+import Link from "next/link"
+import { ArrowUpRight, ChevronLeft, ChevronRight, MessageCircle } from "lucide-react"
+import { CompanyLogo } from "@/components/company/company-logo"
+import type { DirectoryCompany } from "@/lib/company-directory"
+import { forumCategories, type ForumPost } from "@/lib/forum"
+import { Sphere } from "./planet-canvas"
+
+interface Planet {
+  name: string
+  companyId?: string
+  category?: string
+}
+
+const topics = Object.entries(forumCategories).map(([category, name]) => ({ category, name }))
+
+/** Use the public feed, not account identifiers or a synthetic presence count. */
+export function PlanetBrowser({ companies, posts, selected, category }: {
+  companies: Pick<DirectoryCompany, "id" | "name" | "shortName">[]
+  posts: ForumPost[]
+  selected?: string
+  category: string
+}) {
+  const [choice, setChoice] = useState("")
+  const touch = useRef<React.Touch | null>(null)
+  const visible = posts.filter(post => post.status === "visible")
+  const names = new Map(visible.map(post => [post.companyId, post.companyName]))
+  for (const c of companies) {
+    if (c.id === selected || names.has(c.id) || names.size < 8) names.set(c.id, c.shortName || c.name)
+  }
+  const firms = Array.from(names, ([companyId, name]) => ({ companyId, name }))
+  const rooms: Planet[] = [topics[1], ...firms.slice(0, 2), topics[0], ...firms.slice(2, 4), ...topics.slice(2), ...firms.slice(4)]
+  const index = rooms.findIndex(r => (r.companyId || r.category) === (choice || selected || category))
+  const cursor = index >= 0 ? index : 0
+  const room = rooms[cursor]
+  function move(by: number) {
+    const next = rooms[(cursor + by + rooms.length) % rooms.length]
+    setChoice(next.companyId || next.category || "")
+  }
+  const matches = visible.filter(p => room.companyId ? p.companyId === room.companyId : p.category === room.category)
+  const entries = matches.slice(0, 2)
+  const nearby = firms.filter(c => c.companyId !== room.companyId).slice(0, 2 - entries.length)
+  const href = room.companyId ? "/community?companyId=" + encodeURIComponent(room.companyId) : "/community?category=" + room.category
+  const open = selected === room.companyId && Boolean(selected) || !selected && category === room.category
+  const target = open ? "/community" : href
+  return <section className="os-space" aria-label="星球探索">
+    <div className="os-stage" key={room.companyId || room.category}
+      onTouchStart={event => { touch.current = event.touches[0] }}
+      onTouchEnd={event => {
+        const a = touch.current, b = event.changedTouches[0]
+        touch.current = null
+        if (a && b && Math.abs(b.clientX - a.clientX) > 55 && Math.abs(b.clientY - a.clientY) < 38) move(b.clientX < a.clientX ? 1 : -1)
+      }}>
+      <svg className="os-traces" viewBox="0 0 512 440" fill="none" aria-hidden="true">
+        <g stroke="currentColor" strokeWidth=".65">
+          <ellipse cx="256" cy="220" rx="236" ry="143" transform="rotate(-32 256 220)" strokeDasharray="2.3 4"/>
+          <ellipse cx="256" cy="220" rx="204" ry="180" transform="rotate(42 256 220)"/>
+          <path d="M39 158Q185 -30 444 246T174 340" opacity=".36"/>
+        </g>
+        <g fill="currentColor">{Array.from({length:83}, (_, j) => <circle key={j} cx={12+(j*317%489)} cy={14+(j*j*47%411)} r={j%8===0?1.36:.7} opacity={.25+(j%5)*.15}/>)}</g>
+      </svg>
+      <Link className="os-orb" href={target} prefetch={false} aria-label={open ? "返回全部讨论" : "进入" + room.name + "星球"}>
+        <Sphere id={cursor%12}/>
+      </Link>
+      {entries.map((post, i) => <Link key={post.id} aria-label={post.authorLabel + "：" + post.title} className={"os-node os-n"+i} href={"/community/"+post.id} prefetch={false}>
+        <MessageCircle className="satellite"/>
+        <span><b>{post.authorLabel}</b><small>{post.title}</small></span>
+      </Link>)}
+      {nearby.map((c, i) => <Link key={c.companyId} className={"os-node os-n"+(entries.length+i)} href={"/community?companyId="+c.companyId} prefetch={false} aria-label={"进入"+c.name+"公司论坛"}>
+        <CompanyLogo company={{id:c.companyId, name:c.name}} className="satellite"/>
+        <span><b>{c.name}</b><small>公司讨论</small></span>
+      </Link>)}
+    </div>
+    <div className="os-dial">
+      <button type="button" aria-label="上一颗星球" onClick={()=>move(-1)}><ChevronLeft/></button>
+      <Link className="os-name" aria-live="polite" href={target} prefetch={false}>
+        <b>{room.name}<ArrowUpRight/></b><span>{open ? "返回全部讨论" : room.companyId ? "公司星球" : "话题星球"}</span>
+      </Link>
+      <button type="button" aria-label="下一颗星球" onClick={()=>move(1)}><ChevronRight/></button>
+    </div>
+  </section>
+}

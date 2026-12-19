@@ -12,10 +12,11 @@ export type WebNavLink = { href: string; label: string; active?: boolean }
 export function WebNav({
   brand = "在场",
   links = [],
-  searchHref = "/community?view=companies#find-company",
+  searchHref = "/companies",
   showSearch = true,
   rightSlot,
   className,
+  water = false,
 }: {
   brand?: string
   links?: WebNavLink[]
@@ -23,9 +24,10 @@ export function WebNav({
   showSearch?: boolean
   rightSlot?: ReactNode
   className?: string
+  water?: boolean
 }) {
   return (
-    <header className={cn("web-nav", className)}>
+    <header role="banner" data-water={water ? "bar" : undefined} className={cn("web-nav", className)}>
       <div className="web-nav-inner">
         <Link href="/" className="web-brand" aria-label="返回在场首页">
           <Image src="/brand-z.svg" alt="" width={32} height={32} className="rounded-lg" unoptimized />

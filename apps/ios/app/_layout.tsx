@@ -1,123 +1,56 @@
-import { useEffect } from "react"
-import { router, Tabs, useSegments } from "expo-router"
+import { Redirect, router, Tabs, useSegments } from "expo-router"
 import { StatusBar } from "expo-status-bar"
-import { View } from "react-native"
+import { Building2, MessageCircle, UserRound } from "lucide-react-native"
+import { Pressable, StyleSheet, Text, View } from "react-native"
 import { useSafeAreaInsets } from "react-native-safe-area-context"
-import { COLORS, SHADOWS } from "../theme"
+import { COLORS } from "../theme"
 
-function TabIcon({ focused }: { focused: boolean }) {
+const destinations = [
+  { href: "/", title: "社区", Icon: MessageCircle },
+  { href: "/search", title: "公司", Icon: Building2 },
+  { href: "/me", title: "我的", Icon: UserRound },
+] as const
+
+function MainTabs() {
+  const { bottom } = useSafeAreaInsets()
+  const [root] = useSegments() as string[]
+  const selected = !root || root === "community" || root === "index" ? "/"
+    : ["me", "support", "login", "register"].includes(root) ? "/me" : "/search"
   return (
-    <View
-      style={{
-        width: focused ? 22 : 8,
-        height: 8,
-        borderRadius: 999,
-        backgroundColor: focused ? COLORS.primary : COLORS.surfaceHover,
-      }}
-    />
+    <View accessibilityRole="tablist" style={[styles.bar, { paddingBottom: Math.max(bottom, 6) }]}>
+      {destinations.map(({ title, href, Icon }) => {
+        const active = selected === href
+        const color = active ? COLORS.primaryForeground : COLORS.muted
+        return <Pressable key={href} accessibilityRole="tab" accessibilityLabel={title}
+          accessibilityState={{ selected: active }} style={styles.item} onPress={() => router.navigate(href)}>
+          <View style={[styles.icon, active && styles.active]}><Icon size={21} color={color} /></View>
+          <Text style={{ color, fontSize: 12, fontWeight: active ? "700" : "500" }}>{title}</Text>
+        </Pressable>
+      })}
+    </View>
   )
 }
 
 export default function RootLayout() {
-  const insets = useSafeAreaInsets()
-  const segments = useSegments() as string[]
-  const launchScopeOnly = process.env.EXPO_PUBLIC_LAUNCH_SCOPE_ONLY === "true"
-  const topLevel = segments[0]
-  const companyChild = topLevel === "company" ? segments[2] : undefined
-  const companyReviewIndex = companyChild === "reviews" && !segments[3]
-  const deferredRoute = launchScopeOnly && (
-    [
-      "rankings",
-      "salaries",
-      "interviews",
-      "jobs",
-      "benefits",
-      "community",
-      "company-portal",
-    ].includes(topLevel ?? "") ||
-    companyChild === "ratings" ||
-    companyReviewIndex
-  )
+  const [root, , child, detail] = useSegments() as string[]
+  if (process.env.EXPO_PUBLIC_LAUNCH_SCOPE_ONLY === "true" && (
+    ["rankings", "salaries", "interviews", "jobs", "benefits", "company-portal"].includes(root) ||
+    (root === "company" && child === "reviews" && !detail)
+  )) return <Redirect href="/" />
 
-  useEffect(() => {
-    if (deferredRoute) router.replace("/")
-  }, [deferredRoute])
-
-  if (deferredRoute) return null
-
-  return (
-    <>
-      <StatusBar style="dark" />
-      <Tabs
-        screenOptions={{
-          tabBarActiveTintColor: COLORS.primary,
-          tabBarInactiveTintColor: COLORS.mutedLight,
-          tabBarStyle: {
-            backgroundColor: COLORS.surface,
-            borderTopColor: COLORS.border,
-            borderTopWidth: 1,
-            height: 56 + insets.bottom,
-            paddingBottom: Math.max(8, insets.bottom),
-            paddingTop: 4,
-            ...SHADOWS.hero,
-          },
-          tabBarLabelStyle: {
-            fontSize: 11,
-            fontWeight: "700",
-          },
-          headerShown: false,
-        }}
-      >
-        <Tabs.Screen
-          name="index"
-          options={{
-            title: "推荐",
-            tabBarIcon: ({ focused }) => <TabIcon focused={focused} />,
-          }}
-        />
-        <Tabs.Screen
-          name="search"
-          options={{
-            title: "搜索",
-            tabBarIcon: ({ focused }) => <TabIcon focused={focused} />,
-          }}
-        />
-        <Tabs.Screen
-          name="rankings"
-          options={{ href: null }}
-        />
-        <Tabs.Screen
-          name="research/index"
-          options={{
-            title: "研报",
-            tabBarIcon: ({ focused }) => <TabIcon focused={focused} />,
-          }}
-        />
-        <Tabs.Screen name="research/[slug]" options={{ href: null }} />
-        <Tabs.Screen
-          name="me"
-          options={{
-            title: "我的",
-            tabBarIcon: ({ focused }) => <TabIcon focused={focused} />,
-          }}
-        />
-        <Tabs.Screen name="company/[id]" options={{ href: null }} />
-        <Tabs.Screen name="company/[id]/reviews" options={{ href: null }} />
-        <Tabs.Screen name="company/[id]/reviews/[reviewId]" options={{ href: null }} />
-        <Tabs.Screen name="company/[id]/ratings" options={{ href: null }} />
-        <Tabs.Screen name="review/[id]" options={{ href: null }} />
-        <Tabs.Screen name="submit" options={{ href: null }} />
-        <Tabs.Screen name="login" options={{ href: null }} />
-        <Tabs.Screen name="register" options={{ href: null }} />
-        <Tabs.Screen name="support" options={{ href: null }} />
-        <Tabs.Screen name="salaries" options={{ href: null }} />
-        <Tabs.Screen name="interviews" options={{ href: null }} />
-        <Tabs.Screen name="jobs" options={{ href: null }} />
-        <Tabs.Screen name="benefits" options={{ href: null }} />
-        <Tabs.Screen name="community" options={{ href: null }} />
-        <Tabs.Screen name="company-portal/index" options={{ href: null }} />
-        <Tabs.Screen name="company-portal/[companyId]" options={{ href: null }} />
-      </Tabs>
-    </>
-  )
+  return <>
+    <StatusBar style="dark" />
+    <Tabs screenOptions={{ headerShown: false, tabBarHideOnKeyboard: true }} tabBar={() => <MainTabs />}>
+      <Tabs.Screen name="index" options={{ title: "社区" }} />
+      <Tabs.Screen name="search" options={{ title: "公司" }} />
+      <Tabs.Screen name="me" options={{ title: "我的" }} />
+    </Tabs>
+  </>
 }
+
+const styles = StyleSheet.create({
+  bar: { flexDirection: "row", backgroundColor: COLORS.surface, borderTopColor: COLORS.border, borderTopWidth: 1, paddingTop: 5 },
+  item: { flex: 1, minHeight: 48, alignItems: "center", justifyContent: "center", gap: 3 },
+  icon: { width: 48, height: 28, borderRadius: 16, justifyContent: "center", alignItems: "center" },
+  active: { backgroundColor: COLORS.primarySoft },
+})

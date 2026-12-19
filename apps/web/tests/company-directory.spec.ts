@@ -35,3 +35,20 @@ test("company search reaches the full directory by legal name, code or brand", (
     expect(filterAndSortCompanies(catalog, { ...filters, query })).toEqual([target])
   }
 })
+
+test("independent stars participate in filters and compare on the same scale as long reviews", () => {
+  const vote = { ...company("quick", 0, 0), employeeStars: 4.5, ratingCount: 1 }
+  const review = company("long", 1, 8)
+  const rows = filterAndSortCompanies([review, vote], { ...filters, ratedOnly: true, sort: "score" })
+  expect(rows).toEqual([vote, review])
+})
+
+test("renaming a company never changes the order of tied directory entries", () => {
+  const entries = ["b", "a", "c", "d"].map((id, i) => ({ ...company(id, 0, 0), name: ["*ST南", "智造", "*ST北", "安信"][i] }))
+  const renamed = entries.map((row, i) => ({ ...row, name: String(i) })).reverse()
+  for (const sort of ["reviews", "score", "recommendation", "recent"] as const) {
+    const ids = (rows: typeof entries) => filterAndSortCompanies(rows, { ...filters, sort }).map(row => row.id)
+    expect(ids(entries)).toEqual(ids(renamed))
+    expect(ids(entries)).toEqual(["a", "b", "c", "d"])
+  }
+})

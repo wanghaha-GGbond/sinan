@@ -4,7 +4,7 @@ import { expect, test } from "@playwright/test"
 const widths = [1440, 1280, 768, 390, 375]
 const pages = [
   { path: "/community?view=companies", heading: "找公司", name: "home" },
-  { path: "/companies", heading: "公司", name: "companies" },
+  { path: "/companies", heading: "公司库", name: "companies" },
   { path: "/company/northstar-tech", heading: "北辰智造科技", name: "detail" },
 ]
 
@@ -39,7 +39,7 @@ for (const width of widths) {
       await expect(page.locator("body")).toHaveCSS("background-color", "rgb(255, 255, 255)")
       if (width < 1024) {
         const nav = page.getByRole("navigation", { name: "快捷导航" })
-        await expect(nav.getByRole("link")).toHaveCount(2)
+        await expect(nav.getByRole("link")).toHaveCount(3)
         await expect(nav.getByRole("link", { name: "社区" })).toBeVisible()
       } else {
         await expect(page.getByRole("navigation", { name: "主导航" })).toBeVisible()
@@ -59,7 +59,7 @@ test("directory filters and handles missing scores without inventing stars", asy
   const empty = page.getByRole("link", { name: /查看暂无样本科技/ })
   await expect(empty).toContainText("暂无评分")
   await expect(empty.locator("svg.lucide-star")).toHaveCount(0)
-  await expect(page.getByRole("link", { name: /查看已评价科技/ })).toContainText("8.0")
+  await expect(page.getByRole("link", { name: /查看已评价科技/ })).toContainText("4.0")
   await page.getByLabel("城市", { exact: false }).selectOption("杭州")
   await expect(page.getByRole("link", { name: /查看已评价科技/ })).toHaveCount(0)
   await page.getByRole("textbox", { name: "搜索公司", exact: true }).fill("不存在")
@@ -67,7 +67,7 @@ test("directory filters and handles missing scores without inventing stars", asy
   await page.getByRole("textbox", { name: "搜索公司", exact: true }).fill("")
   await page.getByLabel("城市", { exact: false }).selectOption("全部")
   await page.getByLabel("排序", { exact: false }).selectOption("score")
-  await expect(page.locator('[data-testid="company-directory"] a').first()).toContainText("已评价科技")
+  await expect(page.getByTestId("company-directory-item").first()).toContainText("已评价科技")
 })
 
 test("recommendation timeline switches order and opens a company", async ({ page }) => {

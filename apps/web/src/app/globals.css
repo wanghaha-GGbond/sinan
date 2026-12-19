@@ -711,3 +711,25 @@
     scroll-behavior: auto !important;
   }
 }
+
+/* Both desktop and mobile reuse the persisted sinan:theme preference. */
+:root {
+  --foreground:#171717; --card-foreground:#171717;
+  --primary:#171717; --primary-foreground:white;
+  --primary-hover:#383838; --primary-deep:#242424;
+  --primary-tint:#efefef; --ring:#505050;
+  --muted:#f6f6f6; --muted-hover:#ededed; --muted-foreground:#666;
+  --border:#e8e8e8; --input:#d9d9d9;
+  --accent:#f4f4f4; --accent-foreground:#141414;
+}
+:root.dark {
+  --background:#0a0a0a; --foreground:#f4f4f4;
+  --card:#121212; --card-foreground:#f4f4f4;
+  --primary:#f6f6f6; --primary-foreground:#0e0e0e;
+  --primary-hover:#dedede; --primary-deep:#eee;
+  --primary-tint:#242424; --ring:#bbb;
+  --muted:#1b1b1b; --muted-hover:#252525; --muted-foreground:#aaa;
+  --border:#292929; --input:#373737;
+  --accent:#222; --accent-foreground:#eee;
+}
+.dark img[src="/brand-z.svg"]{filter:invert(1)}

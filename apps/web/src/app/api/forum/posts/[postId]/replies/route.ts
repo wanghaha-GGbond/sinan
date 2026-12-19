@@ -7,8 +7,8 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   return forumRoute(async () => {
     const user = await forumUser(request), { postId } = await params
     if (!z.uuid().safeParse(postId).success) throw new ForumError(400, "帖子编号无效")
-    const { content, requestId } = await readForumJson(request, forumReplyInput)
+    const { content, requestId, parentReplyId } = await readForumJson(request, forumReplyInput)
     await limitForumWrite(request, user.userId, "reply", 30)
-    return forumJson({ reply: await replyToForum(user.userId, postId, content, requestId) }, 201)
+    return forumJson({ reply: await replyToForum(user.userId, postId, content, requestId, parentReplyId) }, 201)
   })
 }

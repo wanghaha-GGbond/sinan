@@ -8,6 +8,7 @@ import { companies as mockCompanies } from "@/lib/mock-data"
 import { toPublicCompanyView } from "@/lib/server/company-view"
 import { toPublicReviewView } from "@/lib/server/review-view"
 import { inferPublicCBTI } from "@/lib/server/company-cbti"
+import { ratingSummary } from "./ratings"
 import { summarizeCompanyDimensions } from "@/lib/server/company-dimensions"
 import { extractPublicDimensionScores } from "@/lib/review-questionnaire"
 import { getAuthUser } from "@/lib/server/auth"
@@ -151,7 +152,8 @@ export async function getPublicCompanyDetail(
 
   if (!companyRow) return null
 
-  const [aggregateRows, signalRows] = await Promise.all([
+  const [summary, aggregateRows, signalRows] = await Promise.all([
+    ratingSummary(companyId),
     db
       .select({
         avgDirection: sql<number>`round(avg(${reviews.directionScore})::numeric, 1)`,
@@ -195,6 +197,8 @@ export async function getPublicCompanyDetail(
         : 0,
     reviewCount,
     ratingSampleCount,
+    employeeStars: summary?.stars,
+    ratingCount: summary?.count,
     salaryRange: null,
     riskLevel: "低",
     riskTags: [],

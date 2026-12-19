@@ -21,7 +21,7 @@ export function SolidSearchInput({
           aria-label="搜索公司"
           value={value}
           onChange={(event) => onChange(event.target.value)}
-          placeholder="搜索公司"
+          placeholder="搜索公司、品牌或股票代码" maxLength={160}
           className="min-h-11 min-w-0 border-0 bg-transparent px-0 text-foreground shadow-none placeholder:text-muted-foreground focus-visible:ring-0"
         />
         {onQuickSearch ? <SolidButton variant="dark" size="sm" type="button" onClick={onQuickSearch}>
