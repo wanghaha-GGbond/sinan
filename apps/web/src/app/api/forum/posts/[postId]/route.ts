@@ -9,10 +9,10 @@ export async function GET(request: NextRequest, { params }: Context) {
   return forumRoute(async () => {
     const { postId } = await params
     if (!z.uuid().safeParse(postId).success) throw new ForumError(400, "帖子编号无效")
-    const query = z.object({ cursor: z.string().max(1024).optional() }).strict().safeParse(Object.fromEntries(request.nextUrl.searchParams))
+    const query = z.object({ cursor: z.string().max(1024).optional(), replyId: z.uuid().optional() }).strict().safeParse(Object.fromEntries(request.nextUrl.searchParams))
     if (!query.success) throw new ForumError(400, "分页参数无效")
     const viewer = await getAuthUserFromRequest(request)
-    return forumJson(await getForumDetail(postId, viewer?.userId, query.data.cursor))
+    return forumJson(await getForumDetail(postId, viewer?.userId, query.data.cursor, query.data.replyId))
   })
 }
 export async function DELETE(request: NextRequest, { params }: Context) {

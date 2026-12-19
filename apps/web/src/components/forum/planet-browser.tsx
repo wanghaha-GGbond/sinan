@@ -18,7 +18,7 @@ const topics = Object.entries(forumCategories).map(([category, name]) => ({ cate
 
 /** Use the public feed, not account identifiers or a synthetic presence count. */
 export function PlanetBrowser({ companies, posts, selected, category }: {
-  companies: DirectoryCompany[]
+  companies: Pick<DirectoryCompany, "id" | "name" | "shortName">[]
   posts: ForumPost[]
   selected?: string
   category: string
@@ -64,7 +64,7 @@ export function PlanetBrowser({ companies, posts, selected, category }: {
       <Link className="os-orb" href={target} prefetch={false} aria-label={open ? "返回全部讨论" : "进入" + room.name + "星球"}>
         <Sphere id={cursor%12}/>
       </Link>
-      {entries.map((post, i) => <Link key={post.id} className={"os-node os-n"+i} href={"/community/"+post.id} prefetch={false}>
+      {entries.map((post, i) => <Link key={post.id} aria-label={post.authorLabel + "：" + post.title} className={"os-node os-n"+i} href={"/community/"+post.id} prefetch={false}>
         <MessageCircle className="satellite"/>
         <span><b>{post.authorLabel}</b><small>{post.title}</small></span>
       </Link>)}

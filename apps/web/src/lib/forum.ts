@@ -2,10 +2,17 @@ import { z } from "zod"
 
 export const forumCategories = { question: "提问", experience: "工作体验", interview: "面试交流", career: "职业发展" } as const
 export const forumCategorySchema = z.enum(["question", "experience", "interview", "career"])
+export const feedbackCodes = z.enum(["privacy", "conduct", "context", "promotion"])
+export const feedbackLabels = {
+  privacy: "请移除姓名、联系方式等可识别个人的信息。",
+  conduct: "请描述具体事件，避免对个人作攻击性评价。",
+  context: "请补充亲身经历，或把不确定的内容改成具体问题。",
+  promotion: "请移除广告、引流链接或重复推广内容。",
+} satisfies Record<z.infer<typeof feedbackCodes>, string>
 export const forumPostInput = z.object({ requestId: z.uuid(), companyId: z.uuid(), category: forumCategorySchema,
   title: z.string().trim().min(4, "标题至少 4 个字").max(100), content: z.string().trim().min(10, "正文至少 10 个字").max(3000),
 }).strict()
-export const forumReplyInput = z.object({ requestId: z.uuid(), content: z.string().trim().min(2, "回复至少 2 个字").max(1000) }).strict()
+export const forumReplyInput = z.object({ requestId: z.uuid(), parentReplyId: z.uuid().optional(), content: z.string().trim().min(2, "回复至少 2 个字").max(1000) }).strict()
 export const forumFiltersSchema = z.object({ companyId: z.uuid().optional(), category: forumCategorySchema.optional(),
   feed: z.enum(["all", "following", "mine"]).default("all"), sort: z.enum(["latest", "useful"]).default("latest"),
   cursor: z.string().max(1024).optional(), q: z.string().trim().max(80).optional(),
@@ -16,9 +23,18 @@ export type ForumPost = {
   title: string; content: string; status: string; authorLabel: string; isMine: boolean;
   usefulCount: number; replyCount: number; isUseful: boolean; createdAt: string;
 }
-export type ForumReply = { id: string; content: string; status: string; authorLabel: string; isMine: boolean; isPostAuthor: boolean; createdAt: string }
+export type ForumReply = {
+  id: string; content: string; status: string; authorLabel: string; isMine: boolean; isPostAuthor: boolean; createdAt: string
+  parent?: { id: string; excerpt: string; isPostAuthor: boolean } | null
+}
+export type ForumNotice = {
+  feedback: keyof typeof feedbackLabels | null
+  id: string; postId: string; replyId: string | null; title: string; kind: "moderation" | "reply"
+  status: string; createdAt: string; readAt: string | null
+}
+export type ForumInbox = { items: ForumNotice[]; unreadCount: number; nextCursor: string | null }
 export type ForumPage = { posts: ForumPost[]; nextCursor: string | null }
-export type ForumDetail = { post: ForumPost; replies: ForumReply[]; myReplies: ForumReply[]; nextCursor: string | null }
+export type ForumDetail = { post: ForumPost; replies: ForumReply[]; myReplies: ForumReply[]; focusedReply?: ForumReply | null; nextCursor: string | null }
 
 export class ForumError extends Error {
   constructor(public status: number, message: string) { super(message) }

@@ -1,4 +1,4 @@
-import { pgTable, uuid, text, timestamp, primaryKey, index, uniqueIndex, check } from "drizzle-orm/pg-core"
+import { pgTable, uuid, text, timestamp, primaryKey, index, uniqueIndex, unique, check, type AnyPgColumn } from "drizzle-orm/pg-core"
 import { sql } from "drizzle-orm"
 import { companies } from "./companies"
 import { users } from "./users"
@@ -23,6 +23,7 @@ export const forumPosts = pgTable("forum_posts", {
   uniqueIndex("forum_post_request_idx").on(t.authorUserId, t.requestId),
 ])
 export const forumReplies = pgTable("forum_replies", {
+  parentReplyId: uuid("parent_reply_id").references((): AnyPgColumn => forumReplies.id, { onDelete: "set null" }),
   id: uuid("id").defaultRandom().primaryKey(),
   requestId: uuid("request_id").notNull().defaultRandom(),
   postId: uuid("post_id").notNull().references(() => forumPosts.id, { onDelete: "cascade" }),
@@ -35,7 +36,24 @@ export const forumReplies = pgTable("forum_replies", {
   check("forum_reply_length", sql`char_length(btrim(${t.content})) BETWEEN 2 AND 1000`),
   index("forum_reply_post_idx").on(t.postId, t.status, t.createdAt, t.id).where(sql`${t.deletedAt} IS NULL`),
   index("forum_reply_author_idx").on(t.authorUserId),
+  index("forum_reply_parent_idx").on(t.parentReplyId).where(sql`${t.parentReplyId} IS NOT NULL`),
   uniqueIndex("forum_reply_request_idx").on(t.authorUserId, t.requestId),
+])
+export const forumNotifications = pgTable("forum_notifications", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  recipientId: uuid("recipient_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  kind: text("kind").$type<"moderation" | "reply">().notNull(),
+  feedback: text("feedback").$type<"privacy" | "conduct" | "context" | "promotion">(),
+  postId: uuid("post_id").notNull().references(() => forumPosts.id, { onDelete: "cascade" }),
+  replyId: uuid("reply_id").references(() => forumReplies.id, { onDelete: "cascade" }),
+  createdAt: timestamp("created_at", { withTimezone: true, precision: 3 }).notNull().defaultNow(),
+  readAt: timestamp("read_at", { withTimezone: true }),
+}, t => [
+  unique("forum_notification_target_idx").on(t.recipientId, t.kind, t.postId, t.replyId).nullsNotDistinct(),
+  index("forum_inbox_idx").on(t.recipientId, t.createdAt.desc(), t.id.desc()),
+  check("forum_notification_kind", sql`${t.kind} IN ('moderation','reply')`),
+  check("forum_notification_feedback", sql`${t.feedback} IN ('privacy','conduct','context','promotion')`),
+  check("forum_notification_reply", sql`${t.kind} <> 'reply' OR ${t.replyId} IS NOT NULL`),
 ])
 export const forumVotes = pgTable("forum_votes", {
   postId: uuid("post_id").notNull().references(() => forumPosts.id, { onDelete: "cascade" }),

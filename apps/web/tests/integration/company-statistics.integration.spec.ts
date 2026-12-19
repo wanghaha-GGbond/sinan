@@ -32,9 +32,23 @@ test("database directory pages are bounded, stable and search every alias before
     expect(first).toMatchObject({ total: 31, ratedCount: 0, nextPage: 2 })
     expect(first.companies).toHaveLength(24); expect(second.companies).toHaveLength(7)
     expect(second.nextPage).toBeNull()
-    expect(new Set([...first.companies, ...second.companies].map(row => row.id)).size).toBe(31)
-    for (const term of fixtures[30].aliases) for (const mode of [{ page: "1", q: term }, { q: term }]) {
-      expect((await get(mode as Record<string, string>)).companies.map((row: { id: string }) => row.id)).toEqual([inserted[30].id])
+    const ids = [...first.companies, ...second.companies].map(row => row.id)
+    expect(new Set(ids).size).toBe(31)
+    expect(ids).toEqual([...ids].sort())
+    // Even a rename that changes the alphabetical first page must not shift tied entries.
+    const last = ids[ids.length - 1]
+    await db.update(companies).set({ name: `*ST-${group}` }).where(eq(companies.id, last))
+    const again = await get({ page: "1", q: group })
+    expect(again.companies.map((row: { id: string }) => row.id)).toEqual(ids.slice(0, 24))
+    const picker = await get({ picker: "1", q: group })
+    expect(picker.companies).toHaveLength(12)
+    expect(Object.keys(picker.companies[0]).sort()).toEqual(["city", "id", "name", "shortName"])
+    expect((await get({ picker: "1", id: inserted[31].id })).companies).toEqual([])
+    for (const term of fixtures[30].aliases) {
+      const modes: Record<string, string>[] = [{ page: "1", q: term }, { q: term }, { picker: "1", q: term }]
+      for (const mode of modes) {
+        expect((await get(mode)).companies.map((row: { id: string }) => row.id)).toEqual([inserted[30].id])
+      }
     }
     expect((await get({ page: "1", q: group, rated: "1" })).total).toBe(0)
   } finally { await db.delete(companies).where(inArray(companies.id, inserted.map(row => row.id))) }
@@ -137,4 +151,80 @@ test("company ratings use the latest public review per account and never count a
   expect((await catalog.json()).companies[0]).toMatchObject({ reviewCount: 15, ratingSampleCount: 5, directionScore: 10, cbti: { code: "RPGC" } })
   const allRows = await db.select({ id: reviews.id }).from(reviews).where(eq(reviews.companyId, companyId))
   expect(allRows).toHaveLength(16)
+})
+
+test("employee stars are private per account, override reviews and need three people to rank", async () => {
+  const { GET: read, PUT: save } = await import("../../src/app/api/companies/[id]/ratings/route")
+  const { getCompanyLeaderboard } = await import("../../src/lib/server/company-leaders")
+  const [company] = await db.insert(companies).values({
+    name: `测试企业${randomUUID()}`, city: "上海", industry: "软件", reviewStatus: "reviewable",
+  }).returning()
+  companyId = company.id
+  const authors = await db.insert(users).values(Array.from({ length: 3 }, () => ({ email: `${randomUUID()}@employee-test.invalid` }))).returning()
+  ratingAuthorIds.push(...authors.map(row => row.id))
+  const tokens = await Promise.all(authors.map(row => signToken({ userId: row.id, role: "user" })))
+  const context = { params: Promise.resolve({ id: company.id }) }
+  const url = `https://example.test/api/companies/${company.id}/ratings`
+  const payload = { role: "intern", stars: 5, dimensions: { pay_worth: 4, growth: 4, leader: 3, overtime_truth: 2, promise_delivery: 5 } }
+  // There is no Next cookies() context in a direct route call. Use an invalid bearer for guests.
+  const auth = (index: number) => ({ Authorization: "Bearer " + (tokens[index] ?? "invalid") })
+  const submit = (index: number, data: object = payload, origin = "https://example.test") =>
+    save(new NextRequest(url, { method: "PUT", headers: { origin, "Content-Type": "application/json",
+      ...auth(index) }, body: JSON.stringify(data) }), context)
+  const summary = async (index = -1) => (await read(new NextRequest(url, {
+    headers: auth(index),
+  }), context)).json()
+
+  expect((await submit(-1)).status).toBe(401)
+  expect((await submit(0, payload, "https://foreign.test")).status).toBe(403)
+  expect((await submit(0, { ...payload, dimensions: {} })).status).toBe(400)
+  expect((await submit(0, { ...payload, stars: 6 })).status).toBe(400)
+  await db.insert(reviews).values({ companyId, authorUserId: authors[0].id, authorLabel: "匿名同事",
+    directionScore: "6", title: "已有长评价", content: "隔离测试评价正文", status: "visible" })
+  expect(await summary()).toMatchObject({ summary: { count: 1, stars: 3 }, mine: null })
+  expect((await submit(0, { ...payload, stars: 4 })).status).toBe(200)
+  expect((await submit(0)).status).toBe(200)
+  expect(await summary(0)).toMatchObject({ summary: { count: 1, stars: 5 }, mine: payload })
+  expect((await summary(1)).mine).toBeNull()
+  expect((await submit(1)).status).toBe(200)
+  expect((await getCompanyLeaderboard()).year.leaders.find(row => row.id === companyId)).toBeUndefined()
+  expect((await submit(2)).status).toBe(200)
+  const leaders = await getCompanyLeaderboard()
+  for (const board of [leaders.year, leaders.month]) {
+    expect(board.leaders.find(row => row.id === companyId)).toMatchObject({ score: 5, reviewCount: 3 })
+  }
+  const guest = await summary()
+  expect(guest).toMatchObject({ mine: null, summary: { count: 3, stars: 5, growth: 4 } })
+  for (const author of authors) expect(JSON.stringify(guest)).not.toContain(author.id)
+  expect(await getPublicCompanyDetail(companyId)).toMatchObject({ employeeStars: 5, ratingCount: 3, reviewCount: 1 })
+  await db.update(companies).set({ reviewStatus: "rejected" }).where(eq(companies.id, companyId))
+  expect((await submit(0)).status).toBe(404)
+  expect((await read(new NextRequest(url, { headers: auth(-1) }), context)).status).toBe(404)
+  expect((await getCompanyLeaderboard()).month.leaders.find(row => row.id === companyId)).toBeUndefined()
+})
+
+test("monthly and annual leaderboards can show twenty eligible companies", async () => {
+  const { companyRatings } = await import("../../src/db/schema/company-ratings")
+  const { getCompanyLeaderboard } = await import("../../src/lib/server/company-leaders")
+  const firms = await db.insert(companies).values(Array.from({ length: 21 }, () => ({
+    name: `榜单测试-${randomUUID()}`, industry: "软件", city: "上海", reviewStatus: "reviewable" as const,
+  }))).returning({ id: companies.id })
+  const authors = await db.insert(users).values(Array.from({ length: 3 }, () => ({
+    email: `${randomUUID()}@ranking.invalid`,
+  }))).returning({ id: users.id })
+  try {
+    await db.insert(companyRatings).values(firms.flatMap((firm, index) => authors.map(author => ({
+      companyId: firm.id, userId: author.id, role: "current_employee" as const, stars: index === 20 ? 1 : 5,
+      dimensions: { pay_worth: 5, growth: 5, leader: 5, overtime_truth: 5, promise_delivery: 5 },
+    }))))
+    const data = await getCompanyLeaderboard()
+    for (const { leaders } of [data.year, data.month]) {
+      expect(leaders).toHaveLength(20)
+      expect(leaders.every(row => row.score === 5 && row.reviewCount >= 3)).toBe(true)
+      expect(new Set(leaders.map(row => row.id)).size).toBe(20)
+    }
+  } finally {
+    await db.delete(companies).where(inArray(companies.id, firms.map(row => row.id)))
+    await db.delete(users).where(inArray(users.id, authors.map(row => row.id)))
+  }
 })

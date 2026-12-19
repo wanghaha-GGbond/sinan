@@ -1,6 +1,6 @@
-import { useEffect, useState } from "react"
+import { useCallback, useState } from "react"
 import { Linking, ScrollView, StyleSheet, Text, View } from "react-native"
-import { Link, router } from "expo-router"
+import { useFocusEffect, Link, router } from "expo-router"
 
 import { SolidButton } from "../components/SolidButton"
 import { SolidCard } from "../components/SolidCard"
@@ -23,14 +23,14 @@ export default function MeScreen() {
   const [confirmation, setConfirmation] = useState("")
   const [deleting, setDeleting] = useState(false)
 
-  useEffect(() => {
+  useFocusEffect(useCallback(() => {
     let active = true
     getSession()
       .then((session) => { if (active) setUser(session) })
       .catch(() => { if (active) setUser(null) })
       .finally(() => { if (active) setLoading(false) })
     return () => { active = false }
-  }, [])
+  }, []))
 
   async function signOut() {
     await logout()

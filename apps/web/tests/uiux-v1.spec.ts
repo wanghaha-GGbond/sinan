@@ -96,7 +96,7 @@ test("feed tabs cannot silently swallow clicks before hydration on a slow connec
 for (const width of [375, 390, 768, 1280, 1440]) {
   for (const [name, path, heading] of [
     ["home", "/community?view=companies", "找公司"],
-    ["companies", "/companies", "公司"],
+    ["companies", "/companies", "公司库"],
     ["detail", "/company/northstar-tech", "北辰智造科技"],
   ]) {
     test(`${name} V1 ${width}px`, async ({ page }, testInfo) => {
@@ -119,7 +119,9 @@ for (const width of [375, 390, 768, 1280, 1440]) {
       }
       await expect(page.getByRole("button", { name: "通知", exact: true })).toHaveCount(0)
       await expect(page.getByRole("link", { name: "登录", exact: true })).toBeVisible()
+      if (name === "home") await page.getByRole("button", { name: "社区菜单", exact: true }).click()
       await expect(page.getByRole("link", { name: "注册", exact: true })).toBeVisible()
+      if (name === "home") await page.keyboard.press("Escape")
       if (name === "companies") {
         const columns = await page.getByTestId("company-directory-grid").evaluate((grid) => getComputedStyle(grid).gridTemplateColumns.split(" ").length)
         expect(columns).toBe(width >= 1024 ? 2 : 1)
@@ -127,7 +129,7 @@ for (const width of [375, 390, 768, 1280, 1440]) {
       if (width < 1024) {
         await expect(page.getByRole("navigation", { name: "快捷导航" }).getByRole("link", { name: "社区", exact: true })).toBeVisible()
         await expect(page.getByRole("navigation", { name: "快捷导航" }).getByRole("link", { name: "我的", exact: true })).toBeVisible()
-        await expect(page.getByRole("navigation", { name: "快捷导航" }).getByRole("link")).toHaveCount(2)
+        await expect(page.getByRole("navigation", { name: "快捷导航" }).getByRole("link")).toHaveCount(3)
       } else {
         await expect(page.getByRole("navigation", { name: "主导航" })).toBeVisible()
       }
@@ -138,7 +140,7 @@ for (const width of [375, 390, 768, 1280, 1440]) {
   }
 }
 
-test("directory retains filters, ten-point scores, clearing and keyboard navigation", async ({ page }) => {
+test("directory retains filters, five-star scores, clearing and keyboard navigation", async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 812 })
   await page.route("**/api/companies/search**", (route) => fulfillCompanySearch(route, { json: { companies: [
     { id: "empty", name: "暂无样本公司", city: "杭州", industry: "科技", reviewCount: 0, directionScore: 9 },
@@ -147,8 +149,8 @@ test("directory retains filters, ten-point scores, clearing and keyboard navigat
   await page.goto("/companies")
   await expect(page.getByRole("link", { name: /查看暂无样本/ })).toContainText("暂无评分")
   const rated = page.getByRole("link", { name: /查看AnExtremely/ })
-  await expect(rated).toContainText("8.0")
-  await expect(rated).toContainText("/ 10")
+  await expect(rated).toContainText("4.0")
+  await expect(rated).toHaveAccessibleName(/满分 5 分/)
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
   await page.getByLabel("排序", { exact: false }).selectOption("recommendation")
   await expect(page.getByTestId("company-directory-item").first()).toContainText("AnExtremely")
@@ -204,12 +206,14 @@ test("restored ratings preserve the selected draft and company through login", a
   await page.setViewportSize({ width: 375, height: 812 })
   const response = await page.goto("/company/northstar-tech/ratings")
   expect(response?.status()).toBe(200)
-  await expect(page.getByRole("heading", { name: "公司评分", exact: true })).toBeVisible()
+  await expect(page.getByRole("heading", { name: "公司评分", exact: true, level: 1 })).toBeVisible()
+  await page.locator("summary").filter({ hasText: "长评价" }).click()
   const next = page.getByRole("button", { name: "继续提交评价" })
   await expect(next).toBeDisabled()
   const zero = page.getByRole("radio", { name: "0 分", exact: true })
   await expect(zero).toBeEnabled()
-  await zero.check({ force: true })
+  await page.locator("label").filter({ has: zero }).click()
+  await expect(zero).toBeChecked()
   await expect(page.getByText("你的方向分：0 / 10")).toBeVisible()
   await next.click()
   await expect(page).toHaveURL((url) => url.pathname === "/login" && url.searchParams.get("next") === "/submit/review?companyId=northstar-tech&directionScore=0")
@@ -279,6 +283,7 @@ test("dark theme and reduced motion retain usable directory controls", async ({ 
   await expect(page.getByRole("link", { name: /查看北辰/ })).toBeVisible()
   await input.focus()
   await expect(input).toBeFocused()
+  await expect(page.getByRole("link", { name: "注册", exact: true })).toBeVisible()
   const contrasts = await page.evaluate(() => {
     const context = document.createElement("canvas").getContext("2d")!
     const luminance = (color: string) => {
@@ -295,10 +300,10 @@ test("dark theme and reduced motion retain usable directory controls", async ({ 
       return (values[0] + 0.05) / (values[1] + 0.05)
     }
     const card = document.querySelector('[data-testid="company-directory-item"]')!
-    const score = card.querySelector('[aria-label^="方向评分"]')!
+    const score = card.querySelector(".tabular-nums")!
     const register = document.querySelector('a[href="/register"]')!
     return [
-      ratio(getComputedStyle(score).color, getComputedStyle(card).backgroundColor),
+      ratio(getComputedStyle(score).color, getComputedStyle(card.closest("article")!).backgroundColor),
       ratio(getComputedStyle(register).color, getComputedStyle(register).backgroundColor),
     ]
   })

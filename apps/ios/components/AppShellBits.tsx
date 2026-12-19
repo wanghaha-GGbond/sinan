@@ -14,7 +14,7 @@ export function IntelNav() {
   const pathname = usePathname() ?? ""
 
   return (
-    <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={S.intelNav}>
+    <ScrollView style={{ flexGrow: 0, flexShrink: 0 }} horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={S.intelNav}>
       {intelLinks.map((item) => {
         const active = pathname.startsWith(item.href)
         return (

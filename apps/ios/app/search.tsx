@@ -1,164 +1,175 @@
-import { companyScore, companyRecommendation } from "../lib/company-metrics"
-import { useEffect, useState } from "react"
-import { View, Text, StyleSheet, FlatList, TouchableOpacity, ActivityIndicator } from "react-native"
-import { Link, router } from "expo-router"
-import { COLORS, RADIUS } from "../theme"
-import { SolidButton } from "../components/SolidButton"
-import { SolidCard } from "../components/SolidCard"
-import { AppFooter, IntelNav } from "../components/AppShellBits"
-import { SolidInput } from "../components/SolidInput"
-import { MetricPill, ScoreChip, SolidTopbar, TagPill } from "../components/SinanPrimitives"
-import { searchCompanies, type CompanyListItem } from "../lib/api"
+import { useCallback, useEffect, useRef, useState } from "react"
+import { ActivityIndicator, FlatList, Modal, Pressable, ScrollView, Text, TextInput, View } from "react-native"
+import { router, useFocusEffect } from "expo-router"
+import { ChevronDown, Search, Star } from "lucide-react-native"
+import { SolidTopbar } from "../components/SinanPrimitives"
+import { Action, S } from "../components/DirectoryUI"
+import { getDirectory, getLeaderboard, type DirectoryPage, type Leaderboard } from "../lib/api"
 
-const popularSearches = ["字节跳动", "腾讯", "阿里巴巴", "小红书", "美团", "华为"]
+const sorts = [["reviews","评价最多"], ["score","评分最高"], ["recent","最近收录"]]
+const demo = process.env.EXPO_PUBLIC_DEMO_RATINGS === "true"
 
-export default function SearchScreen() {
+const medals = [
+  { backgroundColor: "#fef3c7", color: "#78350f" },
+  { backgroundColor: "#e2e8f0", color: "#334155" },
+  { backgroundColor: "#ffedd5", color: "#7c2d12" },
+]
+
+function Ranking({ onCollapse }: { onCollapse: (y: number) => void }) {
+  const [data, setData] = useState<Leaderboard>()
+  const [period, setPeriod] = useState<keyof Leaderboard>("year")
+  const [expanded, setExpanded] = useState(false)
+  const [error, setError] = useState(false)
+  const top = useRef(0)
+  useFocusEffect(useCallback(() => {
+    let live = true
+    getLeaderboard().then(board => { if (live) { setData(board); setError(false) } })
+      .catch(() => { if (live) setError(true) })
+    return () => { live = false }
+  }, []))
+  const selected = data?.[period]
+  const leaders = selected?.leaders ?? []
+  const visible = expanded ? leaders : leaders.slice(0, 5)
+
+  return <View onLayout={event => { top.current = event.nativeEvent.layout.y }}
+    style={[S.card, { padding: 0, gap: 0, overflow: "hidden" }]}>
+    <View style={[S.row, { padding: 12, backgroundColor: "#edf6f0" }]}>
+      <View style={{ flex: 1 }}>
+        <Text style={S.name}>公司评分榜</Text>
+        <Text style={S.meta}>{selected?.label}{demo ? " · 示例数据" : ""}</Text>
+      </View>
+      {(["year","month"] as const).map(key => <Action key={key} label={key === "year" ? "年度" : "本月"}
+        active={period === key} accessibilityState={{ selected: period === key }}
+        onPress={() => { if (period !== key) { setPeriod(key); setExpanded(false) } }} />)}
+    </View>
+    {error ? <Text style={[S.error, { padding: 12 }]}>暂时无法加载榜单</Text> :
+      !selected ? <ActivityIndicator style={{ padding: 12 }} /> :
+      !leaders.length ? <Text style={[S.meta, { padding: 12 }]}>暂无达到 3 人打分的公司。</Text> : <>
+        {visible.map((item, index) =>
+          <Pressable key={item.id} accessibilityRole="link" onPress={() => router.push(`/company/${item.id}`)}
+            accessibilityLabel={`第 ${index + 1} 名，${item.name}，${item.score.toFixed(1)} 分，${item.reviewCount} 份评分`}
+            style={[S.row, { minHeight: 52, marginHorizontal: 12, paddingVertical: 5, borderBottomWidth: 1, borderBottomColor: "#edf0ef" }]}>
+            <Text style={[S.meta, { width: 22, textAlign: "center", lineHeight: 22, fontWeight: "700", borderRadius: 6, overflow: "hidden" }, medals[index]]}>
+              {index + 1}
+            </Text>
+            <View style={{ flex: 1 }}>
+              <Text numberOfLines={1} style={[S.name, { fontSize: 15, lineHeight: 21 }]}>{item.name}</Text>
+              <Text style={S.meta} numberOfLines={1}>{item.industry} · {item.city}</Text>
+            </View>
+            <View style={{ alignItems: "flex-end" }}>
+              <View style={[S.row, { gap: 4 }]}>
+                <Star size={14} color="#096447" fill="#096447" />
+                <Text style={S.green}>{item.score.toFixed(1)}</Text>
+              </View>
+              <Text style={S.meta}>{item.reviewCount} 份评分</Text>
+            </View>
+          </Pressable>)}
+        <View style={[S.row, { paddingHorizontal: 12, minHeight: 44 }]}>
+          <Text style={[S.meta, { flex: 1, fontSize: 12 }]}>按均分排序 · 至少 3 人打分</Text>
+          {leaders.length > 5 && <Pressable accessibilityRole="button" accessibilityState={{ expanded }}
+            style={[S.row, { minHeight: 44, gap: 2 }]} onPress={() => {
+              if (expanded) onCollapse(top.current)
+              setExpanded(!expanded)
+            }}>
+            <Text style={S.green}>{expanded ? "收起榜单" : `查看前 ${leaders.length} 名`}</Text>
+            <ChevronDown size={16} color="#096447" style={{ transform: [{ rotate: expanded ? "180deg" : "0deg" }] }} />
+          </Pressable>}
+        </View>
+      </>}
+  </View>
+}
+
+export default function DirectoryScreen() {
+  const [picking, setPicking] = useState(false)
   const [query, setQuery] = useState("")
-  const [results, setResults] = useState<CompanyListItem[]>([])
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState("")
+  const [term, setTerm] = useState("")
+  const [city, setCity] = useState("")
+  const [chooseCity, setChooseCity] = useState(false)
+  const [sort, setSort] = useState("reviews")
+  const [page, setPage] = useState(1)
+  const [result, setResult] = useState<DirectoryPage>()
+  const [error, setError] = useState(false)
+  const [busy, setBusy] = useState(true)
+  const [retry, setRetry] = useState(0)
+  const input = useRef<TextInput>(null)
+  const scroll = useRef<ScrollView>(null)
 
   useEffect(() => {
-    let active = true
-    const timer = setTimeout(() => {
-      setLoading(true)
-      setError("")
-      searchCompanies(query)
-        .then((companies) => { if (active) setResults(companies) })
-        .catch((cause: unknown) => { if (active) setError(cause instanceof Error ? cause.message : "搜索失败") })
-        .finally(() => { if (active) setLoading(false) })
-    }, 300)
-    return () => { active = false; clearTimeout(timer) }
+    const timer = setTimeout(() => { setTerm(query.trim()); setPage(1) }, 240)
+    return () => clearTimeout(timer)
   }, [query])
+  useFocusEffect(useCallback(() => {
+    let live = true
+    setBusy(true)
+    setError(false)
+    getDirectory(term, page, sort, city)
+      .then(rows => { if (live) setResult(rows) })
+      .catch(() => { if (live) setError(true) })
+      .finally(() => { if (live) setBusy(false) })
+    return () => { live = false }
+  }, [term, page, sort, city, retry]))
 
-  return (
-    <View style={S.container}>
-      <FlatList
-        data={results}
-        keyExtractor={(item) => item.id}
-        contentContainerStyle={S.list}
-        ListHeaderComponent={
-          <View style={S.header}>
-            <SolidTopbar back title="搜索公司" subtitle="支持公司全称、简称和证券代码" />
-            <IntelNav />
-            <View style={S.searchSection}>
-              <SolidInput
-                placeholder="搜索公司、品牌、行业或城市"
-                value={query}
-                onChangeText={setQuery}
-                autoFocus
-                style={S.input}
-              />
-              <View style={S.popularWrap}>
-                {popularSearches.map((item) => (
-                  <SolidButton
-                    key={item}
-                    title={item}
-                    variant="secondary"
-                    size="sm"
-                    onPress={() => setQuery(item)}
-                  />
-                ))}
+  function changePage(n: number) {
+    setPage(n)
+    scroll.current?.scrollTo({ y: 0, animated: false })
+  }
+  return <View style={S.screen}>
+    <SolidTopbar title="在场" />
+    <ScrollView ref={scroll} keyboardShouldPersistTaps="handled" contentContainerStyle={S.body}>
+      <View style={S.row}><Text style={S.title}>{picking ? "选择公司" : "公司库"}</Text>
+        <Action label={picking ? "返回公司库" : "★ 给我的公司打分"} active={!picking} onPress={() => {
+          if (picking) input.current?.blur()
+          else input.current?.focus()
+          setPicking(!picking)
+        }} />
+      </View>
+      {picking && <Text style={S.meta}>请选择你工作过的公司。打分后仍可修改，每家公司只计一票。</Text>}
+      <View style={[S.panel, { padding: 10 }]}>
+        <View style={[S.row, S.input]}>
+          <Search size={17} color="#61726d" />
+          <TextInput ref={input} maxLength={80} accessibilityLabel="搜索公司" placeholder="搜索公司、品牌或股票代码"
+            style={{ flex: 1, fontSize: 16 }} value={query} onChangeText={setQuery} returnKeyType="search" />
+          {!!query && <Pressable onPress={() => setQuery("")} hitSlop={8} accessibilityLabel="清空搜索"><Text style={S.text}>×</Text></Pressable>}
+        </View>
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 4 }}>
+          <Action label={(city || "地区") + " ▾"} onPress={() => setChooseCity(true)} />
+          {sorts.map(([key, label]) => <Action key={key} label={label} active={sort === key}
+            onPress={() => { setSort(key); setPage(1) }} />)}
+        </ScrollView>
+      </View>
+      {!picking && !query && !city && page === 1 && sort === "reviews" && <Ranking onCollapse={y => scroll.current?.scrollTo({ y, animated: false })} />}
+      <View style={S.row}>
+        <Text style={S.name}>{query || city ? "筛选结果" : "全部公司"}</Text>
+        {!busy && !error && <Text style={S.meta}>{result?.total.toLocaleString()} 家</Text>}
+      </View>
+      {busy || term !== query.trim() ? <ActivityIndicator /> : error ? <Action label="加载失败，点击重试" onPress={() => setRetry(n => n + 1)} /> :
+        result?.companies.map(company => {
+          const name = company.shortName || company.name
+          return <View key={company.id} style={S.card}>
+            <Pressable accessibilityRole="link" onPress={() => router.push(picking ? `/company/${company.id}/ratings` : `/company/${company.id}`)} style={{ gap: 6 }}>
+              <View style={S.row}>
+                <Text style={[S.name, { flex: 1 }]}>{name}</Text>
+                <Text style={S.green}>{company.employeeStars == null ? "暂无评分" : "★ " + company.employeeStars.toFixed(1)}</Text>
               </View>
-            </View>
+              <Text style={S.meta}>{company.industry} · {company.city} · {company.ratingCount ?? 0} 份评分{demo && !!company.ratingCount ? "（含示例）" : ""}</Text>
+              {!!company.description && <Text style={S.text} numberOfLines={2}>{company.description}</Text>}
+            </Pressable>
+            <Action label="给公司打分" accessibilityLabel={`给${name}打分`} onPress={() => router.push(`/company/${company.id}/ratings`)} />
           </View>
-        }
-        ListEmptyComponent={
-          loading ? <ActivityIndicator style={S.loader} color={COLORS.primary} /> : <SolidCard variant="subtle" style={S.emptyCard}>
-            <Text style={S.emptyTitle}>{error || "没有找到这家公司"}</Text>
-            <Text style={S.emptyText}>{error ? "请检查网络或 API 地址后重试。" : "你可以提交公司注册信息，审核通过后开放评价。"}</Text>
-            <SolidButton
-              title="添加公司"
-              variant="primary"
-              size="md"
-              onPress={() => router.push(`/submit?mode=add-company&name=${encodeURIComponent(query.trim())}`)}
-              style={S.emptyButton}
-            />
-          </SolidCard>
-        }
-        renderItem={({ item }) => <CompanySearchCard company={item} />}
-        ListFooterComponent={
-          <View style={S.footer}>
-            <SolidButton title="返回推荐流" variant="ghost" size="sm" onPress={() => router.push("/")} />
-            <AppFooter />
-          </View>
-        }
-      />
-    </View>
-  )
+        })}
+      {!busy && !error && !result?.total && <Text style={S.meta}>没有找到公司，请更换关键词或地区。</Text>}
+      {!busy && !error && <View style={S.row}>
+        <Action label="上一页" disabled={page === 1} onPress={() => changePage(page - 1)} />
+        <Text style={S.meta}>第 {page} 页</Text>
+        <Action label="下一页" disabled={!result?.nextPage} onPress={() => changePage(page + 1)} />
+      </View>}
+    </ScrollView>
+    <Modal visible={chooseCity} animationType="slide" presentationStyle="pageSheet" onRequestClose={() => setChooseCity(false)}>
+      <SolidTopbar title="选择地区" right={<Action label="关闭" onPress={() => setChooseCity(false)} />} />
+      <FlatList data={["", ...(result?.cities ?? [])]} keyExtractor={value => value}
+        renderItem={({ item }) => <Pressable style={{ padding: 16 }} onPress={() => { setCity(item); setPage(1); setChooseCity(false) }}>
+          <Text style={item === city ? S.green : S.text}>{item || "全部地区"}</Text>
+        </Pressable>} />
+    </Modal>
+  </View>
 }
-
-function CompanySearchCard({ company }: { company: CompanyListItem }) {
-  return (
-    <Link href={`/company/${company.id}`} asChild>
-      <TouchableOpacity activeOpacity={0.92}>
-        <SolidCard variant="subtle" style={S.card}>
-          <View style={S.cardTop}>
-            <View style={{ flex: 1, minWidth: 0 }}>
-              <Text style={S.name} numberOfLines={1}>{company.shortName ?? company.name}</Text>
-              <Text style={S.meta} numberOfLines={1}>{company.industry} · {company.city}</Text>
-            </View>
-            <ScoreChip score={companyScore(company)} compact />
-          </View>
-
-          <View style={S.metrics}>
-            <MetricPill label="推荐入职率" value={companyRecommendation(company)} />
-            <View style={S.salaryPill}>
-              <Text style={S.salaryLabel}>公司规模</Text>
-              <Text style={S.salaryValue}>{company.size ?? "待补充"}</Text>
-            </View>
-          </View>
-
-          <View style={S.tags}>
-            {(company.riskTags ?? []).slice(0, 3).map((tag) => (
-              <TagPill key={tag} tone={tag.includes("压力") || tag.includes("波动") ? "risk" : "neutral"}>
-                #{tag}
-              </TagPill>
-            ))}
-          </View>
-
-          <Text style={S.reviewCount}>{(company.reviewCount ?? 0).toLocaleString()} 条真实体验</Text>
-          {company.description || company.registeredName ? <Text style={S.vibe} numberOfLines={2}>{company.description || company.registeredName}</Text> : null}
-          <View style={S.actionRow}>
-            <SolidButton title="看这家公司  ›" variant="primary" size="sm" />
-          </View>
-        </SolidCard>
-      </TouchableOpacity>
-    </Link>
-  )
-}
-
-const S = StyleSheet.create({
-  container: { flex: 1, backgroundColor: COLORS.bg },
-  list: { paddingBottom: 88 },
-  header: { gap: 16 },
-  searchSection: { paddingHorizontal: 16, gap: 12 },
-  input: { backgroundColor: COLORS.surfaceHover },
-  popularWrap: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
-  card: { marginHorizontal: 16, marginTop: 14, padding: 16 },
-  cardTop: { flexDirection: "row", alignItems: "flex-start", justifyContent: "space-between", gap: 12 },
-  name: { fontSize: 18, fontWeight: "800", color: COLORS.ink },
-  meta: { fontSize: 13, color: COLORS.muted, marginTop: 5 },
-  metrics: { flexDirection: "row", gap: 8, marginTop: 16 },
-  salaryPill: {
-    flex: 1,
-    minHeight: 62,
-    borderRadius: RADIUS.lg,
-    backgroundColor: COLORS.surfaceHover,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    justifyContent: "center",
-  },
-  salaryLabel: { fontSize: 11, color: COLORS.muted, marginBottom: 4 },
-  salaryValue: { fontSize: 14, fontWeight: "800", color: COLORS.inkSoft },
-  tags: { flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 12 },
-  reviewCount: { fontSize: 13, color: COLORS.muted, marginTop: 12 },
-  vibe: { fontSize: 12, color: COLORS.muted, marginTop: 8 },
-  actionRow: { alignItems: "flex-start", marginTop: 12 },
-  emptyCard: { marginHorizontal: 16, marginTop: 16, padding: 20 },
-  emptyTitle: { fontSize: 18, fontWeight: "800", color: COLORS.ink },
-  emptyText: { fontSize: 13, color: COLORS.muted, lineHeight: 20, marginTop: 8 },
-  emptyButton: { alignSelf: "flex-start", marginTop: 14 },
-  loader: { marginTop: 32 },
-  footer: { alignItems: "stretch", paddingHorizontal: 16, paddingTop: 14, gap: 12 },
-})
