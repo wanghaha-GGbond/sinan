@@ -243,6 +243,43 @@ test("water feedback is transient, keyboard friendly and respects reduced motion
   await expect(page.getByRole("banner").getByRole("link", { name: "登录", exact: true })).toHaveAttribute("href", "/login?next=%2Fcommunity%3Fview%3Dreviews")
 })
 
+test("mobile company satellites are tappable and a late catalog preserves the return trip", async ({ page }) => {
+  await fixture(page)
+  await page.setViewportSize({ width: 390, height: 844 })
+  let release!: () => void
+  const delayed = new Promise<void>(resolve => { release = resolve })
+  const fallback = { ...companies[1], name: "无图示例", shortName: "无图示例", id: "10000000-0000-4000-8000-000000009999" }
+  await page.route("**/api/forum/posts?**", route => route.fulfill({ json: { posts: [], nextCursor: null } }))
+  await page.route("**/api/companies/search**", async route => {
+    await delayed
+    await fulfillCompanySearch(route, { json: { companies: [companies[0], fallback] } })
+  })
+  const planet = page.getByRole("region", { name: "星球探索" })
+  const dial = planet.locator(".os-name")
+  await page.goto("/community")
+  await expect(page.getByRole("heading", { name: "还没有公开帖子" })).toBeVisible()
+  const start = await dial.getAttribute("href")
+  try {
+    await planet.getByRole("button", { name: "下一颗星球" }).click()
+    await expect(dial).not.toHaveAttribute("href", start!)
+  } finally {
+    release()
+  }
+  const links = planet.getByRole("link", { name: /公司论坛$/ })
+  await expect(links).toHaveCount(2)
+  await planet.getByRole("button", { name: "上一颗星球" }).click()
+  await expect(dial).toHaveAttribute("href", start!)
+  for (const link of await links.all()) {
+    await expect(link.getByTestId("company-logo")).toBeVisible()
+    const box = await link.boundingBox()
+    expect(box?.width).toBeGreaterThanOrEqual(44)
+    expect(box?.height).toBeGreaterThanOrEqual(44)
+  }
+  await expect(planet.getByText("无", { exact: true })).toBeVisible()
+  await planet.getByRole("link", { name: "进入字节跳动公司论坛" }).click()
+  await expect(page).toHaveURL(url => url.searchParams.get("companyId") === companyId)
+})
+
 test("planet browsing and inline conversation preserve the mixed feed", async ({ page }) => {
   await fixture(page)
   await page.goto("/")
