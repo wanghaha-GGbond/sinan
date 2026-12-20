@@ -87,9 +87,9 @@ test("forum API failure is not an empty success and retries", async ({ page }) =
   await page.route("**/api/forum/posts?**", r => r.fulfill(fail ? { status: 503, json: { error: "offline" } } : { json: { posts: [], nextCursor: null } }))
   await page.goto("/community")
   await expect(page.getByRole("main").getByRole("alert")).toContainText("论坛暂时无法加载")
-  await expect(page.getByText("还没有公开帖子", { exact: true })).toHaveCount(0)
+  await expect(page.getByRole("region", { name: "话题灵感" })).toHaveCount(0)
   fail = false; await page.getByRole("button", { name: "重试论坛" }).click()
-  await expect(page.getByText("还没有公开帖子", { exact: true })).toBeVisible()
+  await expect(page.getByRole("region", { name: "话题灵感" })).toBeVisible()
 })
 test("post failures preserve fields and request id; success lands on own pending post", async ({ page }) => {
   await fixture(page, true); let fail = true
