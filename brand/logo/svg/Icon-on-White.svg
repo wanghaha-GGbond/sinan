@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="1080" viewBox="0 0 1000 1000" role="img" aria-label="在场 · 图形头像 · 白底黑标">
+<title>在场 · 图形头像 · 白底黑标</title>
+<rect id="Background" width="1000" height="1000" fill="#FFFFFF"/>
+<g id="Mark" transform="translate(500 500) scale(6.4) translate(-54 -54)">
+<g transform="translate(4 4) scale(1)">
+<path fill="#000000" d="M0 34 28 18V78L0 94Z M36 48H64V72L36 88Z M72 22 100 6V66L72 82Z"/>
+<circle fill="#000000" cx="50" cy="26" r="14"/>
+</g>
+</g>
+</svg>
