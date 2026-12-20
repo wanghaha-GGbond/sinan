@@ -11,45 +11,43 @@ import { Sphere } from "./planet-canvas"
 interface Planet {
   name: string
   companyId?: string
-  category?: string
+  category?: ForumPost["category"]
 }
 
-const topics = Object.entries(forumCategories).map(([category, name]) => ({ category, name }))
+const topics = (Object.keys(forumCategories) as ForumPost["category"][]).map(category => ({ category, name: forumCategories[category] }))
 
 /** Use the public feed, not account identifiers or a synthetic presence count. */
-export function PlanetBrowser({ companies, posts, selected, category }: {
+export function usePlanetOrbit({ companies, posts, selected, category, scope }: {
   companies: Pick<DirectoryCompany, "id" | "name" | "shortName">[]
   posts: ForumPost[]
   selected?: string
   category: string
+  scope: string
 }) {
-  const [choice, setChoice] = useState("")
-  const lastMove = useRef<{ from: string; to: string; step: number } | null>(null)
-  const touch = useRef<React.Touch | null>(null)
+  const [navigation, setNavigation] = useState<{ scope: string; choice: string; from?: string; step?: number }>()
+  const current = navigation?.scope === scope ? navigation : undefined
+  const choice = current?.choice
   const visible = posts.filter(post => post.status === "visible")
   const names = new Map(visible.map(post => [post.companyId, post.companyName]))
   for (const c of companies) {
     if (c.id === selected || names.has(c.id) || names.size < 8) names.set(c.id, c.shortName || c.name)
   }
-  const firms = Array.from(names, ([companyId, name]) => ({ companyId, name }))
+  const firms = Array.from(names, ([companyId, name]) => ({ companyId, name, logo: companies.find(c => c.id === companyId) ?? { id: companyId, name } }))
   const rooms: Planet[] = [topics[1], ...firms.slice(0, 2), topics[0], ...firms.slice(2, 4), ...topics.slice(2), ...firms.slice(4)]
   const index = rooms.findIndex(r => (r.companyId || r.category) === (choice || selected || category))
   const cursor = index >= 0 ? index : 0
   const room = rooms[cursor]
   function move(by: number) {
     // A late company response can insert planets between the last two stops.
-    const previous = lastMove.current
     const from = room.companyId || room.category || ""
-    if (previous && previous.step === -by && previous.to === from &&
-        rooms.some(r => (r.companyId || r.category) === previous.from)) {
-      lastMove.current = null
-      setChoice(previous.from)
+    if (current?.from && current.step === -by && current.choice === from &&
+        rooms.some(r => (r.companyId || r.category) === current.from)) {
+      setNavigation({ scope, choice: current.from })
       return
     }
     const next = rooms[(cursor + by + rooms.length) % rooms.length]
     const to = next.companyId || next.category || ""
-    lastMove.current = { from, to, step: by }
-    setChoice(to)
+    setNavigation({ scope, choice: to, from, step: by })
   }
   const matches = visible.filter(p => room.companyId ? p.companyId === room.companyId : p.category === room.category)
   const entries = matches.slice(0, 2)
@@ -57,6 +55,12 @@ export function PlanetBrowser({ companies, posts, selected, category }: {
   const href = room.companyId ? "/community?companyId=" + encodeURIComponent(room.companyId) : "/community?category=" + room.category
   const open = selected === room.companyId && Boolean(selected) || !selected && category === room.category
   const target = open ? "/community" : href
+  return { room, move, cursor, entries, nearby, open, target }
+}
+
+export function PlanetBrowser({ orbit }: { orbit: ReturnType<typeof usePlanetOrbit> }) {
+  const { room, move, cursor, entries, nearby, open, target } = orbit
+  const touch = useRef<React.Touch | null>(null)
   return <section className="os-space" aria-label="星球探索">
     <div className="os-stage" key={room.companyId || room.category}
       onTouchStart={event => { touch.current = event.touches[0] }}
@@ -81,7 +85,7 @@ export function PlanetBrowser({ companies, posts, selected, category }: {
         <span><b>{post.authorLabel}</b><small>{post.title}</small></span>
       </Link>)}
       {nearby.map((c, i) => <Link key={c.companyId} className={"os-node os-n"+(entries.length+i)} href={"/community?companyId="+c.companyId} prefetch={false} aria-label={"进入"+c.name+"公司论坛"}>
-        <CompanyLogo company={{id:c.companyId, name:c.name}} className="satellite"/>
+        <CompanyLogo company={c.logo} className="satellite"/>
         <span><b>{c.name}</b><small>公司讨论</small></span>
       </Link>)}
     </div>

@@ -1,7 +1,7 @@
 "use client"
 import { useRef, useState } from "react"
 import "./planet.css"
-import { PlanetBrowser } from "./planet-browser"
+import { PlanetBrowser, usePlanetOrbit } from "./planet-browser"
 import { ForumHeader } from "./forum-header"
 import Link from "next/link"
 import dynamic from "next/dynamic"
@@ -12,12 +12,13 @@ import { useForumCompanies } from "./use-forum-companies"
 import { useCompanyCatalog } from "@/lib/queries/company-search"
 import { replaceUrlSearchParams, useUrlSearchParams } from "@/lib/use-url-search-params"
 import { withNext } from "@/lib/navigation"
-import { forumCategories, type ForumPage, type ForumPost } from "@/lib/forum"
+import { forumCategories, forumCategorySchema, type ForumPage, type ForumPost } from "@/lib/forum"
 import { WebButton } from "@/components/ui/web-button"
 import { CompanyLogo } from "@/components/company/company-logo"
 import { ZaichangIcon } from "@/components/ui/zaichang-icon"
 import type { CompanyListItem } from "@/lib/types"
-import { PostComposer } from "./post-composer"
+import { DiscussionStarters } from "./discussion-starters"
+import { PostComposer, type ComposerHandle, type DiscussionStarter } from "./post-composer"
 import { ForumActions } from "./forum-actions"
 import { forumFetch, forumBody } from "./forum-client"
 
@@ -44,7 +45,7 @@ export function ForumHub({ company, directory = false }: { company?: CompanyList
   const legacy = !finding && !company && params.get("view") === "reviews"
   const catalog = useCompanyCatalog(legacy)
   const [search, setSearch] = useState("")
-  const [prompt, setPrompt] = useState<{ scope: string; title: string }>()
+  const composer = useRef<ComposerHandle>(null)
   const picker = useForumCompanies(search, !!search.trim() && !legacy && !finding)
   const named = useForumCompanies("", !!companyId && !company && !legacy && !finding, companyId)
   const selected = company ?? named.data?.find(c => c.id === companyId)
@@ -97,12 +98,20 @@ export function ForumHub({ company, directory = false }: { company?: CompanyList
     next.delete("category"); next.delete("companyId"); next.delete("cursor"); next.delete("q")
     replaceUrlSearchParams(next)
   }
-  function compose(title = "") {
-    if (title) setPrompt({ scope: companyId, title })
-    const element = document.getElementById("forum-composer")
-    if (element instanceof HTMLDetailsElement) element.open = true
-    element?.scrollIntoView({ block: "center", behavior: "instant" })
-    element?.querySelector<HTMLElement>(title ? 'input[placeholder="你想讨论什么？"]' : 'select')?.focus()
+  const showStarters = feed === "all" && !q && posts.isSuccess && rows.length === 0 && !legacy && !finding
+  const directoryQuery = companyId ? named : suggestions
+  const candidates = directoryQuery.data
+  const orbit = usePlanetOrbit({
+    companies: companyId || emptyFeed ? candidates ?? [] : [],
+    posts: rows, selected: companyId, category, scope: returnTo,
+  })
+  const focusCompany = companyId ? selected : candidates?.find(c => c.id === orbit.room.companyId)
+  const focusCategory = (!company ? orbit.room.category : undefined) ?? forumCategorySchema.safeParse(category).data
+  function compose(starter?: DiscussionStarter) {
+    if (!starter && showStarters && (focusCompany || focusCategory)) {
+      starter = { companyId: focusCompany?.id ?? "", category: focusCategory ?? "question", title: "" }
+    }
+    composer.current?.open(starter)
   }
   async function follow() {
     if (!selected || !user || followLock.current || !follows.data) return
@@ -134,8 +143,7 @@ export function ForumHub({ company, directory = false }: { company?: CompanyList
     {!company && <h1 className="sr-only">社区</h1>}
     <div className="mx-auto w-full max-w-5xl">
     {finding ? directory ? <CompanyDirectoryPanel /> : <CompanyDiscovery /> : legacy ? <><CompanyReviewFeed companyId={companyId} companies={catalog.data ?? []} /><ReviewDiscussions /></> : <div className={company ? "grid items-start gap-6 sm:my-4 lg:grid-cols-[minmax(0,1fr)_280px]" : "planet-layout"}>
-      {!company && <PlanetBrowser key={companyId + ":" + category} companies={companyId ? named.data ?? [] : emptyFeed ? suggestions.data ?? [] : []}
-        posts={rows} selected={companyId} category={category} />}
+      {!company && <PlanetBrowser orbit={orbit} />}
       <aside className="water-directory sticky top-20 order-last hidden min-w-0 rounded-2xl border border-border bg-card p-5 lg:block" aria-label="公司论坛目录">
         <h2 className="text-sm font-semibold">公司讨论</h2>
         <input aria-label="查找公司论坛" type="search" maxLength={80} value={search} onChange={e => setSearch(e.target.value)}
@@ -156,7 +164,7 @@ export function ForumHub({ company, directory = false }: { company?: CompanyList
         {follows.isError && user && <p role="alert" className="text-sm text-destructive">关注列表暂不可用。<button type="button" onClick={() => void follows.refetch()} className="ml-2 min-h-11 underline">重试关注列表</button></p>}
         {followError && <p role="alert" className="text-sm text-destructive">{followError}</p>}
         <div className="relative">
-        <PostComposer inline={!!company} companyId={companyId} selected={selected} returnTo={returnTo} prompt={prompt?.scope === companyId ? prompt.title : ""} compact={compact} />
+        <PostComposer inline={!!company} companyId={companyId} selected={selected} returnTo={returnTo} composerRef={composer} compact={compact} />
         {company && <div className={compact ? "px-2 sm:px-4" : "relative flex flex-wrap items-center justify-between border-b border-border px-2 sm:px-4"}>
           {!compact && ranges}
         <details key={`${companyId}:${q}:${category}:${sort}`} open={Boolean(q || category || sort === "useful")} className="w-full px-2" data-testid="community-filters">
@@ -166,11 +174,21 @@ export function ForumHub({ company, directory = false }: { company?: CompanyList
         {feed !== "all" && !user && !loading ? <div className="rounded-xl border border-border bg-card p-6"><WebButton asChild variant="secondary"><Link href={withNext("/login", returnTo)}>登录后查看{feed === "mine" ? "我的发布" : "关注动态"}</Link></WebButton></div>
           : posts.isPending ? <p role="status" className="rounded-xl border border-border bg-card p-6 text-sm text-muted-foreground">正在加载论坛…</p>
           : posts.isError && !posts.isFetchNextPageError ? <div role="alert" className="rounded-xl border border-border bg-card p-6"><p className="text-sm">论坛暂时无法加载</p><WebButton variant="secondary" size="sm" className="mt-3" onClick={() => void posts.refetch()}>重试论坛</WebButton></div>
-          : rows.length === 0 ? <div className="px-5 py-12 text-center"><ZaichangIcon name="quiet" className="mx-auto h-24 w-36 text-primary-deep" /><h2 className="mt-3 text-base font-semibold">{feed === "following" && follows.data?.companyIds.length === 0 ? "你还没有关注公司" : q || category || (!company && companyId) ? "没有符合筛选的帖子" : feed === "mine" ? "你还没有发布帖子" : feed === "following" ? "关注的公司还没有新帖子" : "还没有公开帖子"}</h2><div className="mt-4 flex flex-wrap justify-center gap-2">{q || category || (!company && companyId) ? <WebButton variant="secondary" onClick={clearFilters}>清除筛选</WebButton> : null}{feed === "following" ? <WebButton asChild variant="secondary"><Link href="/community">发现公司论坛</Link></WebButton> : <WebButton variant="secondary" onClick={() => compose()}>发起讨论</WebButton>}</div>
-            {!q && !category && feed === "all" && <div className="mt-4 flex flex-wrap justify-center gap-2">
-              {["周末加班后，调休好请吗？", "入职第一年有几天年假？", "面试后多久收到反馈？"].map(title =>
-                <button key={title} type="button" className="min-h-11 rounded-full border border-border px-3 text-sm hover:bg-muted" onClick={() => compose(title)}>{title}</button>)}
-            </div>}</div>
+          : showStarters ? <>
+            {!selected && directoryQuery.isPending ?
+              <p role="status" className="p-6 text-sm text-muted-foreground">正在加载公司话题…</p>
+              : !selected && (companyId || !candidates?.length) ? <div className="p-6 text-center">
+                {directoryQuery.isError
+                  ? <p role="alert">公司暂时加载失败。<WebButton variant="quiet" onClick={() => void directoryQuery.refetch()}>重试加载公司</WebButton></p>
+                  : <p>{companyId ? "找不到这家公司" : "暂时没有可选公司"}</p>}
+                <Link className="inline-flex min-h-11 items-center text-sm underline" href="/companies">浏览公司目录</Link>
+              </div>
+              : <DiscussionStarters key={companyId + ":" + category + ":" + (focusCompany?.id ?? focusCategory)}
+                  companies={candidates ?? []} company={focusCompany} category={focusCategory}
+                  scoped={Boolean(companyId)} busy={loading} onCompose={compose} />}
+            {(category || (!company && companyId)) && <WebButton className="w-full" variant="quiet" onClick={clearFilters}>清除筛选</WebButton>}
+          </>
+          : rows.length === 0 ? <div className="px-5 py-12 text-center"><ZaichangIcon name="quiet" className="mx-auto h-24 w-36 text-primary-deep" /><h2 className="mt-3 text-base font-semibold">{feed === "following" && follows.data?.companyIds.length === 0 ? "你还没有关注公司" : q || category || (!company && companyId) ? "没有符合筛选的帖子" : feed === "mine" ? "你还没有发布帖子" : feed === "following" ? "关注的公司还没有新帖子" : "还没有公开帖子"}</h2><div className="mt-4 flex flex-wrap justify-center gap-2">{q || category || (!company && companyId) ? <WebButton variant="secondary" onClick={clearFilters}>清除筛选</WebButton> : null}{feed === "following" ? <WebButton asChild variant="secondary"><Link href="/community">发现公司论坛</Link></WebButton> : <WebButton variant="secondary" onClick={() => compose()}>发起讨论</WebButton>}</div></div>
           : rows.map(post => <ForumPostCard key={post.id} post={post} />)}
         {posts.isFetchNextPageError && <p role="alert" className="text-sm text-destructive">后续帖子加载失败，已加载内容保留。</p>}
         {posts.hasNextPage && <WebButton variant="secondary" disabled={posts.isFetchingNextPage} className="w-full" onClick={() => void posts.fetchNextPage()}>{posts.isFetchingNextPage ? "正在加载…" : posts.isFetchNextPageError ? "重试更多帖子" : "更多帖子"}</WebButton>}
