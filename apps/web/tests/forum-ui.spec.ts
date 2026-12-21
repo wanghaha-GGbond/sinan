@@ -249,3 +249,49 @@ test("signed-in compact header keeps messages reachable and drafts intact on col
   await expect(page.getByLabel("标题", { exact: true })).toHaveValue(post.title)
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
 })
+
+test("mobile notification preview stays on the feed, restores focus and opens a reply", async ({ page }) => {
+  await fixture(page, true)
+  await page.setViewportSize({ width: 320, height: 640 })
+  const items = Array.from({ length: 4 }, (_, id) => ({
+    id: String(id), kind: "reply", postId, title: "新回复 " + id, replyId: "reply-" + id,
+    createdAt: post.createdAt, readAt: null,
+  }))
+  let reads = 0
+  const marked: string[] = []
+  await page.route("**/api/forum/notifications?count=1", r => r.fulfill({ json: { unreadCount: 4 } }))
+  await page.route("**/api/forum/notifications", r => {
+    if (r.request().method() === "PATCH") {
+      marked.push(r.request().postDataJSON().id)
+      return r.fulfill({ json: { ok: true } })
+    }
+    reads++
+    return r.fulfill({ json: { items, unreadCount: 4, nextCursor: null } })
+  })
+  await page.goto("/")
+  const bell = page.getByRole("link", { name: "消息，4 条未读" })
+  await expect(bell).toBeVisible()
+  expect(reads).toBe(0)
+  await bell.click()
+  const preview = page.getByRole("dialog", { name: "消息", exact: true })
+  await expect(preview.getByRole("listitem")).toHaveCount(3)
+  await expect(preview.getByRole("link", { name: "查看全部消息" })).toHaveAttribute("href", "/me/notifications")
+  await expect(preview).toBeInViewport({ ratio: .99 })
+  await preview.evaluate(async el => {
+    await Promise.allSettled(el.getAnimations({ subtree: true }).map(animation => animation.finished))
+  })
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320)
+  await expect(page.getByRole("navigation", { name: "快捷导航" })).toBeInViewport()
+  await page.keyboard.press("Escape")
+  await expect(preview).toBeHidden()
+  await expect(bell).toBeFocused()
+  expect(marked).toEqual([])
+  await page.emulateMedia({ reducedMotion: "reduce" })
+  await bell.press("Enter")
+  await expect(preview.getByText("新回复 1")).toBeVisible()
+  expect(await preview.evaluate(panel => panel.getAnimations({ subtree: true }).length)).toBe(0)
+  await preview.getByText("新回复 1").click()
+  await expect(page).toHaveURL("/community/" + postId + "?replyId=reply-1")
+  await expect(preview).toBeHidden()
+  expect(marked).toEqual(["1"])
+})

@@ -74,16 +74,16 @@ export function WaterBubble() {
       <svg ref={icon} viewBox="0 0 64 64" aria-hidden="true">
         <defs>
           <radialGradient id={id} cx=".33" cy=".2" r=".8">
-            <stop stopColor="#efffff" />
-            <stop offset=".46" stopColor="#85f0eb" />
-            <stop offset=".85" stopColor="#29c8bc" />
-            <stop offset="1" stopColor="#13999f" />
+            <stop stopColor="#fff" />
+            <stop offset=".46" stopColor="#e4e4e4" />
+            <stop offset=".85" stopColor="#969696" />
+            <stop offset="1" stopColor="#393939" />
           </radialGradient>
         </defs>
         <circle cx="32" cy="32" r="28" fill={`url(#${id})`} />
         <path d="M12 24Q16 13 27 12" fill="none" stroke="white" strokeWidth="5" strokeLinecap="round" />
         <path d="M17 48Q34 59 51 42Q39 63 17 48" fill="white" opacity=".55" />
-        <g stroke="#094551" fill="none" strokeLinecap="round" strokeWidth="3.5">
+        <g stroke="#202020" fill="none" strokeLinecap="round" strokeWidth="3.5">
           <path d="M22 30v3m20-3v3" />
           <path d="M27 39q5 5 10 0" />
         </g>

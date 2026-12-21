@@ -48,6 +48,13 @@ const questions = {
   ],
 } as const satisfies Record<Category, readonly (readonly [string, string])[]>
 
+const openers = new Map([
+  ["字节跳动", "说真的，下班了群里还得回吗？"],
+  ["腾讯", "连休五天，真能不看微信吗？"],
+  ["阿里巴巴", "你们组开会，能当场拍板吗？"],
+  ["美团", "新人头一个月，谁带你上手啊？"],
+])
+
 const mix: Category[] = ["experience", "question", "interview", "career"]
 
 type Props = {
@@ -76,11 +83,14 @@ export function DiscussionStarters({ companies, company, category, scoped, busy,
     const kind = category ?? mix[i]
     const bank = questions[kind]
     const [label, title] = bank[(category ? batch * count + i : batch) % bank.length]
-    return { target, label, title, kind }
+    const opener = batch === 0 && (!category || category === "experience") && (!company || i === 0)
+      ? openers.get(target.shortName || target.name)
+      : undefined
+    return { target, label, title: opener ?? title, kind: opener ? "experience" as const : kind }
   })
   return <section className="starters" aria-label="话题灵感">
     <div className="starter-heading">
-      <h2>{company && !scoped ? `聊聊${name}` : "话题灵感"}</h2>
+      <h2>{company && !scoped ? `聊聊${name}` : "在场发起"}</h2>
       <button type="button" className="starter-refresh" onClick={() => setBatch(n => n + 1)}>
         <RefreshCw aria-hidden size={15} />换一批
       </button>
@@ -102,7 +112,10 @@ export function DiscussionStarters({ companies, company, category, scoped, busy,
                 <CompanyLogo company={target} className="starter-logo" />
                 <span>{shortName}</span><ChevronRight aria-hidden size={14} />
               </Link>
-              <span className="starter-label">{label}</span>
+              <Link href={`/company/${encodeURIComponent(target.id)}#cbti`} prefetch={false}
+                aria-label={`${shortName}公司 MBTI`} className="starter-label inline-flex min-h-11 min-w-11 items-center justify-center rounded-full hover:underline">
+                MBTI
+              </Link>
               <RatingLink company={target} />
             </div>}
           <button type="button" disabled={busy} className="starter-question" aria-controls="forum-composer"

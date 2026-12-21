@@ -47,6 +47,7 @@ export type CompanyListItem = {
   highlights?: string[]
   scoreDistribution?: { score: string; count: number }[]
   cbti?: CBTIProfile
+  cbtiProgress?: CBTIProgress
   dimensionSummary?: import("./company-score-dimensions").CompanyDimensionSummary[]
   vibeTag?: CompanyVibeTag
 }
@@ -215,6 +216,13 @@ export type CBTIAxis = {
   management: "F" | "P"
   growth: "G" | "B"
   collaboration: "C" | "I"
+}
+
+export type CBTIProgress = {
+  minimum: number
+  // Published only as threshold flags, never individual responses or small counts.
+  ready: Record<keyof CBTIAxis, boolean>
+  tied: boolean
 }
 
 export type CBTIProfile = {

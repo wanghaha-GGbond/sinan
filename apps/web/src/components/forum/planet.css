@@ -19,7 +19,7 @@
 .os-stage:before{content:"";position:absolute;inset:13%;background:radial-gradient(ellipse 50% 50%,#0002 12%,transparent 100%);transform:translate(1%,8%);z-index:-1}
 .dark .os-stage:before{background:radial-gradient(ellipse 50% 50%,#fff3 3%,transparent 100%);transform:none}
 .planet-hub .os-orb{position:absolute;inset:25% 28.5%;border-radius:50%;outline-offset:6px}
-.os-orb canvas{position:absolute;left:50%;top:50%;width:233%;height:auto;max-width:none;translate:-50% -50%;pointer-events:none;transition:transform .8s cubic-bezier(.18,.9,.3,1)}
+.os-orb canvas{position:absolute;left:50%;top:50%;width:233%;height:auto;max-width:none;translate:-50% -50%;pointer-events:none}
 .planet-hub .os-node{position:absolute;justify-content:flex-start;gap:10px;max-width:47%;text-align:left;min-height:46px}
 .planet-hub .os-node .satellite{width:36px;height:36px;border-radius:50%;box-shadow:0 0 0 4px var(--paper),0 0 0 5px var(--line)}
 .os-node > span:not(.satellite){display:grid;min-width:0;gap:1px;background:var(--paper);box-shadow:0 0 9px 3px var(--paper)}
@@ -44,13 +44,28 @@
 .os-name{text-align:center;min-width:0}
 .os-name b{overflow-wrap:anywhere}
 .os-node small{font-size:13px}
-@media(prefers-reduced-motion:no-preference){
+.os-orb:has(canvas:not([data-surface])) {
+  background: radial-gradient(circle at 26% 17%, #ccc, #444 39%, #111 69%, #333);
+}
+@media(prefers-reduced-motion:no-preference) and (forced-colors:none){
  @keyframes peer-float{from{transform:translateY(-3px)}to{transform:translateY(3px)}}
  @keyframes orb-arrival{from{opacity:0;transform:translateX(-10px) scale(.96)}}
  .os-stage{animation:orb-arrival .36s ease-out}
+ .os-name b{animation:surface-rise 320ms var(--flow-ease)}
+ .os-traces, .os-orb canvas {
+   transition: transform 460ms var(--flow-settle);
+   transform: translateX(calc(var(--drift, 0px) * .32));
+ }
+ .os-orb canvas { transform: translateX(var(--drift, 0px)); }
+ .os-stage[data-dragging] :is(.os-traces,canvas) { transition: none; }
  .os-node .satellite{animation:peer-float 5s ease-in-out alternate infinite}
  .os-n1 .satellite{animation-delay:-5s}
- .os-orb:hover canvas{transform:scale(1.04) rotate(3deg)}
+ @media (hover:hover) {
+   .os-stage:not([data-dragging]) .os-orb:hover canvas{transform:scale(1.035) rotate(2deg)}
+ }
+}
+@media (prefers-reduced-motion:reduce), (forced-colors:active) {
+ .os-traces, .os-orb canvas { transition: none !important; }
 }
 @media(max-width:1023px){
  .planet-layout{max-width:740px;margin:auto;display:flex;flex-direction:column;gap:0;padding-top:0}

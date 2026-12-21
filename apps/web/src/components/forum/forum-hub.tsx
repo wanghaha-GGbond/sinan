@@ -210,6 +210,8 @@ function ForumPostCard({ post }: { post: ForumPost }) {
       className="inline-flex min-h-11 items-center gap-1.5 text-xs text-muted-foreground hover:text-primary-deep">
       <ZaichangIcon name="reply" className="size-4" />{reading ? "收起回复" : post.replyCount + " 条回复"}
     </button></div>
-    {reading !== null && <div hidden={!reading}><InlineThread postId={post.id} inline /></div>}
+    {reading !== null && <div className="flow-thread" inert={!reading}>
+      <div><InlineThread postId={post.id} inline /></div>
+    </div>}
   </article>
 }

@@ -1,4 +1,4 @@
-import type { CBTIProfile } from "@/lib/types"
+import type { CBTIProfile, CBTIProgress } from "@/lib/types"
 import { sanitizePublicQuestionnaire, type PublicReviewQuestionnaire } from "@/lib/review-questionnaire"
 
 export const CBTI_MIN_AXIS_SAMPLES = 5
@@ -12,7 +12,7 @@ function numeric(q: PublicReviewQuestionnaire, key: string, threshold: number, p
 /** Call with latest-public-review rows. Each known account contributes once per axis.
  * Anonymous history without a remaining account link cannot establish a sample.
  * No default axes or conversion of legacy five-point ratings into ten-point answers. */
-export function inferPublicCBTI(rows: SignalRow[]): CBTIProfile | undefined {
+export function analyzePublicCBTI(rows: SignalRow[]): { cbti?: CBTIProfile; cbtiProgress: CBTIProgress } {
   const independent = new Map<string, SignalRow>()
   for (const row of rows) if (row.authorUserId && !independent.has(row.authorUserId)) independent.set(row.authorUserId, row)
   const questionnaires = [...independent.values()].map(row => sanitizePublicQuestionnaire(row.questionnaire)).filter((q): q is PublicReviewQuestionnaire => q !== null)
@@ -22,9 +22,13 @@ export function inferPublicCBTI(rows: SignalRow[]): CBTIProfile | undefined {
     questionnaires.map(q => typeof q.growthExperience === "string" ? ["very_fast", "team_dependent"].includes(q.growthExperience) : numeric(q, "growthScore", 7.4)),
     questionnaires.map(q => typeof q.collaborationStyle === "string" ? ["cross_team", "within_team"].includes(q.collaborationStyle) : numeric(q, "collaborationScore", 7)),
   ].map(votes => votes.filter((vote): vote is boolean => vote !== null))
-  if (axes.some(votes => votes.length < CBTI_MIN_AXIS_SAMPLES)) return undefined
-  // A tied axis is indeterminate, not evidence for the negative category.
-  if (axes.some(votes => votes.filter(Boolean).length * 2 === votes.length)) return undefined
+  const [paceReady, managementReady, growthReady, collaborationReady] = axes.map(votes => votes.length >= CBTI_MIN_AXIS_SAMPLES)
+  const ready = { pace: paceReady, management: managementReady, growth: growthReady, collaboration: collaborationReady }
+  const complete = Object.values(ready).every(Boolean)
+  // Never expose vote direction or a tie while any axis is below threshold.
+  const tied = complete && axes.some(votes => votes.filter(Boolean).length * 2 === votes.length)
+  const cbtiProgress = { minimum: CBTI_MIN_AXIS_SAMPLES, ready, tied }
+  if (!complete || tied) return { cbtiProgress }
   const [fast, process, growing, collaborative] = axes.map(votes => votes.filter(Boolean).length > votes.length / 2)
   const pace = fast ? "R" : "S"
   const management = process ? "P" : "F"
@@ -32,7 +36,7 @@ export function inferPublicCBTI(rows: SignalRow[]): CBTIProfile | undefined {
   const collaboration = collaborative ? "C" : "I"
   const code = `${pace}${management}${growth}${collaboration}`
   const sampleSize = Math.min(...axes.map(votes => votes.length))
-  return {
+  const cbti: CBTIProfile = {
     code,
     title: `${fast ? "快节奏" : "稳定节奏"}${process ? "流程" : "弹性"}型`,
     summary: "来自已公开评价的工作方式回答，不代表所有岗位或团队。",
@@ -42,4 +46,9 @@ export function inferPublicCBTI(rows: SignalRow[]): CBTIProfile | undefined {
     generatedBy: "derived",
     updatedAt: new Date().toISOString().slice(0, 10),
   }
+  return { cbti, cbtiProgress }
+}
+
+export function inferPublicCBTI(rows: SignalRow[]) {
+  return analyzePublicCBTI(rows).cbti
 }

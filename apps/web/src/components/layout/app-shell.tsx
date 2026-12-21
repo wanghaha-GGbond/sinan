@@ -74,13 +74,15 @@ function MobileNav() {
   if (["/login", "/register", "/forgot-password", "/reset-password", "/invite/"].some((path) => pathname.startsWith(path))) return null
   const icons = { "/community": MessageCircle, "/companies": Building2, "/me": UserRound }
   const links = mainNavigation(pathname)
+  const active = links.findIndex(link => link.active)
   return (
-    <nav aria-label="快捷导航" className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-3 border-t border-border bg-card pb-[env(safe-area-inset-bottom)] lg:hidden">
+    <nav data-water="tabs" aria-label="快捷导航" className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-3 border-t border-border bg-card pb-[env(safe-area-inset-bottom)] lg:hidden">
+      {active >= 0 && <span aria-hidden="true" className="flow-cursor" style={{ transform: `translateX(${active * 100}%)` }} />}
       {links.map((link) => {
         const Icon = icons[link.href as keyof typeof icons]
         return <Link key={link.href} href={link.href} aria-current={link.active ? "page" : undefined}
           className={`flex min-h-16 min-w-0 flex-col items-center justify-center gap-1 px-1 text-xs font-medium focus-visible:outline-2 focus-visible:outline-ring ${link.active ? "text-primary-deep" : "text-muted-foreground"}`}>
-          <span className={`grid h-7 w-12 place-items-center rounded-full ${link.active ? "bg-primary-tint" : ""}`}><Icon className="size-5" aria-hidden="true" /></span>{link.label}
+          <span className="grid h-7 w-12 place-items-center rounded-full"><Icon className="size-5" aria-hidden="true" /></span>{link.label}
         </Link>
       })}
     </nav>

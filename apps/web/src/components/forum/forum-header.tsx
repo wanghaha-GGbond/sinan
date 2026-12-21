@@ -70,8 +70,8 @@ export function ForumHeader({ active, boardHref, switchBoard, reviewHref, return
       </>
     } />
     <Dialog.Portal>
-      <Dialog.Backdrop className="fixed inset-0 z-[80] bg-black/30" />
-      <Dialog.Popup className="forum-drawer fixed inset-y-0 right-0 z-[81] w-[min(90vw,380px)] overflow-y-auto overscroll-contain bg-card p-5 text-sm text-foreground shadow-xl outline-none">
+      <Dialog.Backdrop className="forum-shade fixed inset-0 z-[80] bg-black/30" />
+      <Dialog.Popup data-water="panel" className="forum-drawer fixed inset-y-0 right-0 z-[81] w-[min(90vw,380px)] overflow-y-auto overscroll-contain bg-card p-5 text-sm text-foreground shadow-xl outline-none">
         <div className="mb-3 flex items-center justify-between">
           <Dialog.Title className="text-lg font-semibold">社区菜单</Dialog.Title>
           <Dialog.Close aria-label="关闭菜单" className="grid size-11 place-items-center rounded-full hover:bg-muted"><X className="size-5" /></Dialog.Close>
