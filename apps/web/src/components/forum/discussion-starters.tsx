@@ -112,10 +112,12 @@ export function DiscussionStarters({ companies, company, category, scoped, busy,
                 <CompanyLogo company={target} className="starter-logo" />
                 <span>{shortName}</span><ChevronRight aria-hidden size={14} />
               </Link>
-              <Link href={`/company/${encodeURIComponent(target.id)}#cbti`} prefetch={false}
+              {/* The App Router can resolve a hash against the loading shell before
+                  the company panel streams in. Use native fragment navigation here. */}
+              <a href={`/company/${encodeURIComponent(target.id)}#cbti`}
                 aria-label={`${shortName}公司 MBTI`} className="starter-label inline-flex min-h-11 min-w-11 items-center justify-center rounded-full hover:underline">
                 MBTI
-              </Link>
+              </a>
               <RatingLink company={target} />
             </div>}
           <button type="button" disabled={busy} className="starter-question" aria-controls="forum-composer"
