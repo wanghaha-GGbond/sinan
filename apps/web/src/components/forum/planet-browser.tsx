@@ -61,12 +61,32 @@ export function usePlanetOrbit({ companies, posts, selected, category, scope }: 
 export function PlanetBrowser({ orbit }: { orbit: ReturnType<typeof usePlanetOrbit> }) {
   const { room, move, cursor, entries, nearby, open, target } = orbit
   const touch = useRef<React.Touch | null>(null)
+  function release(stage: HTMLDivElement) {
+    touch.current = null
+    delete stage.dataset.dragging
+    stage.style.removeProperty("--drift")
+  }
   return <section className="os-space" aria-label="星球探索">
-    <div className="os-stage" key={room.companyId || room.category}
-      onTouchStart={event => { touch.current = event.touches[0] }}
+    <div className="os-stage"
+      onTouchStart={event => {
+        release(event.currentTarget)
+        if (event.touches.length === 1) touch.current = event.touches[0]
+      }}
+      onTouchMove={event => {
+        const start = touch.current
+        if (!start) return
+        const finger = event.touches[0]
+        const dx = finger.clientX - start.clientX
+        const dy = finger.clientY - start.clientY
+        if (Math.abs(dy) >= 38) return release(event.currentTarget)
+        if (Math.abs(dx) < 5 && !event.currentTarget.dataset.dragging) return
+        event.currentTarget.dataset.dragging = "true"
+        event.currentTarget.style.setProperty("--drift", 32 * Math.tanh(dx / 95) + "px")
+      }}
+      onTouchCancel={event => release(event.currentTarget)}
       onTouchEnd={event => {
         const a = touch.current, b = event.changedTouches[0]
-        touch.current = null
+        release(event.currentTarget)
         if (a && b && Math.abs(b.clientX - a.clientX) > 55 && Math.abs(b.clientY - a.clientY) < 38) move(b.clientX < a.clientX ? 1 : -1)
       }}>
       <svg className="os-traces" viewBox="0 0 512 440" fill="none" aria-hidden="true">
@@ -92,7 +112,7 @@ export function PlanetBrowser({ orbit }: { orbit: ReturnType<typeof usePlanetOrb
     <div className="os-dial">
       <button type="button" aria-label="上一颗星球" onClick={()=>move(-1)}><ChevronLeft/></button>
       <Link className="os-name" aria-live="polite" href={target} prefetch={false}>
-        <b>{room.name}<ArrowUpRight/></b><span>{open ? "返回全部讨论" : room.companyId ? "公司星球" : "话题星球"}</span>
+        <b key={room.companyId || room.category}>{room.name}<ArrowUpRight/></b><span>{open ? "返回全部讨论" : room.companyId ? "公司星球" : "话题星球"}</span>
       </Link>
       <button type="button" aria-label="下一颗星球" onClick={()=>move(1)}><ChevronRight/></button>
     </div>

@@ -5,7 +5,15 @@ import type { CompanyListItem } from "@/lib/types"
 import { companyRatingSampleCount } from "@/lib/company-rating-samples"
 import { CompanyIdentityFacts } from "./company-identity-facts"
 
+const axes = [
+  ["pace", "节奏", "快 / 稳"],
+  ["management", "管理", "流程 / 弹性"],
+  ["growth", "成长", "成长 / 稳定"],
+  ["collaboration", "协作", "团队 / 独立"],
+] as const
+
 export function CompanyEvidenceRail({ company }: { company: CompanyListItem }) {
+  const progress = company.cbtiProgress
   const distribution = company.scoreDistribution ?? []
   const hasSamples = companyRatingSampleCount(company) > 0
   const hasDistribution = hasSamples && distribution.some((item) => item.count > 0)
@@ -15,6 +23,34 @@ export function CompanyEvidenceRail({ company }: { company: CompanyListItem }) {
 
   return (
     <aside className="min-w-0 self-start border-t border-border min-[1200px]:border-l min-[1200px]:border-t-0 min-[1200px]:pl-6" aria-label="公司证据摘要">
+      <section id="cbti" className="scroll-mt-24 border-b border-border py-6 min-[1200px]:pt-0" data-testid="company-cbti-panel">
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="flex items-center gap-2 text-lg font-semibold">
+            <BrainCircuit className="size-5" aria-hidden="true" />公司 MBTI
+          </h2>
+          <span className="rounded-full bg-foreground px-3 py-1 font-mono text-xs font-semibold tracking-widest text-background">{company.cbti?.code ?? "CBTI"}</span>
+        </div>
+        <p className="mt-3 font-medium">{company.cbti?.title ?? (progress?.tied ? "意见相持，暂不定型" : "这家公司，做事是什么风格？")}</p>
+        <dl className="mt-3 grid grid-cols-2 gap-2">
+          {axes.map(([key, label, options]) => {
+            const value = company.cbti?.axes[key]
+            return <div key={key} className="rounded-xl bg-card p-3 text-sm">
+              <dt className="text-xs text-muted-foreground">{label}</dt>
+              <dd className="mt-1 font-medium">{value ? ({
+                R: "快节奏", S: "稳节奏", P: "重流程", F: "更灵活",
+                G: "重成长", B: "求稳定", C: "团队协作", I: "独立推进",
+              })[value] : options}</dd>
+              {!value && <dd className="mt-1 text-xs text-muted-foreground">{progress?.ready[key] ? "样本已足" : "征集中"}</dd>}
+            </div>
+          })}
+        </dl>
+        <p className="mt-3 text-sm leading-relaxed text-muted-foreground">{company.cbti?.summary ??
+          `每项至少 ${progress?.minimum ?? 5} 人回答，平票暂不定型。只统计已公开的工作方式问卷。`}</p>
+        <Link href={`/submit/review?companyId=${encodeURIComponent(company.id)}&questionnaire=1`}
+          className="mt-4 inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-full bg-foreground px-3 text-sm font-semibold text-background">
+          补充工作方式问卷 <ArrowUpRight aria-hidden size={15} />
+        </Link>
+      </section>
       <CompanyIdentityFacts company={company} />
       <section className="border-b border-border py-6 min-[1200px]:pt-0">
         <h2 className="text-lg font-semibold">评分分布</h2>
@@ -45,25 +81,6 @@ export function CompanyEvidenceRail({ company }: { company: CompanyListItem }) {
           </div>
         ) : <p className="mt-3 text-sm text-muted-foreground">暂无推荐样本</p>}
         <p className="mt-2 text-sm text-muted-foreground">基于已公开的匿名评价，仅反映当前样本。</p>
-      </section>
-
-      <section className="border-b border-border py-6" data-testid="company-cbti-panel">
-        <div className="flex flex-wrap items-center gap-2">
-          <BrainCircuit className="size-4 text-muted-foreground" aria-hidden="true" />
-          <h2 className="text-lg font-semibold">公司 MBTI（CBTI）</h2>
-          {company.cbti ? <span className="inline-flex min-h-7 items-center rounded-full bg-muted px-3 text-xs font-semibold">{company.cbti.code}</span> : null}
-        </div>
-        <p className="mt-3 text-sm font-medium">{company.cbti?.title ?? "样本积累中"}</p>
-        {company.cbti?.summary ? <p className="mt-2 text-sm leading-relaxed text-muted-foreground">{company.cbti.summary}</p> : null}
-        {company.cbti ? (
-          <div className="mt-4 grid grid-cols-2 gap-3 text-sm text-muted-foreground">
-            <span>节奏 · {company.cbti.axes.pace === "R" ? "快" : "稳"}</span>
-            <span>管理 · {company.cbti.axes.management === "P" ? "流程" : "弹性"}</span>
-            <span>成长 · {company.cbti.axes.growth === "G" ? "成长" : "稳定"}</span>
-            <span>协作 · {company.cbti.axes.collaboration === "C" ? "协作" : "独立"}</span>
-          </div>
-        ) : <p className="mt-3 text-sm text-muted-foreground">节奏、管理、成长、协作各需至少 5 份有效回答，样本不足不推断类型。</p>}
-        <Link href={`/submit/review?companyId=${encodeURIComponent(company.id)}&questionnaire=1`} className="mt-3 inline-flex min-h-11 items-center text-sm font-semibold text-primary-deep hover:underline">补充工作方式问卷</Link>
       </section>
 
       <section className="py-6">

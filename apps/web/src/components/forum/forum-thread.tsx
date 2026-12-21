@@ -122,8 +122,8 @@ function ReplyForm({ postId, signedIn, target, replies, onTarget, onSaved }: {
     } catch (e) { setError(e instanceof Error ? e.message : "回复失败") }
     finally { lock.current = false; setSaving(false) }
   }
-  return <form onSubmit={submit} className="my-4 space-y-3 rounded-2xl border border-border bg-card p-3">
-    {parentReplyId && <div className="flex items-center gap-3 rounded-lg bg-muted pl-3 text-sm">
+  return <form onSubmit={submit} className="flow-reply my-4 space-y-3 rounded-2xl border border-border bg-card p-3">
+    {parentReplyId && <div key={parentReplyId} className="flow-quote flex items-center gap-3 rounded-lg bg-muted pl-3 text-sm">
       <span className="flex-1 truncate">{parent ? "回复：" + parent.content : "原回复已不可见，请取消引用"}</span>
       <button type="button" className="min-h-11 px-3 text-primary-deep" onClick={() => onTarget("")}>取消引用</button>
     </div>}
@@ -132,7 +132,7 @@ function ReplyForm({ postId, signedIn, target, replies, onTarget, onSaved }: {
       className="min-h-16 scroll-mt-36 border-0 bg-transparent p-1 shadow-none" />
     {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
     <div className="flex flex-wrap items-center justify-between gap-1">
-      <span className="text-xs text-muted-foreground">{saved && <span role="status" className="text-primary-deep">回复已提交</span>}{saved ? " · 等待审核" : "匿名展示，审核后公开"}</span>
+      <span className="text-xs text-muted-foreground">{saved && <span role="status" className="flow-sent inline-block text-primary-deep">回复已提交</span>}{saved ? " · 等待审核" : "匿名展示，审核后公开"}</span>
       {!signedIn && !content && !parentReplyId ? <WebButton asChild size="sm" variant="secondary"><Link href={withNext("/login", path)}>登录后回复</Link></WebButton> :
         <WebButton size="sm" type="submit" formNoValidate={!signedIn} disabled={saving || (!!parentReplyId && !parent)}>
           {!signedIn ? "登录并保留回复" : saving ? "正在提交…" : "提交回复"}

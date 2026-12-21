@@ -275,7 +275,9 @@ test("mobile starters carry the right company across sign-in without publishing 
   await page.route("**/api/forum/posts", r => { sent++; return r.abort() })
   await page.goto("/")
   const ideas = page.getByRole("region", { name: "话题灵感" })
-  const question = "想连休五天，年假好批吗？"
+  await expect(ideas.getByRole("heading", { name: "在场发起" })).toBeVisible()
+  await expect(ideas.getByRole("link", { name: "腾讯公司 MBTI" })).toHaveAttribute("href", `/company/${companies[1].id}#cbti`)
+  const question = "连休五天，真能不看微信吗？"
   await ideas.getByRole("button", { name: `聊聊腾讯：${question}` }).click()
   const body = page.getByRole("textbox", { name: "正文", exact: true })
   await expect(body).toBeFocused()
@@ -420,6 +422,32 @@ test("each open conversation focuses its own reply and keeps drafts on collapse"
   await second.getByRole("button", { name: "回复", exact: true }).click()
   await expect(second.getByLabel("写回复")).toBeFocused()
   await first.getByRole("button", { name: "收起回复" }).click()
+  await expect(first.getByLabel("写回复")).toBeHidden()
   await first.getByRole("button", { name: "0 条回复" }).click()
   await expect(first.getByLabel("写回复")).toHaveValue("第一篇的草稿")
+})
+
+test("planet drag follows a finger, releases on cancel and keeps the canvas through a swipe", async ({ page }) => {
+  await emptyHome(page)
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto("/")
+  const stage = page.locator(".os-stage")
+  const canvas = stage.locator("canvas")
+  await expect(canvas).toHaveAttribute("data-surface", "0")
+  const initial = await canvas.elementHandle()
+  const drag = async () => {
+    await stage.dispatchEvent("touchstart", { touches: [{ identifier: 0, clientX: 160, clientY: 133 }] })
+    await stage.dispatchEvent("touchmove", { touches: [{ identifier: 0, clientX: 70, clientY: 136 }] })
+  }
+  await drag()
+  expect(await canvas.evaluate(el => new DOMMatrix(getComputedStyle(el).transform).m41)).toBeLessThan(-10)
+  await stage.dispatchEvent("touchcancel")
+  await expect(stage).not.toHaveAttribute("data-dragging")
+  await expect(canvas).toHaveAttribute("data-surface", "0")
+  await page.emulateMedia({ reducedMotion: "reduce" })
+  await drag()
+  expect(await canvas.evaluate(el => getComputedStyle(el).transform)).toBe("none")
+  await stage.dispatchEvent("touchend", { changedTouches: [{ identifier: 0, clientX: 70, clientY: 136 }] })
+  await expect(canvas).toHaveAttribute("data-surface", "1")
+  expect(await initial!.evaluate(el => el.isConnected)).toBe(true)
 })

@@ -1,3 +1,8 @@
+:root {
+  --flow-ease: cubic-bezier(.2,.85,.22,1);
+  --flow-settle: cubic-bezier(.2,1.08,.34,1);
+}
+
 .water-layer {
   position: fixed;
   inset: 0;
@@ -10,19 +15,19 @@
   position: absolute;
   width: 0;
   height: 0;
-  --strength: .48;
-  animation: water-fade 440ms ease-out forwards;
+  --strength: .34;
+  animation: water-fade 480ms ease-out forwards;
 }
 .water-wave::before, .water-wave::after {
   content: "";
   position: absolute;
   inset: -29px;
-  border: 1.5px solid var(--foreground);
   border-radius: 50%;
-  box-shadow: inset 0 0 8px #55555585, 0 0 0 1px #ffffff90;
-  animation: water-ring 500ms cubic-bezier(.16,.68,.3,1) both;
+  background: radial-gradient(ellipse at 50% 52%, transparent 48%, #84848430 62%, #fff6 68%, transparent 73%);
+  box-shadow: inset 1px 2px 3px #fffc, inset -1px -2px 4px #30303066, 0 1px 5px #7773;
+  animation: water-ring 480ms var(--flow-ease) both;
 }
-.water-wave::after { inset: -18px; animation-delay: 55ms; }
+.water-wave::after { inset: -19px; animation-delay: 60ms; opacity: .6; }
 .water-pop { --strength: .96; animation-duration: 680ms; }
 .water-pop::before { inset: -60px; }
 .water-pop i {
@@ -35,7 +40,8 @@
 }
 .water-pop i:nth-child(even) { --distance: 36px; inset: -3px; }
 @keyframes water-ring {
-  from { transform: scale(.08); }
+  from { transform: scale(.14, .08); }
+  55% { transform: scale(.91, .8); }
   to { transform: scale(1); }
 }
 @keyframes water-fade {
@@ -102,10 +108,6 @@
   color: var(--primary-deep);
   background: var(--primary-tint);
 }
-@media (prefers-reduced-motion: no-preference) {
-  .forum-drawer { transition: transform 250ms cubic-bezier(.2,.85,.25,1); }
-  .forum-drawer:is([data-starting-style],[data-ending-style]) { transform: translateX(100%); }
-}
 .water-boards {
   position: relative;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -153,18 +155,21 @@
 }
 
 @media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
-  .water-login-switch::before, .water-boards::before {
-    transition: transform 400ms cubic-bezier(.2,1.18,.35,1);
+  .water-login-switch::before, .water-boards::before, .flow-cursor {
+    transition: transform 410ms var(--flow-settle);
   }
   [data-bubble] svg g { transition: transform 250ms ease-out; }
   [data-bubble]:is(:hover, :focus-visible) svg g { transform: translateY(-2px); }
   [data-bubble] svg { animation: water-bob 1.9s ease-in-out 2; }
-  [data-water] :is(button, summary, .water-boards > a) {
-    transition: scale 230ms cubic-bezier(.2,1.4,.4,1), background-color 180ms, color 180ms;
+  [data-water] :is(button, summary, .water-boards > a, .flow-bell, .flow-notices a, .flow-inbox a, [data-water="tabs"] > a) {
+    transition: scale 360ms var(--flow-settle), background-color 180ms, color 180ms;
   }
-  [data-water] :is(button:enabled, summary, .water-boards > a):active { scale: .95; }
+  [data-water] :is(button:enabled, summary, .water-boards > a, .flow-bell, .flow-notices a, .flow-inbox a, [data-water="tabs"] > a):active {
+    scale: .975;
+    transition-duration: 75ms;
+  }
   [data-water] #forum-composer[open] form, .water-feed, [data-water="thread"] > div {
-    animation: surface-rise 280ms ease-out;
+    animation: surface-rise 360ms var(--flow-ease);
   }
   @media (hover: hover) {
     [data-bubble]:hover { scale: 1.09; }
@@ -179,7 +184,119 @@
 }
 @media (prefers-reduced-motion: reduce), (forced-colors: active) {
   .water-layer { display: none; }
+  .flow-inbox, .forum-shade, .forum-drawer { transition: none !important; }
 }
 @media (forced-colors: active) {
-  .water-boards > [aria-current] { outline: 2px solid Highlight; }
+  .flow-reply:focus-within { outline: 2px solid Highlight; }
+  [data-water="tabs"] > [aria-current], .water-boards > [aria-current] { outline: 2px solid Highlight; }
+}
+
+.flow-cursor {
+  position: absolute;
+  pointer-events: none;
+  top: 8px;
+  width: calc(100% / 3);
+  z-index: -1;
+}
+.flow-cursor::before {
+  content: "";
+  display: block;
+  width: 48px;
+  height: 28px;
+  margin-inline: auto;
+  border-radius: 999px;
+  background: linear-gradient(165deg, #ffffff20, transparent 54%, #8881), var(--primary-tint);
+  box-shadow: inset 0 1px 1px #ffffff38, inset 0 -1px 1px #8882;
+}
+
+/* Opaque behind text even when WebKit skips backdrop filters. */
+.flow-inbox {
+  /* Confine the traveling sheen to this panel, not the portal positioner. */
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: min(368px, 100vw - 24px);
+  max-height: min(78dvh, var(--available-height, 78dvh));
+  padding: 5px;
+  border-radius: 28px;
+  border: 1px solid color-mix(in srgb, var(--foreground) 12%, transparent);
+  background: linear-gradient(148deg, #aaa2, transparent 38%, #9991), var(--card);
+  box-shadow: inset 0 1px 1px #fff4, inset 0 -1px 2px #8882, 0 18px 60px -16px #0004, 0 3px 9px #0001;
+  transform-origin: var(--transform-origin);
+  overflow: hidden;
+}
+.flow-preview { overflow: auto; overscroll-behavior: contain; }
+.flow-preview > :is(p, button) { margin: 16px; font-size: 14px; }
+.flow-preview .flow-notices a { padding: 12px; border-radius: 18px; }
+.flow-preview .flow-notices p { font-size: 14px; }
+[data-water] .flow-reply textarea:focus-visible:not([aria-invalid="true"]) {
+  outline: none;
+  box-shadow: none;
+}
+.flow-reply:focus-within {
+  border-color: color-mix(in srgb, var(--foreground) 65%, var(--card));
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--foreground) 45%, transparent), 0 6px 24px -10px #80808050, inset 0 1px 1px #ffffff26;
+}
+
+@media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+  .forum-shade { transition: opacity 220ms ease; }
+  .forum-shade:is([data-starting-style],[data-ending-style]) { opacity: 0; }
+  .forum-drawer {
+    transition: transform 390ms var(--flow-ease), border-radius 480ms var(--flow-ease);
+  }
+  .forum-drawer:is([data-starting-style],[data-ending-style]) {
+    transform: translateX(100%);
+    border-radius: 42px 0 0 42px;
+  }
+  .forum-drawer[data-ending-style] { transition-duration: 220ms; }
+
+  .flow-inbox {
+    transition: transform 420ms var(--flow-settle), opacity 155ms ease-out, border-radius 380ms var(--flow-ease);
+  }
+  .flow-inbox[data-starting-style] {
+    opacity: 0;
+    transform: translateY(-6px) scale(.82, .68);
+    border-radius: 62px;
+  }
+  .flow-inbox[data-ending-style] {
+    opacity: 0;
+    transform: scale(.94,.9);
+    transition-duration: 155ms;
+  }
+  .flow-inbox::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background: linear-gradient(115deg, transparent 28%, #ffffff20 49%, #9991 53%, transparent 67%);
+    animation: glint 620ms var(--flow-ease) both;
+  }
+  .flow-preview .flow-notices > li { animation: surface-rise 350ms var(--flow-ease) backwards; }
+  .flow-preview .flow-notices > li:nth-child(2) { animation-delay: 40ms; }
+  .flow-preview .flow-notices > li:nth-child(3) { animation-delay: 80ms; }
+  .flow-badge { animation: swell 400ms var(--flow-settle); }
+  .flow-reply { transition: box-shadow 300ms ease, border-color 250ms ease; }
+  .flow-quote, .flow-sent { animation: surface-rise 300ms var(--flow-ease); }
+  @keyframes glint {
+    from { transform: translateX(-85%); }
+    to { transform: translateX(85%); }
+  }
+  @keyframes swell {
+    from { transform: scale(.6); }
+    60% { transform: scale(1.08); }
+  }
+}
+
+/* Keep the reply draft mounted. A collapsed thread must not receive focus. */
+.flow-thread { display: grid; grid-template-rows: 1fr; }
+.flow-thread > div { min-height: 0; overflow: clip; }
+.flow-thread[inert] { grid-template-rows: 0fr; opacity: 0; visibility: hidden; }
+@media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+  .flow-thread {
+    transition: grid-template-rows 310ms var(--flow-ease), opacity 180ms ease, visibility 310ms;
+  }
+  .flow-thread[inert] { transition-duration: 200ms; }
+  @starting-style {
+    .flow-thread:not([inert]) { grid-template-rows: 0fr; opacity: 0; }
+  }
 }

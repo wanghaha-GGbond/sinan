@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test"
 
-import { inferPublicCBTI } from "../src/lib/server/company-cbti"
+import { analyzePublicCBTI, inferPublicCBTI } from "../src/lib/server/company-cbti"
 import { summarizeCompanyDimensions } from "../src/lib/server/company-dimensions"
 import { buildQuestionnaireSession } from "../src/lib/questionnaire/question-bank"
 
@@ -78,4 +78,18 @@ test("default questionnaire includes all four CBTI axes and eight office questio
   const session = buildQuestionnaireSession()
   expect(session.questions).toHaveLength(12)
   for (const field of ["companyPace", "managementStyle", "growthExperience", "collaborationStyle"]) expect(session.questions.some(question => question.field === field)).toBe(true)
+})
+
+test("public CBTI progress discloses thresholds, not sparse responses or vote splits", () => {
+  const sample = rows(5)
+  const partial = { ...sample[4], questionnaire: { companyPace: "fast" } }
+  const progress = analyzePublicCBTI([...sample.slice(0, 4), partial, partial])
+  expect(progress).toEqual({ cbtiProgress: {
+    minimum: 5, ready: { pace: true, growth: false, management: false, collaboration: false }, tied: false,
+  } })
+  expect(analyzePublicCBTI(sample).cbti?.code).toBe("RPGC")
+  const tied = rows(6)
+  for (const row of tied.slice(0, 3)) row.questionnaire.companyPace = "slow"
+  expect(analyzePublicCBTI(tied).cbtiProgress.tied).toBe(true)
+  expect(analyzePublicCBTI(tied).cbti).toBeUndefined()
 })
