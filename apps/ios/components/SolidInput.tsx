@@ -1,8 +1,10 @@
+import type { Ref } from "react"
 import { TextInput, StyleSheet, type TextInputProps, type ViewStyle } from "react-native"
 import { RADIUS } from "../theme"
 import { themed, useColors } from "./Appearance"
 
 type Props = TextInputProps & {
+  ref?: Ref<TextInput>
   containerStyle?: ViewStyle
 }
 

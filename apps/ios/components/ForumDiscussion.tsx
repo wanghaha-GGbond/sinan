@@ -4,7 +4,7 @@ import { router } from "expo-router"
 import { ChevronDown, MessageCircle, ThumbsUp } from "lucide-react-native"
 import { useColors } from "./Appearance"
 import { Action, useDirectoryStyles } from "./DirectoryUI"
-import { ForumComposer, type ForumDrafts, type RevealForumField } from "./ForumComposer"
+import { ForumComposer, ForumReceipt, type ForumDrafts, type ForumOutcome, type RevealForumField } from "./ForumComposer"
 import { draftKey, type ForumInterruption } from "../lib/forumRecovery"
 import { categories, forumThread, votePost, type ForumPost, type ForumReply } from "../lib/api"
 
@@ -63,7 +63,7 @@ export function ForumDiscussion({ owner, item, login, interrupted, recovered, up
   const [fullPost, setFullPost] = useState(false)
   const [cursor, setCursor] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
-  const [note, setNote] = useState("")
+  const [outcome, setOutcome] = useState<ForumOutcome>()
   const [failed, setFailed] = useState(false)
   const [voting, setVoting] = useState(false)
   const [voteError, setVoteError] = useState("")
@@ -131,17 +131,21 @@ export function ForumDiscussion({ owner, item, login, interrupted, recovered, up
   }
 
   function toggle() {
-    if (open) body.current?.blur()
+    if (open) {
+      body.current?.blur()
+      setOutcome(undefined)
+    }
     onToggle(!open)
     setOpen(!open)
   }
 
   const composer = login ? <Action label="登录后回复" onPress={() => login(item.id)} />
     : owner && <ForumComposer owner={owner} interrupted={interrupted} drafts={drafts} post={item.id} company={item.companyId}
-      reveal={reveal} input={body} returnEditor={open ? returnEditor : undefined} published={() => {
-      setNote("回复已提交，审核通过后公开。")
-      void load(undefined, true)
-    }} />
+      reveal={reveal} input={body} returnEditor={open ? returnEditor : undefined}
+      begin={() => setOutcome(undefined)} published={status => {
+        setOutcome(status)
+        void load(undefined, true)
+      }} />
 
   return <View onLayout={event => measure(event.nativeEvent.layout.y)}
     style={{ gap: 9, paddingTop: 16, paddingBottom: 6, borderTopColor: colors.borderSoft, borderTopWidth: 1 }}>
@@ -189,7 +193,7 @@ export function ForumDiscussion({ owner, item, login, interrupted, recovered, up
         </View>
       : <Text accessibilityLiveRegion="polite" style={S.text}>消息中的回复已删除或暂不可见。</Text>)}
     {visible && (open || replies || failed || loading) && <View style={{ display: open ? "flex" : "none", gap: 12, paddingBottom: 15 }}>
-      {!!note && <Text accessibilityLiveRegion="polite" style={S.emphasis}>{note}</Text>}
+      {open && outcome && <ForumReceipt status={outcome} reply reveal={reveal} />}
       {lead && <ReplyPanel key={lead.id} preview reply={lead} />}
       {composer}
       {others.slice(lead ? 1 : 0).map(reply => <ReplyPanel key={reply.id} reply={reply} />)}

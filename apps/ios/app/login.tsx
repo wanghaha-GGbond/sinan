@@ -1,7 +1,7 @@
 import { BrandMark } from "../components/BrandMark"
 import { useSafeAreaInsets } from "react-native-safe-area-context"
-import { useCallback, useState } from "react"
-import { ScrollView, StyleSheet, Text, View } from "react-native"
+import { useCallback, useRef, useState } from "react"
+import { ScrollView, StyleSheet, Text, type TextInput, View } from "react-native"
 import { Link, router, useFocusEffect, useLocalSearchParams } from "expo-router"
 import { themed } from "../components/Appearance"
 import { SolidButton } from "../components/SolidButton"
@@ -71,6 +71,8 @@ export default function LoginScreen() {
   const [error, setError] = useState("")
   const [submitting, setSubmitting] = useState(false)
   const [recovering, setRecovering] = useState(false)
+  const accountInput = useRef<TextInput>(null)
+  const passwordInput = useRef<TextInput>(null)
 
   useFocusEffect(useCallback(() => () => {
     setPassword("")
@@ -80,19 +82,28 @@ export default function LoginScreen() {
     setRecovering(false)
   }, []))
 
-  async function submit() {
-    if (submitting) return
+  function switchMode(next: "email" | "phone") {
+    if (submitting || next === mode) return
+    setPassword("")
     setError("")
-    if (mode === "email" && !EMAIL_RE.test(email.trim())) {
-      setError("请输入有效邮箱")
-      return
+    setMode(next)
+  }
+
+  function validAccount() {
+    const valid = mode === "email" ? EMAIL_RE.test(email.trim()) : PHONE_RE.test(phone.trim())
+    if (!valid) {
+      setError(mode === "email" ? "请输入有效邮箱" : "请输入有效手机号")
+      accountInput.current?.focus()
     }
-    if (mode === "phone" && !PHONE_RE.test(phone.trim())) {
-      setError("请输入有效手机号")
-      return
-    }
+    return valid
+  }
+
+  async function submit() {
+    if (submitting || !validAccount()) return
+    setError("")
     if (password.length < 8) {
       setError("密码至少 8 位字符")
+      passwordInput.current?.focus()
       return
     }
     setSubmitting(true)
@@ -123,23 +134,28 @@ export default function LoginScreen() {
         </View>
 
         <View style={S.segment}>
-          <SolidButton title="邮箱" variant={mode === "email" ? "secondary" : "ghost"} onPress={() => setMode("email")} style={S.segmentButton} />
-          <SolidButton title="手机" variant={mode === "phone" ? "secondary" : "ghost"} onPress={() => setMode("phone")} style={S.segmentButton} />
+          <SolidButton title="邮箱" selected={mode === "email"} disabled={submitting} variant={mode === "email" ? "secondary" : "ghost"}
+            onPress={() => switchMode("email")} style={S.segmentButton} />
+          <SolidButton title="手机" selected={mode === "phone"} disabled={submitting} variant={mode === "phone" ? "secondary" : "ghost"}
+            onPress={() => switchMode("phone")} style={S.segmentButton} />
         </View>
 
         <View style={S.form}>
-          {mode === "email" ? (
-            <Field label="邮箱">
-              <SolidInput accessibilityLabel="邮箱" value={email} onChangeText={setEmail} placeholder="name@example.com" keyboardType="email-address" autoCapitalize="none" autoComplete="email" autoCorrect={false} maxLength={254} />
-            </Field>
-          ) : (
-            <Field label="手机号">
-              <SolidInput accessibilityLabel="手机号" value={phone} onChangeText={setPhone} placeholder="13800138000" keyboardType="phone-pad" maxLength={11} />
-            </Field>
-          )}
+          <Field label={mode === "email" ? "邮箱" : "手机号"}>
+            <SolidInput key={mode} ref={accountInput} style={S.input} editable={!submitting}
+              accessibilityLabel={mode === "email" ? "邮箱" : "手机号"} value={mode === "email" ? email : phone}
+              onChangeText={value => { setError(""); if (mode === "email") setEmail(value); else setPhone(value) }}
+              placeholder={mode === "email" ? "name@example.com" : "13800138000"}
+              keyboardType={mode === "email" ? "email-address" : "phone-pad"}
+              autoComplete={mode === "email" ? "email" : "tel"} autoCapitalize="none" autoCorrect={false}
+              maxLength={mode === "email" ? 254 : 11} returnKeyType="next" blurOnSubmit={false}
+              onSubmitEditing={() => { if (validAccount()) passwordInput.current?.focus() }} />
+          </Field>
 
           <Field label="密码">
-            <SolidInput accessibilityLabel="密码" value={password} onChangeText={setPassword} placeholder="至少 8 位字符" secureTextEntry autoComplete="current-password" returnKeyType="go" onSubmitEditing={submit} />
+            <SolidInput ref={passwordInput} accessibilityLabel="密码" style={S.input} editable={!submitting}
+              value={password} onChangeText={value => { setPassword(value); setError("") }}
+              placeholder="至少 8 位字符" secureTextEntry autoComplete="current-password" returnKeyType="go" onSubmitEditing={submit} />
           </Field>
 
           {error ? (
@@ -155,7 +171,7 @@ export default function LoginScreen() {
           <SolidButton title="忘记密码？" size="sm" variant="ghost" disabled={submitting}
             onPress={() => { setPassword(""); setError(""); setRecovering(true) }} />
           <Link replace href={{ pathname: "/register", params: authReturnParams(nextPath) }} asChild>
-            <SolidButton title="注册" variant="ghost" size="sm" />
+            <SolidButton title="注册" variant="ghost" size="sm" disabled={submitting} />
           </Link>
         </View>
       </SolidCard>}
@@ -193,6 +209,7 @@ const useStyles = themed(COLORS => StyleSheet.create({
   segmentButton: { flex: 1, shadowOpacity: 0, elevation: 0 },
   form: { gap: 14, marginTop: 18 },
   field: { gap: 7 },
+  input: { minHeight: 46, fontSize: 16 },
   label: { fontSize: 13, fontWeight: "800", color: COLORS.textSecondary },
   errorBox: { borderRadius: 14, backgroundColor: COLORS.dangerSoft, padding: 12 },
   errorText: { fontSize: 13, color: COLORS.danger, fontWeight: "700" },

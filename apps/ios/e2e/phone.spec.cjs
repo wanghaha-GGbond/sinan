@@ -1462,3 +1462,128 @@ test("company discussion outages allow reviews and a scoped composer after login
   expect(lists).toBe(2)
   expect(errors).toEqual([])
 })
+
+test("login modes announce selection, clear previous secrets and move Enter to the password", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 })
+  const logins = []
+  page.on("request", request => {
+    if (request.method() === "POST" && new URL(request.url()).pathname === "/api/auth/login") {
+      logins.push(request.postDataJSON().email)
+    }
+  })
+  const errors = await phone(page)
+  await page.goto("/login?next=" + encodeURIComponent("/community?companyId=" + id + "&compose=1"))
+  const email = page.getByRole("textbox", { name: "邮箱", exact: true })
+  const password = page.getByLabel("密码", { exact: true })
+  await expect(button(page, "邮箱")).toHaveAttribute("aria-pressed", "true")
+  await email.fill("invalid")
+  await password.fill("only-for-local-tests")
+  await button(page, "登录").click()
+  await expect(page.getByRole("alert")).toContainText("请输入有效邮箱")
+  await expect(email).toBeFocused()
+  await button(page, "手机").click()
+  await expect(button(page, "手机")).toHaveAttribute("aria-pressed", "true")
+  await expect(button(page, "邮箱")).toHaveAttribute("aria-pressed", "false")
+  await expect(password).toHaveValue("")
+  await expect(page.getByRole("alert")).toHaveCount(0)
+  await page.getByLabel("手机号", { exact: true }).fill("13800138000")
+  await password.fill("local-phone-test")
+  await button(page, "邮箱").click()
+  await expect(password).toHaveValue("")
+  await email.fill("Member@example.test")
+  await email.press("Enter")
+  await expect(password).toBeFocused()
+  expect(logins).toEqual([])
+  await password.fill("only-for-local-tests")
+  await password.press("Enter")
+  await expect(page.getByLabel("帖子标题", { exact: true })).toBeVisible()
+  expect(logins).toEqual(["member@example.test"])
+  expect(errors).toEqual([])
+})
+
+for (const kind of ["post", "reply"]) {
+  test("community " + kind + " retry announces the actual moderation result without duplicating the submission", async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 568 })
+    const posting = kind === "post"
+    const post = { id: "parent", companyId: id, companyName: company.name, title: "入职第一周的工作内容",
+      category: "question", content: "想了解团队培训和沟通方式。", status: "visible", authorLabel: "匿名成员",
+      isMine: false, createdAt: company.createdAt, replyCount: 0, usefulCount: 0, isUseful: false }
+    const path = posting ? "/api/forum/posts" : "/api/forum/posts/parent/replies"
+    const writes = []
+    const errors = await phone(page, (url, request) => {
+      if (url.pathname === "/api/auth/me") return { json: { user: member } }
+      if (request.method() === "POST" && url.pathname === path) {
+        writes.push(request.postDataJSON())
+        if (writes.length === 1) return { status: 503, json: { error: "提交结果暂时无法确认" } }
+        const status = posting ? "visible" : writes.length === 2 ? "rejected" : "hidden"
+        return { json: { [kind]: { id: "receipt-" + writes.length, status } } }
+      }
+      if (url.pathname === "/api/forum/posts/parent") return { json: { post, replies: [], myReplies: [], nextCursor: null } }
+    })
+    await page.goto(posting ? "/community?companyId=" + id + "&compose=1" : "/community?replyTo=parent")
+    if (posting) await page.getByLabel("帖子标题").fill("部门间如何协作")
+    const body = page.getByLabel(posting ? "帖子正文" : "回复内容", { exact: true })
+    const content = "新人参加为期两周的团队培训。"
+    await body.fill(content)
+    const submit = button(page, posting ? "发布讨论" : "提交回复")
+    await submit.click()
+    await expect(page.getByRole("alert")).toHaveText("提交结果暂时无法确认")
+    await expect(body).toHaveValue(content)
+    const receipt = page.getByRole("status")
+    await expect(receipt).toHaveCount(0)
+    await submit.click()
+    await expect(receipt).toContainText(posting ? "讨论已公开。" : "回复未通过审核，未公开。")
+    await expect(receipt).toHaveAttribute("aria-live", "polite")
+    await expectInsideDiscussion(page, receipt)
+    expect(writes).toHaveLength(2)
+    expect(writes[0].requestId).toBeTruthy()
+    expect(writes[1]).toEqual(writes[0])
+    if (posting) {
+      await expect(page.getByText(/还没有公开讨论/)).toHaveCount(0)
+    } else {
+      await body.fill("另外补充一段实际经历。")
+      await expect(receipt).toHaveCount(0)
+      await submit.click()
+      await expect(receipt).toHaveText("回复已隐藏，当前不公开。")
+      expect(writes[2].requestId).not.toBe(writes[1].requestId)
+    }
+    expect(errors).toEqual([])
+  })
+}
+
+test("a late discussion result cannot dismiss the next account's editor or describe its submission", async ({ page }) => {
+  let user = member, writes = 0, release
+  const waiting = new Promise(resolve => { release = resolve })
+  const errors = await phone(page, async (url, request) => {
+    if (url.pathname === "/api/auth/me") return { json: { user } }
+    if (request.method() === "POST" && url.pathname === "/api/forum/posts") {
+      writes++
+      await waiting
+      return { json: { post: { id: "old-post", status: "visible" } } }
+    }
+  })
+  await page.goto("/community?companyId=" + id + "&compose=1")
+  const title = page.getByLabel("帖子标题", { exact: true })
+  const body = page.getByLabel("帖子正文", { exact: true })
+  await title.fill("怎么准备入职")
+  await body.fill("希望听听大家入职培训的经验。")
+  await button(page, "发布讨论").click()
+  await expect.poll(() => writes).toBe(1)
+  user = { ...member, id: "different-account" }
+  await page.evaluate(() => window.dispatchEvent(new StorageEvent("storage", {
+    key: "sinan.auth.token", newValue: "local-test-account", storageArea: localStorage,
+  })))
+  await expect(page.getByRole("alert")).toHaveText("登录账号已变更。")
+  await button(page, "刷新当前账号").click()
+  await expect(title).toHaveValue("")
+  await expect(body).toHaveValue("")
+  await title.fill("新账号的讨论")
+  const response = page.waitForResponse(r => r.request().method() === "POST" && new URL(r.url()).pathname === "/api/forum/posts")
+  release()
+  await (await response).finished()
+  await body.fill("这次输入只属于新账号。")
+  await expect(title).toHaveValue("新账号的讨论")
+  await expect(page.getByRole("status")).toHaveCount(0)
+  expect(writes).toBe(1)
+  expect(errors).toEqual([])
+})

@@ -8,7 +8,7 @@ import { SolidTopbar } from "./SinanPrimitives"
 import { Action, useDirectoryStyles } from "./DirectoryUI"
 import { useColors } from "./Appearance"
 import { CompanyOrbit } from "./CompanyOrbit"
-import { ForumComposer, type ForumDrafts } from "./ForumComposer"
+import { ForumComposer, ForumReceipt, type ForumDrafts, type ForumOutcome } from "./ForumComposer"
 import { ForumDiscussion, type Discussion } from "./ForumDiscussion"
 import {
   draftKey, forgetForumDraft, pauseForumDraft, recoveryFor, takeForumDraft,
@@ -88,7 +88,8 @@ function waitForBack() {
 type Gate =
   | { kind: "expired" | "confirm"; target: RecoveryTarget }
   | { kind: "verify"; target: ForumTarget }
-  | { kind: "changed" | "gone" }
+  | { kind: "changed"; external?: boolean }
+  | { kind: "gone" }
 
 function currentMember() {
   return getSession().catch(cause => {
@@ -113,7 +114,7 @@ export function CommunityFeed({ companyId, name, initialView, compose, replyTo, 
   const [moreFailed, setMoreFailed] = useState(false)
   const [user, setUser] = useState<string>()
   const [writing, setWriting] = useState(!!compose)
-  const [note, setNote] = useState("")
+  const [outcome, setOutcome] = useState<ForumOutcome>()
   const [refresh, setRefresh] = useState(0)
   const request = useRef(0)
   const paging = useRef(false)
@@ -169,7 +170,7 @@ export function CommunityFeed({ companyId, name, initialView, compose, replyTo, 
     setUser(undefined)
     setPosts([])
     setDiscussion(undefined)
-    setNote("")
+    setOutcome(undefined)
     setWriting(false)
     setResumed(undefined)
     lastEditor.current = undefined
@@ -304,6 +305,7 @@ export function CommunityFeed({ companyId, name, initialView, compose, replyTo, 
     setResumed(undefined)
     setChecking(true)
     setBusy(true)
+    setOutcome(undefined)
     setMoreFailed(false)
     setFailed(undefined)
     listTop.current = undefined
@@ -322,7 +324,9 @@ export function CommunityFeed({ companyId, name, initialView, compose, replyTo, 
     const session = Promise.all([currentMember(), transition]).then(([viewer]) => {
       if (current !== request.current) return null
       if (external.current && owner.current && owner.current !== viewer?.id) {
-        setGate({ kind: "changed" })
+        // Another window can change accounts after the write was sent.
+        // We cannot infer whether that submission reached the server.
+        setGate({ kind: "changed", external: true })
       }
       external.current = false
       const candidate = Platform.OS === "web" ? history.read() : localReturn.current
@@ -347,7 +351,6 @@ export function CommunityFeed({ companyId, name, initialView, compose, replyTo, 
         }
         setDrafts(new Map())
         setWriting(!!compose)
-        setNote("")
         setPosts([])
       }
       expanded.current = saved?.expanded ?? new Map()
@@ -502,7 +505,7 @@ export function CommunityFeed({ companyId, name, initialView, compose, replyTo, 
   function composePost() {
     if (!companyId) { beforeOpen(); return router.push({ pathname: "/search", params: { intent: "post" } }) }
     if (!user) return login(true)
-    setNote("")
+    setOutcome(undefined)
     setWriting(v => !v)
   }
 
@@ -513,7 +516,7 @@ export function CommunityFeed({ companyId, name, initialView, compose, replyTo, 
       gate.kind === "verify" ? "重新核验账号" : gate.kind === "confirm" ? "恢复草稿" : "返回讨论"
     const message = verificationError ? "暂时无法核实登录账号，请检查网络后重试。"
       : gate.kind === "expired" ? "登录已过期，本次内容未提交。"
-      : gate.kind === "changed" ? "账号已变更，本次内容未提交。"
+      : gate.kind === "changed" ? gate.external ? "登录账号已变更。" : "账号已变更，本次内容未提交。"
       : gate.kind === "verify" ? "暂时无法核实账号，本次内容未提交。"
       : gate.kind === "confirm" ? "已确认原账号，草稿尚未发布。"
       : "草稿已过期，本次内容未提交。"
@@ -569,13 +572,14 @@ export function CommunityFeed({ companyId, name, initialView, compose, replyTo, 
         </View>
         {!checking && user && <View style={{ display: writing ? "flex" : "none" }}>
           <ForumComposer key={user} owner={user} interrupted={interrupted} company={companyId} drafts={drafts}
-            reveal={reveal} returnEditor={writing ? returnEditor : undefined} published={() => {
-            setWriting(false)
-            setNote("讨论已提交，审核通过后公开。可在「我的帖子」中查看。")
-          }} />
+            reveal={reveal} returnEditor={writing ? returnEditor : undefined} published={status => {
+              if (external.current || owner.current !== user) return
+              setWriting(false)
+              setOutcome(status)
+            }} />
         </View>}
       </> : !filtered && !checking && <CompanyOrbit posts={posts} beforeOpen={beforeOpen} />}
-      {!checking && !!note && <Text accessibilityLiveRegion="polite" style={S.emphasis}>{note}</Text>}
+      {!checking && outcome && <ForumReceipt status={outcome} reveal={reveal} />}
       {!filtered && <View accessibilityRole="tablist" style={[S.row, { justifyContent: "flex-start", gap: 20 }]}>
         {views.filter(key => !companyId || key !== "following").map(key => {
           const active = view === key
@@ -614,7 +618,7 @@ export function CommunityFeed({ companyId, name, initialView, compose, replyTo, 
           <Text style={S.name}>{view === "following" ? "关注你感兴趣的公司" : "查看自己发布的帖子"}</Text>
           <Text style={S.text}>{view === "following" ? "登录后，在公司社区点「关注」，有新讨论时就能在这里看到。" : "登录后可以查看自己的发帖和审核状态。"}</Text>
           <Action active label="登录" onPress={() => login()} />
-        </View> : !posts.length ? <View style={S.panel}>
+        </View> : !posts.length ? outcome !== "visible" && <View style={S.panel}>
           <Text style={S.text}>{view === "following" ? "关注的公司还没有新讨论，去看看其他公司吧。" : companyId ? "还没有公开讨论，来分享你的工作体验吧。" : "还没有帖子，去公司社区聊聊吧。"}</Text>
           {!companyId && <Action label="找公司讨论" onPress={() => router.navigate("/search")} />}
         </View> : cursor && <Action label={moreFailed ? "加载失败，重试" : "更多讨论"} onPress={more} />}

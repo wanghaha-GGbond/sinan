@@ -10,6 +10,7 @@ type Props = {
   variant?: ButtonVariant
   size?: ButtonSize
   disabled?: boolean
+  selected?: boolean
   style?: ViewStyle | ViewStyle[]
   textStyle?: TextStyle
   /** RN testID — useful for E2E tests and Detox. Forwarded to TouchableOpacity. */
@@ -22,6 +23,7 @@ export function SolidButton({
   variant = "primary",
   size = "md",
   disabled,
+  selected,
   style,
   textStyle,
   testID,
@@ -47,7 +49,8 @@ export function SolidButton({
       onPress={onPress}
       disabled={disabled}
       accessibilityRole="button"
-      accessibilityState={{ disabled: Boolean(disabled) }}
+      aria-pressed={selected}
+      accessibilityState={{ disabled: Boolean(disabled), selected }}
       activeOpacity={0.7}
       testID={testID}
       style={[

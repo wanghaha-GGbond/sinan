@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type RefObject } from "react"
-import { Keyboard, Platform, Pressable, Text, TextInput, useWindowDimensions, View } from "react-native"
+import { AccessibilityInfo, Keyboard, Platform, Pressable, Text, TextInput, useWindowDimensions, View } from "react-native"
 import { uuid } from "expo-modules-core"
 import { Action, useDirectoryStyles } from "./DirectoryUI"
 import { useColors } from "./Appearance"
@@ -10,9 +10,38 @@ export type { ForumDrafts } from "../lib/forumRecovery"
 export type RevealForumField = (node: View | null, editor?: string, margin?: number) => void
 const empty: ForumDraft = { title: "", category: "experience", content: "" }
 
-export function ForumComposer({ owner, post, company, drafts, interrupted, published, reveal, returnEditor, input }: {
+// A retry with the same request id returns the current moderation outcome.
+const outcomes = {
+  pending_review: "已提交，审核通过后公开。",
+  visible: "已公开。",
+  rejected: "未通过审核，未公开。",
+  hidden: "已隐藏，当前不公开。",
+}
+export type ForumOutcome = keyof typeof outcomes
+function isOutcome(value: unknown): value is ForumOutcome {
+  return typeof value === "string" && Object.hasOwn(outcomes, value)
+}
+
+export function ForumReceipt({ status, reply, reveal }: {
+  status: ForumOutcome; reply?: boolean; reveal: RevealForumField
+}) {
+  const S = useDirectoryStyles()
+  const receipt = useRef<View>(null)
+  const shown = useRef(false)
+  const message = (reply ? "回复" : "讨论") + outcomes[status] + (reply ? "" : "可在「我的帖子」中查看。")
+  return <View ref={receipt} collapsable={false} onLayout={() => {
+    if (shown.current) return
+    shown.current = true
+    reveal(receipt.current, undefined, reply ? 28 : 72)
+    if (Platform.OS === "ios") AccessibilityInfo.announceForAccessibility(message)
+  }}>
+    <Text role="status" accessibilityLiveRegion="polite" style={S.emphasis}>{message}</Text>
+  </View>
+}
+
+export function ForumComposer({ owner, post, company, drafts, interrupted, published, begin, reveal, returnEditor, input }: {
   owner: string; interrupted: ForumInterruption
-  post?: string; company: string; drafts: ForumDrafts; published: () => void
+  post?: string; company: string; drafts: ForumDrafts; published: (status: ForumOutcome) => void; begin?: () => void
   reveal: RevealForumField; returnEditor?: string; input?: RefObject<TextInput | null>
 }) {
   const S = useDirectoryStyles()
@@ -32,6 +61,11 @@ export function ForumComposer({ owner, post, company, drafts, interrupted, publi
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState("")
   const lock = useRef(false)
+  const mounted = useRef(true)
+  useEffect(() => {
+    mounted.current = true
+    return () => { mounted.current = false }
+  }, [])
   const limit = post ? 1000 : 3000
   const hint = !post && title.trim().length < 4 ? "标题至少 4 个字"
     : content.trim().length < (post ? 2 : 10) ? post ? "回复至少 2 个字" : "正文至少 10 个字" : ""
@@ -64,6 +98,7 @@ export function ForumComposer({ owner, post, company, drafts, interrupted, publi
   }, [field, height, key, reveal])
 
   function edit(patch: Partial<ForumDraft>) {
+    if (!title && !content) begin?.()
     const next = { ...draft, ...patch, requestId: undefined }
     if (next.title || next.content || (!post && next.category !== empty.category)) drafts.set(key, next)
     else drafts.delete(key)
@@ -86,14 +121,17 @@ export function ForumComposer({ owner, post, company, drafts, interrupted, publi
         ? await forumWrite(`posts/${post}/replies`, { content, requestId }, owner)
         : await forumWrite("posts", { companyId: company, category, title, content, requestId }, owner)
       const result = (response as Record<string, { id?: string; status?: string }> | null)?.[post ? "reply" : "post"]
-      if (!result?.id || !result.status || !["pending_review", "visible", "hidden", "rejected"].includes(result.status)) {
+      if (typeof result?.id !== "string" || !result.id.trim() || !isOutcome(result.status)) {
         throw new Error("未能确认提交结果，请重试")
       }
       // A different tab can have reopened this editor and changed its draft.
-      if (drafts.get(key)?.requestId === requestId) drafts.delete(key)
+      if (drafts.get(key)?.requestId !== requestId) return
+      drafts.delete(key)
+      if (!mounted.current) return
       setDraft(empty)
-      published()
+      published(result.status)
     } catch (cause) {
+      if (!mounted.current) return
       if (cause instanceof SessionChangedError || cause instanceof SessionVerificationError) {
         if (requestId && drafts.get(key)?.requestId === requestId) {
           interrupted(cause instanceof SessionChangedError ? cause.reason : "verify", { company, post })
@@ -135,7 +173,7 @@ export function ForumComposer({ owner, post, company, drafts, interrupted, publi
           {field ? <Pressable accessibilityRole="button" onPress={Keyboard.dismiss}
             style={{ minHeight: 44, justifyContent: "center" }}>
             <Text style={S.emphasis}>收起键盘</Text>
-          </Pressable> : <Text style={S.meta}>{hint || "尚未提交"}</Text>}
+          </Pressable> : !busy && !error && <Text style={S.meta}>{hint || "尚未提交"}</Text>}
         </View>
         <View style={{ flex: 1 }}>
           <Action active label={busy ? "提交中…" : post ? "提交回复" : "发布讨论"} disabled={busy || !!hint} onPress={submit} />
