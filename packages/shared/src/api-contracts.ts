@@ -36,6 +36,57 @@ export function isFollowReceipt(data: unknown, companyId: string, following: boo
     data.companyId === companyId && data.following === following
 }
 
+export const feedbackLabels = {
+  privacy: "请移除姓名、联系方式等可识别个人的信息。",
+  conduct: "请描述具体事件，避免对个人作攻击性评价。",
+  context: "请补充亲身经历，或把不确定的内容改成具体问题。",
+  promotion: "请移除广告、引流链接或重复推广内容。",
+}
+
+export type ForumNotice = {
+  id: string; postId: string; replyId: string | null; title: string; kind: "moderation" | "reply"
+  status: string; feedback: keyof typeof feedbackLabels | null; createdAt: string; readAt: string | null
+}
+export type ForumInbox = { items: ForumNotice[]; unreadCount: number; nextCursor: string | null }
+
+export function isForumBadge(data: unknown): data is Record<string, unknown> & { unreadCount: number } {
+  return isRecord(data) && !("error" in data) && isNumber(data.unreadCount) &&
+    Number.isSafeInteger(data.unreadCount) && data.unreadCount >= 0
+}
+
+function noticeId(id: unknown): id is string {
+  return isString(id) && /^[a-z0-9_-]{1,128}$/i.test(id)
+}
+
+function noticeDate(date: unknown) {
+  return isString(date) && /^\d{4}-\d{2}-\d{2}T/.test(date) && Number.isFinite(Date.parse(date))
+}
+
+export function isForumInbox(data: unknown): data is ForumInbox {
+  if (!isForumBadge(data) || !Array.isArray(data.items)) return false
+  const cursor = data.nextCursor
+  if (cursor !== null && (!isString(cursor) || !cursor.trim() || cursor.length > 1024 || !data.items.length)) return false
+  const seen = new Set<string>()
+  return data.items.every(item => {
+    if (!isRecord(item) || !noticeId(item.id) || seen.has(item.id) || !noticeId(item.postId)) return false
+    seen.add(item.id)
+    if (!isString(item.title) || !item.title.trim() || !noticeDate(item.createdAt) ||
+        (item.readAt !== null && !noticeDate(item.readAt))) return false
+    if (item.kind === "reply") return item.status === "visible" && noticeId(item.replyId) && item.feedback === null
+    return item.kind === "moderation" && (item.replyId === null || noticeId(item.replyId)) &&
+      isString(item.status) && ["visible", "hidden", "rejected", "pending_review"].includes(item.status) &&
+      (item.feedback === null || (isString(item.feedback) && Object.hasOwn(feedbackLabels, item.feedback)))
+  })
+}
+
+// Earlier servers only returned ok. If a target is present it must match
+// the exact requested action, including the distinction between one and all.
+export function isForumReadReceipt(data: unknown, id?: string): data is { ok: true } {
+  if (!isRecord(data) || "error" in data || data.ok !== true) return false
+  if (!("id" in data) && !("all" in data)) return true
+  return id === undefined ? data.all === true && !("id" in data) : data.id === id && !("all" in data)
+}
+
 export const ratingDimensionKeys = ["pay_worth", "growth", "leader", "overtime_truth", "promise_delivery"] as const
 type RatingKey = (typeof ratingDimensionKeys)[number]
 export type RatingBreakdown = Partial<Record<RatingKey, number | null>>

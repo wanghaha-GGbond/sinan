@@ -56,7 +56,7 @@ test("clearing empty-result filters preserves my feed and sort", async ({ page }
 async function fixture(page: Page, signedIn = false) {
   await page.route("**/api/auth/me", r => r.fulfill({ json: { user: signedIn ? { id: "forum-fixture", role: "user" } : null } }))
   await page.route("**/api/companies/search**", r => r.fulfill({ json: { companies: [{ id: companyId, name: "测试公司", industry: "软件", city: "上海", reviewCount: 0 }] } }))
-  await page.route("**/api/forum/follows", r => r.fulfill({ json: { companyIds: [] } }))
+  await page.route("**/api/forum/follows**", r => r.fulfill({ json: { companyIds: [] } }))
   await page.route("**/api/forum/posts?**", r => r.fulfill({ json: { posts: [post], nextCursor: null } }))
   await page.route(`**/api/forum/posts/${postId}`, r => r.fulfill({ json: { post, replies: [], myReplies: [], nextCursor: null } }))
 }
@@ -140,10 +140,13 @@ test("forum pagination failure preserves cards and retry appends without duplica
   await expect(page.getByTestId("forum-post")).toHaveCount(2)
 })
 test("follow and vote failures never show success; successful follow is persisted via API", async ({ page }) => {
-  await fixture(page, true); let fail = true, followed = false
+  await fixture(page, true); let fail = true, followed = false, mismatch = true
+  const owners: string[] = []
   await page.route("**/api/forum/follows", r => {
     if (r.request().method() === "GET") return r.fulfill({ json: { companyIds: followed ? [companyId] : [] } })
+    owners.push(r.request().headers()["x-sinan-form-owner"])
     if (fail) return r.fulfill({ status: 503, json: { error: "关注暂时不可用" } })
+    if (mismatch) return r.fulfill({ json: { companyId, following: false } })
     followed = r.request().postDataJSON().following
     return r.fulfill({ json: { companyId, following: followed } })
   })
@@ -153,6 +156,10 @@ test("follow and vote failures never show success; successful follow is persiste
   await expect(page.getByText("关注暂时不可用", { exact: true })).toBeVisible()
   await expect(page.getByRole("button", { name: "已关注", exact: true })).toHaveCount(0)
   fail = false; await page.getByRole("button", { name: "关注公司", exact: true }).click()
+  await expect(page.getByText("未能确认关注结果，请重试。")).toBeVisible()
+  await expect(page.getByRole("button", { name: "已关注", exact: true })).toHaveCount(0)
+  mismatch = false; await page.getByRole("button", { name: "关注公司", exact: true }).click()
+  await expect.poll(() => owners).toEqual(["forum-fixture", "forum-fixture", "forum-fixture"])
   await expect(page.getByRole("button", { name: "已关注", exact: true })).toBeVisible()
   const vote = page.getByRole("button", { name: "赞同 · 0", exact: true }); await vote.click()
   await expect(page.getByText("点赞暂时不可用", { exact: true })).toBeVisible(); await expect(vote).toHaveAttribute("aria-pressed", "false")
@@ -255,7 +262,7 @@ test("mobile notification preview stays on the feed, restores focus and opens a 
   await fixture(page, true)
   await page.setViewportSize({ width: 320, height: 640 })
   const items = Array.from({ length: 4 }, (_, id) => ({
-    id: String(id), kind: "reply", postId, title: "新回复 " + id, replyId: "reply-" + id,
+    id: String(id), kind: "reply", postId, title: "新回复 " + id, replyId: "reply-" + id, status: "visible", feedback: null,
     createdAt: post.createdAt, readAt: null,
   }))
   let reads = 0
@@ -360,4 +367,137 @@ test("a late post receipt cannot navigate a different account away from its draf
   await expect(title).toHaveValue("当前账号的草稿")
   await expect(page).toHaveURL(url => url.pathname === "/community" && url.searchParams.get("companyId") === companyId)
   expect(writes).toBe(1)
+})
+
+const follows = Array.from({ length: 12 }, (_, i) => ({
+  id: "10000000-0000-4000-8000-" + String(i + 1).padStart(12, "0"),
+  name: i < 2 ? `初晴科技（${i ? "上海" : "深圳"}）有限公司` : i === 11 ? "西岸研发与服务有限公司" : `研发公司${i + 1}`,
+  shortName: i < 2 ? "初晴" : i === 11 ? "小行星" : null,
+}))
+const membership = (companies = follows) => ({ companies, companyIds: companies.map(c => c.id) })
+
+test("following shortcuts use membership, not posts, and search locally without changing feed filters", async ({ page }, info) => {
+  await fixture(page, true)
+  await page.setViewportSize({ width: 320, height: 518 })
+  const requests: string[] = []
+  page.on("request", r => {
+    if (r.url().includes("/api/companies/search") || (r.url().includes("/api/") && r.method() !== "GET")) requests.push(r.method() + r.url())
+  })
+  await page.route("**/api/forum/follows**", route => {
+    const req = route.request()
+    requests.push(req.headers()["x-sinan-form-owner"] + " " + new URL(req.url()).search)
+    return route.fulfill({ json: membership() })
+  })
+  await page.route("**/api/forum/posts?**", route => {
+    requests.push(route.request().headers()["x-sinan-form-owner"] + " posts")
+    return route.fulfill({ json: { posts: [], nextCursor: null } })
+  })
+  const path = "/community?feed=following&sort=useful&category=interview&q=team"
+  await page.goto(path)
+  const panel = page.getByRole("region", { name: "已关注公司" })
+  await expect(panel.getByRole("heading")).toHaveText("已关注 12 家")
+  await expect(page.getByRole("heading", { name: "没有符合筛选的帖子" })).toBeVisible()
+  const links = panel.getByRole("link")
+  await expect(links).toHaveCount(3)
+  for (const link of await links.all()) expect((await link.boundingBox())!.height).toBeGreaterThanOrEqual(44)
+  await page.screenshot({ path: info.outputPath("following-320.png") })
+  const toggle = panel.getByRole("button", { name: "查看全部" })
+  await toggle.press("Enter")
+  await expect(links).toHaveCount(12)
+  const search = panel.getByRole("searchbox", { name: "查找已关注公司" })
+  await search.fill("初晴")
+  await expect(links).toHaveCount(2)
+  for (const company of follows.slice(0, 2)) await expect(links.getByText(company.name, { exact: true })).toBeVisible()
+  await search.fill("暂未关注")
+  await expect(panel.getByRole("status")).toHaveText("没有匹配的已关注公司")
+  await panel.getByRole("button", { name: "清除公司搜索" }).click()
+  await expect(search).toBeFocused()
+  await search.fill("西岸")
+  await expect(links.getByText(follows[11].name, { exact: true })).toBeVisible()
+  await search.fill("小行星")
+  await expect(links).toHaveAttribute("href", `/company/${follows[11].id}/community`)
+  await expect(page).toHaveURL(path)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  await page.screenshot({ path: info.outputPath("following-filtered-320.png") })
+  await links.press("Escape")
+  await expect(toggle).toBeFocused()
+  await expect(links).toHaveCount(3)
+  expect(requests.sort()).toEqual(["forum-fixture ?include=companies", "forum-fixture posts"])
+})
+
+test("a missing or malformed follow list is retryable independently of post errors", async ({ page }) => {
+  await fixture(page, true)
+  let attempts = 0
+  let failPosts = false
+  await page.route("**/api/forum/follows**", route => {
+    attempts++
+    if (attempts === 1) return route.fulfill({ status: 503, json: { error: "暂时无法读取" } })
+    if (attempts === 2) return route.fulfill({ json: { companyIds: [companyId], companies: [follows[1]] } })
+    if (attempts === 3) return route.fulfill({ json: { companyIds: [companyId] } })
+    return route.fulfill({ json: membership(follows.slice(0, 2)) })
+  })
+  await page.route("**/api/forum/posts?**", route => failPosts
+    ? route.fulfill({ status: 503, json: { error: "加载失败" } })
+    : route.fulfill({ json: { posts: [post], nextCursor: null } }))
+  await page.goto("/community?feed=following")
+  const retry = page.getByRole("button", { name: "重试关注列表" })
+  await expect(retry).toBeVisible()
+  await expect(page.getByTestId("forum-post")).toBeVisible()
+  await retry.click()
+  await expect.poll(() => attempts).toBe(2)
+  await expect(retry).toBeEnabled()
+  await retry.click()
+  await expect(page.getByText("已关注 1 家，暂时无法显示公司名称。")).toBeVisible()
+  await expect(page.getByText("你还没有关注公司")).toHaveCount(0)
+  await retry.click()
+  const panel = page.getByRole("region", { name: "已关注公司" })
+  await panel.getByRole("button", { name: "查看全名" }).click()
+  for (const company of follows.slice(0, 2)) await expect(panel.getByRole("link").getByText(company.name, { exact: true })).toBeVisible()
+  failPosts = true
+  await page.reload()
+  await expect(page.getByRole("button", { name: "重试论坛" })).toBeVisible()
+  await expect(panel.getByRole("link")).toHaveCount(2)
+  failPosts = false
+  await page.getByRole("button", { name: "重试论坛" }).click()
+  await expect(page.getByTestId("forum-post")).toBeVisible()
+})
+
+test("private feed or membership session errors hide both sides until account verification", async ({ page }) => {
+  await fixture(page, true)
+  let owner = "first"
+  let release!: () => void
+  const hold = new Promise<void>(resolve => { release = resolve })
+  await page.route("**/api/auth/me", route => route.fulfill({ json: { user: { id: owner, role: "user" } } }))
+  await page.route("**/api/forum/follows**", route => {
+    const viewer = route.request().headers()["x-sinan-form-owner"]
+    if (viewer === "second") return route.fulfill({ status: 401, json: { error: "会话到期" } })
+    return route.fulfill({ json: membership([follows[viewer === "first" ? 0 : 11]]) })
+  })
+  await page.route("**/api/forum/posts?**", async route => {
+    if (route.request().headers()["x-sinan-form-owner"] === "first") {
+      await hold
+      return route.fulfill({ status: 409, json: { error: "账号已切换" } })
+    }
+    return route.fulfill({ json: { posts: [post], nextCursor: null } })
+  })
+  await page.goto("/community?feed=following")
+  const panel = page.getByRole("region", { name: "已关注公司" })
+  const verify = page.getByRole("button", { name: "重新核验账号" })
+  try {
+    await expect(panel.getByRole("link", { name: /初晴/ })).toBeVisible()
+  } finally { release() }
+  await expect(verify).toBeVisible()
+  await expect(panel).toHaveCount(0)
+  owner = "second"
+  const secondRead = page.waitForResponse(r => r.url().includes("/api/forum/follows") && r.status() === 401)
+  await verify.click()
+  await secondRead
+  await expect(verify).toBeVisible()
+  await expect(panel).toHaveCount(0)
+  await expect(page.getByTestId("forum-post")).toHaveCount(0)
+  owner = "third"
+  await verify.click()
+  await expect(panel.getByRole("link", { name: /西岸/ })).toBeVisible()
+  await expect(panel.getByRole("link", { name: /初晴/ })).toHaveCount(0)
+  await expect(page.getByTestId("forum-post")).toBeVisible()
 })

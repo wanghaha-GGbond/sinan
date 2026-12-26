@@ -4,6 +4,11 @@ import { Platform } from "react-native"
 import { clearHistoryReturns } from "./historyReturn"
 import {
   isAuthApiResponse,
+  isFollowReceipt,
+  isForumFollows,
+  isForumBadge,
+  isForumInbox,
+  isForumReadReceipt,
   isMyRatingsPage,
   isCompanyRatingResult,
   confirmsRating,
@@ -274,7 +279,11 @@ const reviewReaders = new WeakMap<ReviewListItem, string | null>()
 async function reviewWrite<T>(review: ReviewListItem, write: (token: string | null) => Promise<T>): Promise<T> {
   const token = reviewReaders.get(review)
   if (token === undefined || token !== await getToken()) throw new SessionChangedError("changed")
-  const result = await write(token).catch(async error => {
+  return inSession(token, () => write(token))
+}
+
+async function inSession<T>(token: string | null, action: () => Promise<T>): Promise<T> {
+  const result = await action().catch(async error => {
     if (token !== await getToken()) throw new SessionChangedError("changed")
     throw error
   })
@@ -474,12 +483,24 @@ export async function companyDiscussions(companyId: string, signal: AbortSignal)
   return Array.from(titles.values())
 }
 
-export function forumFeed(companyId?: string, cursor?: string, view: ForumView = "latest") {
+// Private reads are bound to the viewer who chose this feed. The server
+// checks the header against the authenticated user, never as a credential.
+async function privateForumRead<T>(path: string, owner?: string, validate?: (value: unknown) => value is T) {
+  if (!owner) throw new SessionChangedError("expired")
+  const token = await getToken()
+  const headers = { "X-Sinan-Form-Owner": encodeURIComponent(owner) }
+  return inSession(token, () => request<T>(path, { headers }, validate, token))
+}
+
+export function forumFeed(companyId?: string, cursor?: string, view: ForumView = "latest", owner?: string) {
   const params = new URLSearchParams()
   if (companyId) params.set("companyId", companyId)
   if (cursor) params.set("cursor", cursor)
-  params.set(view === "following" || view === "mine" ? "feed" : "sort", view)
-  return request<{ posts: ForumPost[]; nextCursor: string | null }>("/api/forum/posts?" + params)
+  const personal = view === "following" || view === "mine"
+  params.set(personal ? "feed" : "sort", view)
+  const path = "/api/forum/posts?" + params
+  type Page = { posts: ForumPost[]; nextCursor: string | null }
+  return personal ? privateForumRead<Page>(path, owner) : request<Page>(path)
 }
 export function forumThread(id: string, cursor?: string, replyId?: string) {
   const query = new URLSearchParams()
@@ -496,63 +517,47 @@ export function votePost(id: string, useful: boolean) {
   return request<{ isUseful: boolean; usefulCount: number }>("/api/forum/posts/" + encodeURIComponent(id) + "/useful",
     { method: "PUT", body: JSON.stringify({ useful }) })
 }
-export function followedCompanies() {
-  return request<{ companyIds: string[] }>("/api/forum/follows")
+export function followedCompanies(owner: string, includeCompanies = false) {
+  return privateForumRead("/api/forum/follows" + (includeCompanies ? "?include=companies" : ""), owner, isForumFollows)
 }
-export function followCompany(companyId: string, following: boolean) {
-  return request<{ following: boolean }>("/api/forum/follows", { method: "PUT", body: JSON.stringify({ companyId, following }) })
+export async function followCompany(companyId: string, following: boolean, owner: string) {
+  const token = await verifiedToken(owner)
+  return inSession(token, async () => {
+    const result = await request<unknown>("/api/forum/follows", {
+      method: "PUT", headers: { "X-Sinan-Form-Owner": encodeURIComponent(owner) },
+      body: JSON.stringify({ companyId, following }),
+    }, undefined, token)
+    if (!isFollowReceipt(result, companyId, following)) throw new ApiError("关注状态未确认", 502)
+    return result
+  })
 }
 
-export const feedbackLabels = {
-  privacy: "请移除姓名、联系方式等可识别个人的信息。",
-  conduct: "请描述具体事件，避免对个人作攻击性评价。",
-  context: "请补充亲身经历，或把不确定的内容改成具体问题。",
-  promotion: "请移除广告、引流链接或重复推广内容。",
-}
-
-export type ForumNotice = {
-  id: string; postId: string; replyId: string | null; title: string; kind: "moderation" | "reply"
-  status: string; feedback: keyof typeof feedbackLabels | null; createdAt: string; readAt: string | null
-}
-export type ForumInbox = { items: ForumNotice[]; unreadCount: number; nextCursor: string | null }
+export { feedbackLabels, type ForumNotice, type ForumInbox } from "@sinan/shared"
 
 const inboxPath = "/api/forum/notifications"
 // Reading a notice must never block navigation indefinitely on a poor connection.
-async function inboxRequest<T>(suffix: string, init: RequestInit, validate?: (value: unknown) => value is T) {
+async function inboxRequest<T>(owner: string, suffix: string, init: RequestInit, validate: (value: unknown) => value is T) {
+  const token = await getToken()
+  const headers = { "X-Sinan-Form-Owner": encodeURIComponent(owner) }
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), init.method === "PATCH" ? 6000 : 10000)
   try {
-    return await request<T>(inboxPath + suffix, { ...init, signal: controller.signal }, validate)
+    return await inSession(token, () => request<T>(inboxPath + suffix, { ...init, headers, signal: controller.signal }, validate, token))
   } catch (error) {
     if (controller.signal.aborted) throw new ApiError("消息请求超时，请重试", 408)
     throw error
   } finally { clearTimeout(timer) }
 }
 
-function validInbox(data: unknown): data is ForumInbox {
-  if (!data || typeof data !== "object") return false
-  return "items" in data && Array.isArray(data.items)
-    && data.items.every(row => row && typeof row.id === "string" && typeof row.postId === "string"
-      && typeof row.title === "string" && typeof row.status === "string"
-      && ["visible", "hidden", "rejected", "pending_review"].includes(row.status)
-      && (row.kind === "moderation" || row.kind === "reply")
-      && (row.feedback === null || (typeof row.feedback === "string" && Object.hasOwn(feedbackLabels, row.feedback)))
-      && (row.replyId === null || typeof row.replyId === "string")
-      && typeof row.createdAt === "string" && Number.isFinite(Date.parse(row.createdAt))
-      && (row.readAt === null || (typeof row.readAt === "string" && Number.isFinite(Date.parse(row.readAt)))))
-    && "nextCursor" in data && (data.nextCursor === null || typeof data.nextCursor === "string")
-    && "unreadCount" in data && typeof data.unreadCount === "number" && Number.isInteger(data.unreadCount) && data.unreadCount >= 0
+export function forumInbox(owner: string, cursor?: string) {
+  return inboxRequest(owner, cursor ? "?cursor=" + encodeURIComponent(cursor) : "", {}, isForumInbox)
 }
-export function forumInbox(cursor?: string) {
-  return inboxRequest<ForumInbox>(cursor ? "?cursor=" + encodeURIComponent(cursor) : "", {}, validInbox)
-}
-export async function forumUnreadCount() {
-  const { unreadCount } = await inboxRequest<{ unreadCount: number }>("?count=1", {})
-  if (!Number.isInteger(unreadCount) || unreadCount < 0) throw new ApiError("消息数量格式错误", 502)
+export async function forumUnreadCount(owner: string) {
+  const { unreadCount } = await inboxRequest(owner, "?count=1", {}, isForumBadge)
   return unreadCount
 }
-export function markForumRead(id?: string) {
-  return inboxRequest<{ ok: boolean }>("", {
+export function markForumRead(owner: string, id?: string) {
+  return inboxRequest(owner, "", {
     method: "PATCH", body: JSON.stringify(id === undefined ? { all: true } : { id }),
-  }, (data): data is { ok: boolean } => !!data && typeof data === "object" && "ok" in data && data.ok === true)
+  }, (data): data is { ok: true } => isForumReadReceipt(data, id))
 }

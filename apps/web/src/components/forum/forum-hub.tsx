@@ -5,7 +5,10 @@ import { PlanetBrowser, usePlanetOrbit } from "./planet-browser"
 import { ForumHeader } from "./forum-header"
 import Link from "next/link"
 import dynamic from "next/dynamic"
-import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query"
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { isFollowReceipt, isForumFollows } from "@sinan/shared"
+import { formHeaders } from "@/lib/form-owner"
+import { FollowingCompanies } from "./following-companies"
 import { SlidersHorizontal, X } from "lucide-react"
 import { useAuth } from "@/lib/auth-context"
 import { useForumCompanies } from "./use-forum-companies"
@@ -13,7 +16,7 @@ import { useCompanyCatalog } from "@/lib/queries/company-search"
 import { useSearchParams } from "next/navigation"
 import { replaceUrlSearchParams } from "@/lib/use-url-search-params"
 import { withNext } from "@/lib/navigation"
-import { forumCategories, forumCategorySchema, type ForumPage, type ForumPost } from "@/lib/forum"
+import { forumCategories, forumCategorySchema, ForumError, type ForumPage, type ForumPost } from "@/lib/forum"
 import { WebButton } from "@/components/ui/web-button"
 import { CompanyLogo } from "@/components/company/company-logo"
 import { ZaichangIcon } from "@/components/ui/zaichang-icon"
@@ -41,7 +44,9 @@ function ReviewDiscussions() {
 }
 
 export function ForumHub({ company, directory = false }: { company?: CompanyListItem; directory?: boolean }) {
-  const { user, loading } = useAuth(), params = useSearchParams(), client = useQueryClient()
+  const { user: account, loading, sessionUnavailable, refresh } = useAuth()
+  const user = loading || sessionUnavailable ? null : account
+  const params = useSearchParams(), client = useQueryClient()
   const companyId = company?.id ?? params.get("companyId") ?? ""
   const feed = params.get("feed") === "mine" ? "mine" : params.get("feed") === "following" ? "following" : "all"
   const sort = params.get("sort") === "useful" ? "useful" : "latest", category = params.get("category") ?? "", q = params.get("q") ?? ""
@@ -53,9 +58,33 @@ export function ForumHub({ company, directory = false }: { company?: CompanyList
   const picker = useForumCompanies(search, !!search.trim() && !legacy && !finding)
   const named = useForumCompanies("", !!companyId && !company && !legacy && !finding, companyId)
   const selected = company ?? named.data?.find(c => c.id === companyId)
-  const [followError, setFollowError] = useState(""), [followingBusy, setFollowingBusy] = useState(false), followLock = useRef(false)
   const returnTo = `${company ? `/company/${company.id}/community` : "/community"}${params.size ? `?${params}` : ""}`
-  const follows = useQuery({ queryKey: ["forum", "follows", user?.id], enabled: !loading && Boolean(user) && !finding && !legacy && (!!companyId || feed === "following"), queryFn: () => forumFetch<{ companyIds: string[] }>("/api/forum/follows"), staleTime: 0, gcTime: 0, retry: false })
+  // Membership includes quiet companies and is independent of the post filters.
+  const followingHome = !companyId && !finding && !legacy && feed === "following"
+  const readFollows = !!user && !finding && !legacy && (!!companyId || followingHome)
+  const follows = useQuery({
+    queryKey: ["forum", "follows", user?.id, followingHome ? "companies" : "ids"],
+    enabled: readFollows,
+    queryFn: async ({ signal }) => {
+      const path = followingHome ? "/api/forum/follows?include=companies" : "/api/forum/follows"
+      const data = await forumFetch<unknown>(path, { signal, headers: formHeaders(user?.id) })
+      if (!isForumFollows(data)) throw new Error("关注列表格式不正确")
+      return data
+    },
+    staleTime: 0, gcTime: 0, retry: false, networkMode: "always",
+  })
+  const followKey = ["forum-follow", user?.id, selected?.id]
+  const change = useMutation({
+    mutationKey: followKey, retry: false, gcTime: 0, networkMode: "always",
+    mutationFn: async ({ owner, id, following }: { owner: string; id: string; following: boolean }) => {
+      const data = await forumFetch<unknown>("/api/forum/follows", forumBody("PUT", { companyId: id, following }, owner))
+      if (!isFollowReceipt(data, id, following)) throw new Error("未能确认关注结果，请重试。")
+    },
+    onSuccess: async (_, { owner }) => {
+      await Promise.all(["follows", "posts"].map(key => client.invalidateQueries({ queryKey: ["forum", key, owner] })))
+    },
+  })
+  const followError = change.variables?.owner === user?.id && change.variables?.id === selected?.id ? change.error : null
   const posts = useInfiniteQuery({
     queryKey: ["forum", "posts", user?.id ?? "anonymous", companyId, feed, sort, category, q], initialPageParam: "",
     enabled: !legacy && !finding && (feed === "all" || (!loading && Boolean(user))),
@@ -65,12 +94,22 @@ export function ForumHub({ company, directory = false }: { company?: CompanyList
       if (category) query.set("category", category)
       if (q) query.set("q", q)
       if (pageParam) query.set("cursor", pageParam)
-      const result = await forumFetch<ForumPage>(`/api/forum/posts?${query}`, { signal })
+      const headers = feed !== "all" && user ? formHeaders(user.id) : undefined
+      const result = await forumFetch<ForumPage>(`/api/forum/posts?${query}`, { signal, headers })
       if (!Array.isArray(result.posts)) throw new Error("帖子返回格式不正确")
       return result
     }, getNextPageParam: page => page.nextCursor ?? undefined, staleTime: 0, gcTime: 0, retry: false,
   })
-  const rows = Array.from(new Map((posts.data?.pages.flatMap(p => p.posts) ?? []).map(p => [p.id, p])).values())
+  // Either private request can detect a cross-tab change before the browser
+  // delivers the storage event. Never keep showing the successful side.
+  const checkAccount = !legacy && !finding && ((sessionUnavailable && (feed !== "all" || !!companyId)) ||
+    [followError, readFollows && follows.error, posts.error].some(error => error instanceof ForumError && (error.status === 401 || error.status === 409)))
+  function recheck() {
+    change.reset()
+    client.clear()
+    void refresh()
+  }
+  const rows = checkAccount ? [] : Array.from(new Map((posts.data?.pages.flatMap(p => p.posts) ?? []).map(p => [p.id, p])).values())
   const reopened = useReadingReturn(returnTo, user?.id, !loading && !legacy && !finding, posts)
   const emptyFeed = posts.isSuccess && !rows.some(post => post.status === "visible")
   const suggestions = useForumCompanies("", !company && !finding && !legacy && emptyFeed && !companyId && feed === "all")
@@ -114,28 +153,25 @@ export function ForumHub({ company, directory = false }: { company?: CompanyList
   const categoryFilter = forumCategorySchema.safeParse(category).data
   const focusCategory = (!company ? orbit.room.category : undefined) ?? categoryFilter
   function compose(starter?: DiscussionStarter) {
+    if (checkAccount) {
+      document.getElementById("forum-account-check")?.focus()
+      return
+    }
     if (!starter && showStarters && (focusCompany || focusCategory)) {
       starter = { companyId: focusCompany?.id ?? "", category: focusCategory ?? "question", title: "" }
     }
     if (!starter && categoryFilter) starter = { companyId, category: categoryFilter, title: "" }
     composer.current?.open(starter)
   }
-  async function follow() {
-    if (!selected || !user || followLock.current || !follows.data) return
-    followLock.current = true; setFollowingBusy(true); setFollowError("")
-    const following = !follows.data.companyIds.includes(selected.id)
-    try {
-      const result = await forumFetch<{ companyId: string; following: boolean }>("/api/forum/follows", forumBody("PUT", { companyId: selected.id, following }))
-      if (result.companyId !== selected.id || result.following !== following) throw new Error("未能确认关注结果")
-      await client.invalidateQueries({ queryKey: ["forum"] })
-    } catch (e) { setFollowError(e instanceof Error ? e.message : "操作失败") }
-    finally { followLock.current = false; setFollowingBusy(false) }
+  function follow() {
+    if (!selected || !user || !follows.isSuccess || client.isMutating({ mutationKey: followKey })) return
+    change.mutate({ owner: user.id, id: selected.id, following: !follows.data.companyIds.includes(selected.id) })
   }
   const ranges = <div className="flex min-h-12 flex-wrap items-center gap-0 sm:gap-2" aria-label="动态范围">{([["all", "全部动态"], ["following", "关注的公司"], ["mine", "我的发布"]] as const).map(([v, label]) => <button key={v} type="button" aria-pressed={feed === v} onClick={() => filter("feed", v === "all" ? "" : v)} className={`min-h-12 border-b-2 px-1.5 text-xs sm:px-2 sm:text-sm ${feed === v ? "border-primary font-semibold text-foreground" : "border-transparent text-muted-foreground hover:text-foreground"}`}>{label}</button>)}</div>
   const [showFilters, setShowFilters] = useState(false)
   const followButton = selected && (user
-    ? <WebButton className="rounded-full" size="sm" variant="secondary" disabled={followingBusy || !follows.data} onClick={() => void follow()}>
-        {follows.data?.companyIds.includes(selected.id) ? "已关注" : "关注公司"}
+    ? <WebButton className="rounded-full" size="sm" variant="secondary" disabled={change.isPending || !follows.isSuccess} onClick={follow}>
+        {change.isPending ? "更新中…" : follows.data?.companyIds.includes(selected.id) ? "已关注" : "关注公司"}
       </WebButton>
     : <WebButton asChild variant="secondary" size="sm" className="rounded-full"><Link href={withNext("/login", returnTo)}>关注公司</Link></WebButton>)
   const reviewHref = `/submit/review${companyId ? `?companyId=${encodeURIComponent(companyId)}` : ""}`
@@ -145,7 +181,8 @@ export function ForumHub({ company, directory = false }: { company?: CompanyList
     { key: "q", label: q && `“${q}”` },
     { key: "sort", label: sort === "useful" ? "最多赞同" : "" },
   ].filter(item => item.label)
-  const editEmptyQuery = !!q && !rows.length && posts.isSuccess && (!company || !showFilters)
+  const compactEmpty = followingHome && !q && !category
+  const editEmptyQuery = !!q && !rows.length && posts.isSuccess && (!company || !showFilters) && (!followingHome || follows.isSuccess)
   const filterChips = activeFilters.filter(item => item.key !== "q" || !editEmptyQuery)
   const filters = <div className="space-y-3 pb-4">
           {ranges}
@@ -162,7 +199,10 @@ export function ForumHub({ company, directory = false }: { company?: CompanyList
     <section data-water={company ? "company" : "hub"} data-testid="forum-hub" className={`${company ? "mt-3" : "planet-hub bg-background sm:px-6"} break-normal`}>
     {!company && <h1 className="sr-only">社区</h1>}
     <div className="mx-auto w-full max-w-5xl">
-    {finding ? directory ? <CompanyDirectoryPanel /> : <CompanyDiscovery /> : legacy ? <><CompanyReviewFeed companyId={companyId} companies={catalog.data ?? []} /><ReviewDiscussions /></> : <div className={company ? "grid items-start gap-6 sm:my-4 lg:grid-cols-[minmax(0,1fr)_280px]" : "planet-layout"}>
+    {checkAccount ? <div role="alert" className="p-5 text-center">
+      <p className="text-sm">账号状态已变化或暂时无法确认，请重新核验。</p>
+      <WebButton id="forum-account-check" variant="secondary" className="mt-3" onClick={recheck}>重新核验账号</WebButton>
+    </div> : finding ? directory ? <CompanyDirectoryPanel /> : <CompanyDiscovery /> : legacy ? <><CompanyReviewFeed companyId={companyId} companies={catalog.data ?? []} /><ReviewDiscussions /></> : <div className={company ? "grid items-start gap-6 sm:my-4 lg:grid-cols-[minmax(0,1fr)_280px]" : "planet-layout"}>
       {!company && <PlanetBrowser orbit={orbit} />}
       <aside className="water-directory sticky top-20 order-last hidden min-w-0 rounded-2xl border border-border bg-card p-5 lg:block" aria-label="公司论坛目录">
         <h2 className="text-sm font-semibold">公司讨论</h2>
@@ -183,8 +223,8 @@ export function ForumHub({ company, directory = false }: { company?: CompanyList
       </aside>
       <div className="water-feed planet-feed min-w-0 overflow-clip bg-card">
         {selected && !company && <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-4 py-4 sm:px-6"><div><h2 className="text-sm font-semibold">{selected.name}论坛</h2><Link className="mt-1 inline-flex min-h-11 items-center text-xs text-muted-foreground underline" href={`/company/${selected.id}`}>公司资料与评分</Link><Link className="ml-3 inline-flex min-h-11 items-center text-xs text-primary-deep" href={reviewHref}>评价这家公司</Link></div>{followButton}</div>}
-        {follows.isError && user && <p role="alert" className="text-sm text-destructive">关注列表暂不可用。<button type="button" onClick={() => void follows.refetch()} className="ml-2 min-h-11 underline">重试关注列表</button></p>}
-        {followError && <p role="alert" className="text-sm text-destructive">{followError}</p>}
+        {readFollows && !followingHome && follows.isError && <p role="alert" className="text-sm text-destructive">关注列表暂不可用。<button type="button" onClick={() => void follows.refetch()} className="ml-2 min-h-11 underline">重试关注列表</button></p>}
+        {followError && <p role="alert" className="text-sm text-destructive">{followError instanceof TypeError ? "关注操作失败，请检查网络后重试。" : followError.message}</p>}
         <div className={company ? "forum-company-tools" : undefined}>
           <PostComposer inline={!!company} companyId={companyId} selected={selected} returnTo={returnTo} composerRef={composer} />
           {company && <div className="forum-company-actions">
@@ -205,7 +245,9 @@ export function ForumHub({ company, directory = false }: { company?: CompanyList
             <span className="truncate">{label}</span><X className="size-4 shrink-0" aria-hidden />
           </button>)}
         </div>}
+        {followingHome && user && <FollowingCompanies key={user.id} owner={user.id} query={follows} />}
         {feed !== "all" && !user && !loading ? <div className="rounded-xl border border-border bg-card p-6"><WebButton asChild variant="secondary"><Link href={withNext("/login", returnTo)}>登录后查看{feed === "mine" ? "我的发布" : "关注动态"}</Link></WebButton></div>
+          : followingHome && user && !rows.length && !posts.isError && !follows.isSuccess ? null
           : posts.isPending ? <p role="status" className="rounded-xl border border-border bg-card p-6 text-sm text-muted-foreground">正在加载论坛…</p>
           : posts.isError && !posts.isFetchNextPageError ? <div role="alert" className="rounded-xl border border-border bg-card p-6"><p className="text-sm">论坛暂时无法加载</p><WebButton variant="secondary" size="sm" className="mt-3" onClick={() => void posts.refetch()}>重试论坛</WebButton></div>
           : showStarters ? <>
@@ -222,18 +264,18 @@ export function ForumHub({ company, directory = false }: { company?: CompanyList
                   scoped={Boolean(companyId)} busy={loading} onCompose={compose} />}
             {(category || (!company && companyId)) && <WebButton className="w-full" variant="quiet" onClick={clearFilters}>清除筛选</WebButton>}
           </>
-          : rows.length === 0 ? <div className="mx-auto max-w-sm px-4 py-7 text-center sm:py-10">
-              <ZaichangIcon name="quiet" className="mx-auto h-16 w-24 text-primary-deep" />
-              <h2 className="mt-3 text-base font-semibold">{feed === "following" && follows.data?.companyIds.length === 0
+          : rows.length === 0 ? <div className={`mx-auto max-w-sm px-4 text-center ${compactEmpty ? "py-3" : "py-7 sm:py-10"}`}>
+              {!compactEmpty && <ZaichangIcon name="quiet" className="mx-auto h-16 w-24 text-primary-deep" />}
+              <h2 className={compactEmpty ? "text-sm font-semibold" : "mt-3 text-base font-semibold"}>{feed === "following" && follows.data?.companyIds.length === 0
                 ? "你还没有关注公司"
                 : q || category || (!company && companyId) ? "没有符合筛选的帖子"
                 : feed === "mine" ? "你还没有发布帖子"
-                : feed === "following" ? "关注的公司还没有新帖子" : "还没有公开帖子"}</h2>
+                : feed === "following" ? "关注的公司还没有公开帖子" : "还没有公开帖子"}</h2>
               {editEmptyQuery && <>
                 <p className="mb-4 mt-1 text-sm text-muted-foreground">试试更短的关键词，或减少筛选条件。</p>
                 <ForumSearch key={q} query={q} retry onSearch={value => filter("q", value)} />
               </>}
-              <div className="mt-3 flex flex-wrap justify-center gap-2">
+              <div className={`flex flex-wrap justify-center gap-2 ${compactEmpty ? "mt-2" : "mt-3"}`}>
                 {(q || category || (!company && companyId)) && <WebButton variant="quiet" onClick={clearFilters}>清除筛选</WebButton>}
                 {feed === "following" ? <WebButton asChild variant="secondary"><Link href="/community">发现公司论坛</Link></WebButton>
                   : <WebButton variant="secondary" onClick={() => compose()}>发起讨论</WebButton>}

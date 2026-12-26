@@ -23,7 +23,7 @@ async function phone(page, respond = () => undefined) {
   let user = null
   const headers = {
     "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Methods": "GET, PUT, POST, PATCH",
-    "Access-Control-Allow-Headers": "authorization, content-type, x-sinan-client, x-sinan-fingerprint",
+    "Access-Control-Allow-Headers": "authorization, content-type, x-sinan-client, x-sinan-fingerprint, x-sinan-form-owner",
   }
   await page.route("**/*", async route => {
     const request = route.request()
@@ -133,7 +133,7 @@ test("the inbox distinguishes malformed data from empty results and confirms rea
     if (!url.pathname.endsWith("/forum/notifications")) return
     if (request.method() === "PATCH") {
       writes.push(request.postDataJSON())
-      return { json: { ok: writes.length > 1 } }
+      return { json: writes.length > 1 ? { ok: true, ...writes.at(-1) } : { ok: true, id: "different" } }
     }
     if (url.searchParams.has("count")) return { json: { unreadCount: 2 } }
     if (++reads === 1) return { json: { items: [], unreadCount: -1, nextCursor: null } }
@@ -1705,5 +1705,35 @@ test("review author blocking asks for confirmation and validates results before 
   await button(page, "确认屏蔽").click()
   await expect(page).toHaveURL(new RegExp("/company/" + id + "$"))
   expect(blocks).toBe(2)
+  expect(errors).toEqual([])
+})
+
+test("a late account switch rejects bulk read and clears the previous inbox without retrying", async ({ page }) => {
+  const item = {
+    id: "original", title: "原账号的消息", postId: "post", replyId: "reply", feedback: null,
+    kind: "reply", status: "visible", readAt: null, createdAt: "2026-01-01T00:00:00Z",
+  }
+  let account = member.id
+  const writes = [], owners = []
+  const errors = await phone(page, (url, request) => {
+    if (url.pathname === "/api/auth/me") return { json: { user: { ...member, id: account } } }
+    if (url.pathname !== "/api/forum/notifications") return
+    const owner = request.headers()["x-sinan-form-owner"]
+    owners.push(owner)
+    if (request.method() === "PATCH") {
+      writes.push({ owner, data: request.postDataJSON() })
+      return { status: 409, json: { error: "登录账号已切换" } }
+    }
+    const first = account === member.id
+    return { json: { items: first ? [item] : [], nextCursor: null, unreadCount: first ? 1 : 0 } }
+  })
+  await page.goto("/notifications")
+  await expect(page.getByText(item.title)).toBeVisible()
+  account = "second"
+  await button(page, "全部标为已读").click()
+  await expect(page.getByText("还没有消息", { exact: true })).toBeVisible()
+  await expect(page.getByText(item.title)).toHaveCount(0)
+  expect(writes).toEqual([{ owner: member.id, data: { all: true } }])
+  expect(owners.at(-1)).toBe(account)
   expect(errors).toEqual([])
 })

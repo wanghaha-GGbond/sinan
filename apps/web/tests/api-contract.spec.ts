@@ -4,6 +4,9 @@ import {
   isAuthApiResponse,
   isFollowReceipt,
   isForumFollows,
+  isForumBadge,
+  isForumInbox,
+  isForumReadReceipt,
   isCompanyDetailApiResponse,
   isCompanySearchApiResponse,
   isDeleteAccountApiResponse,
@@ -191,4 +194,28 @@ test("follow labels and receipts must match the actual membership and requested 
   expect(isFollowReceipt(result, other, false)).toBe(false)
   expect(isFollowReceipt(result, id, true)).toBe(false)
   expect(isFollowReceipt({ ...result, error: "fail" }, id, false)).toBe(false)
+})
+
+test("inbox counts, locations, feedback and read receipts are checked before display", () => {
+  const item = {
+    id: "notice", title: "协作方式", postId: "post", replyId: "reply", feedback: null,
+    kind: "reply", status: "visible", readAt: null, createdAt: "2026-01-01T00:00:00Z",
+  }
+  const page = { items: [item], unreadCount: 1, nextCursor: null }
+  expect(isForumInbox(page)).toBe(true)
+  expect(isForumInbox({ ...page, items: [{ ...item, kind: "moderation", feedback: "privacy", status: "hidden" }] })).toBe(true)
+  expect(isForumInbox({ ...page, items: [item, item] })).toBe(false)
+  expect(isForumInbox({ ...page, items: [], nextCursor: "repeat" })).toBe(false)
+  for (const patch of [
+    { kind: "unexpected" }, { status: "hidden" }, { replyId: null }, { postId: "../settings" },
+    { title: " " }, { feedback: "constructor" }, { readAt: "yesterday" },
+  ]) expect(isForumInbox({ ...page, items: [{ ...item, ...patch }] })).toBe(false)
+  for (const unreadCount of [-1, 0.5, "3", 2 ** 55, Infinity]) expect(isForumBadge({ unreadCount })).toBe(false)
+  expect(isForumBadge({ unreadCount: 0, error: "offline" })).toBe(false)
+  expect(isForumReadReceipt({ ok: true }, item.id)).toBe(true)
+  expect(isForumReadReceipt({ ok: true, id: item.id }, item.id)).toBe(true)
+  expect(isForumReadReceipt({ ok: true, id: item.id })).toBe(false)
+  expect(isForumReadReceipt({ ok: true, all: true }, item.id)).toBe(false)
+  expect(isForumReadReceipt({ ok: true, all: true })).toBe(true)
+  expect(isForumReadReceipt({ ok: true, error: "offline" })).toBe(false)
 })

@@ -201,3 +201,52 @@ for (const browserBack of [false, true]) {
     expect(calls).toBeGreaterThan(2)
   })
 }
+
+test("messages reject invalid pages, support a single quick read and keep the reader on the inbox", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 518 })
+  const notice = {
+    id: "40000000-0000-4000-8000-000000000001", kind: "reply", postId: target.id, replyId: reply.id,
+    title: "跨团队一起复盘吗？", createdAt: target.createdAt, status: "visible", feedback: null,
+  }
+  let invalid = true, read = false
+  const owners: (string | undefined)[] = [], writes: unknown[] = []
+  await page.route("**/api/auth/me", r => r.fulfill({ json: { user: { id: "reader", role: "user" } } }))
+  await page.route("**/api/forum/notifications**", route => {
+    const req = route.request()
+    owners.push(req.headers()["x-sinan-form-owner"])
+    if (req.method() === "PATCH") {
+      writes.push(req.postDataJSON())
+      if (writes.length === 1) return route.fulfill({ json: { ok: true, all: true } })
+      read = true
+      return route.fulfill({ json: { ok: true, id: notice.id } })
+    }
+    if (req.url().includes("count=1")) return route.fulfill({ json: { unreadCount: read ? 0 : 1 } })
+    if (invalid) return route.fulfill({ json: { items: [], unreadCount: -1, nextCursor: null } })
+    return route.fulfill({ json: {
+      items: [{ ...notice, readAt: read ? notice.createdAt : null }], unreadCount: read ? 0 : 1, nextCursor: null,
+    } })
+  })
+  await page.goto("/me/notifications")
+  const retry = page.getByRole("button", { name: "消息加载失败，重试" })
+  await expect(retry).toBeVisible()
+  await expect(page.getByText("还没有新消息")).toHaveCount(0)
+  invalid = false
+  await retry.click()
+  const quick = page.getByRole("button", { name: "标为已读，" + notice.title })
+  const link = page.getByRole("link", { name: /有人回复了你/ })
+  await expect(quick).toBeInViewport({ ratio: 0.99 })
+  const bounds = await quick.boundingBox()
+  expect(Math.min(bounds!.width, bounds!.height)).toBeGreaterThanOrEqual(44)
+  await quick.press("Enter")
+  await expect(page.getByText("未能标为已读", { exact: true })).toBeVisible()
+  await expect(link).toHaveAccessibleName(/未读/)
+  await expect(link).toBeFocused()
+  await page.getByRole("button", { name: "重试标为已读" }).click()
+  await expect(page.getByText("全部已读", { exact: true })).toBeVisible()
+  await expect(link).not.toHaveAccessibleName(/未读/)
+  await expect(quick).toHaveCount(0)
+  await expect(page).toHaveURL(/\/me\/notifications$/)
+  expect(writes).toEqual([{ id: notice.id }, { id: notice.id }])
+  expect(new Set(owners)).toEqual(new Set(["reader"]))
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+})

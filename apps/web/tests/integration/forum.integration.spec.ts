@@ -157,6 +157,11 @@ test("inbox never grants access through a hidden post, blocked author or unrelat
   expect((await forumInbox(owner.id)).unreadCount).toBe(1)
   await db.insert(reviewAuthorBlocks).values({ blockerUserId: owner.id, blockedAuthorUserId: reader.id })
   expect((await forumInbox(owner.id)).unreadCount).toBe(0)
+  // A bulk action must not consume messages the recipient cannot see.
+  expect(await readForumNotice(owner.id)).toEqual({ ok: true, all: true })
+  await db.delete(reviewAuthorBlocks).where(eq(reviewAuthorBlocks.blockerUserId, owner.id))
+  expect((await forumInbox(owner.id)).unreadCount).toBe(1)
+  await db.insert(reviewAuthorBlocks).values({ blockerUserId: owner.id, blockedAuthorUserId: reader.id })
   const view = await getForumDetail(p.id, owner.id, undefined, comment.id)
   expect(view.focusedReply).toBeNull()
   expect(view.post.replyCount).toBe(0)

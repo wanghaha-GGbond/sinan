@@ -1,6 +1,8 @@
 "use client"
 
 import Link from "next/link"
+import { isForumBadge } from "@sinan/shared"
+import { formHeaders } from "@/lib/form-owner"
 import { useState } from "react"
 import { Popover } from "@base-ui/react/popover"
 import { ArrowRight, Bell, X } from "lucide-react"
@@ -10,12 +12,16 @@ import { forumFetch } from "./forum-client"
 
 export function ForumBell({ userId }: { userId: string }) {
   const [open, setOpen] = useState(false)
-  const { data } = useQuery({
+  const { data, isError } = useQuery({
     queryKey: ["forum-inbox", userId, "badge"],
-    queryFn: ({ signal }) => forumFetch<{ unreadCount: number }>("/api/forum/notifications?count=1", { signal }),
+    queryFn: async ({ signal }) => {
+      const badge = await forumFetch<unknown>("/api/forum/notifications?count=1", { signal, headers: formHeaders(userId) })
+      if (!isForumBadge(badge)) throw new Error("消息数量格式错误")
+      return badge
+    },
     staleTime: 30_000, refetchInterval: 90_000, refetchIntervalInBackground: false, gcTime: 0, retry: false,
   })
-  const count = data?.unreadCount ?? 0
+  const count = isError ? 0 : data?.unreadCount ?? 0
   const dismiss = () => setOpen(false)
   return <Popover.Root open={open} onOpenChange={setOpen}>
     <Popover.Trigger nativeButton={false} role="link"

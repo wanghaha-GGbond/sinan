@@ -19,9 +19,9 @@ function MainTabs() {
   const styles = useStyles()
   const COLORS = useColors()
   const { bottom } = useSafeAreaInsets()
-  const [root] = useSegments() as string[]
+  const [root, , child] = useSegments() as string[]
   if (root === "login" || root === "register") return null
-  const selected = !root || root === "community" || root === "index" ? "/"
+  const selected = !root || root === "community" || root === "index" || (root === "company" && child === "community") ? "/"
     : ["me", "support", "notifications", "login", "register"].includes(root) ? "/me" : "/search"
   return (
     <View accessibilityRole="tablist" style={[styles.bar, { paddingBottom: Math.max(bottom, 6) }]}>

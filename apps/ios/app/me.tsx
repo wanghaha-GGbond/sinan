@@ -36,14 +36,14 @@ function Row({ title, icon: Icon, onPress, expanded, unread }: {
   </Pressable>
 }
 
-function MessageRow() {
+function MessageRow({ owner }: { owner: string }) {
   const [unread, setUnread] = useState<number>()
   useFocusEffect(useCallback(() => {
     let live = true
-    void forumUnreadCount().then(count => { if (live) setUnread(count) })
+    void forumUnreadCount(owner).then(count => { if (live) setUnread(count) })
       .catch(() => { if (live) setUnread(undefined) })
     return () => { live = false }
-  }, []))
+  }, [owner]))
   return <Row icon={Bell} title="消息与审核结果" unread={unread} onPress={() => router.push("/notifications")} />
 }
 
@@ -169,7 +169,7 @@ export default function MeScreen() {
           }}
           restoreOffset={y => scroll.current?.scrollTo({ y, animated: false })} />}
         {user && !loading && <>
-          <MessageRow key={"messages-" + user.id} />
+          <MessageRow key={"messages-" + user.id} owner={user.id} />
           <Row icon={MessageCircle} title="我的帖子" onPress={() => router.push({ pathname: "/community", params: { feed: "mine" } })} />
           <Row icon={UsersRound} title="关注的公司动态" onPress={() => router.push({ pathname: "/community", params: { feed: "following" } })} />
           <Row icon={PenLine} title={hasReview ? "继续写匿名评价" : "写匿名评价"} onPress={() => router.push("/submit")} />

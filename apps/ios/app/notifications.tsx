@@ -153,18 +153,18 @@ export default function NotificationsScreen() {
         position.current = null
         inboxReturn.clear()
       }
-      let data = await forumInbox()
+      let data = await forumInbox(viewer.id)
       if (current !== generation.current) return
       let depth = 1
       while (data.nextCursor && saved && depth < saved.depth) {
         try {
-          const next = await forumInbox(data.nextCursor)
+          const next = await forumInbox(viewer.id, data.nextCursor)
           if (current !== generation.current) return
           data = appendPage(data, next)
           depth++
         } catch (cause) {
           if (current !== generation.current) return
-          if (cause instanceof ApiError && cause.status === 401) throw cause
+          if (cause instanceof ApiError && (cause.status === 401 || cause.status === 409)) throw cause
           setMoreFailed(true)
           break
         }
@@ -204,19 +204,24 @@ export default function NotificationsScreen() {
   }, [load]))
 
   async function more() {
-    if (!inbox?.nextCursor || locked.current) return
+    if (!inbox?.nextCursor || locked.current || !position.current) return
     const current = generation.current
     locked.current = true
     setBusy("more")
     setMoreFailed(false)
     try {
-      const data = await forumInbox(inbox.nextCursor)
+      const data = await forumInbox(position.current.owner, inbox.nextCursor)
       if (current !== generation.current) return
       setInbox(appendPage(inbox, data))
       if (position.current) position.current.depth++
     } catch (cause) {
       if (current !== generation.current) return
       if (cause instanceof ApiError && cause.status === 401) return signOut()
+      if (cause instanceof ApiError && cause.status === 409) {
+        position.current = null
+        setInbox(undefined)
+        return load()
+      }
       setMoreFailed(true)
     } finally {
       if (current === generation.current) { locked.current = false; setBusy(undefined) }
@@ -231,7 +236,7 @@ export default function NotificationsScreen() {
     locked.current = true
     const reads = saved.receipts
     if (!item.readAt && !reads.has(item.id)) {
-      reads.set(item.id, markForumRead(item.id).then(
+      reads.set(item.id, markForumRead(saved.owner, item.id).then(
         () => ({ readAt: new Date().toISOString() }),
         () => "failed" as const,
       ))
@@ -244,13 +249,13 @@ export default function NotificationsScreen() {
   }
 
   async function read(id?: string) {
-    if (locked.current || !inbox) return
+    if (locked.current || !inbox || !position.current) return
     const current = generation.current
     locked.current = true
     setBusy("read")
     setReadFailed(undefined)
     try {
-      await markForumRead(id)
+      await markForumRead(position.current.owner, id)
       if (current !== generation.current) return
       const now = new Date().toISOString()
       if (id) position.current?.receipts.delete(id)
@@ -261,6 +266,11 @@ export default function NotificationsScreen() {
     } catch (cause) {
       if (current !== generation.current) return
       if (cause instanceof ApiError && cause.status === 401) return signOut()
+      if (cause instanceof ApiError && cause.status === 409) {
+        position.current = null
+        setInbox(undefined)
+        return load()
+      }
       setReadFailed(id ?? "all")
       if (id) position.current?.receipts.set(id, "failed")
     } finally {

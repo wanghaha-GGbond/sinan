@@ -8,45 +8,49 @@ import { SolidTopbar } from "./SinanPrimitives"
 import { Action, useDirectoryStyles } from "./DirectoryUI"
 import { useColors } from "./Appearance"
 import { CompanyOrbit } from "./CompanyOrbit"
+import { FollowingCompanies, type FollowFilter } from "./FollowingCompanies"
 import { ForumComposer, ForumReceipt, type ForumDrafts, type ForumOutcome } from "./ForumComposer"
 import { ForumDiscussion, type Discussion } from "./ForumDiscussion"
 import {
   draftKey, forgetForumDraft, pauseForumDraft, recoveryFor, takeForumDraft,
   type ForumInterruption, type ForumTarget, type RecoveryTarget,
 } from "../lib/forumRecovery"
-import { ApiError, onAccountChange, onExternalSessionChange, followedCompanies, followCompany, forumFeed, forumThread, getSession, type ForumPost, type ForumView } from "../lib/api"
+import { ApiError, SessionChangedError, onAccountChange, onExternalSessionChange, followedCompanies, followCompany, forumFeed, forumThread, getSession, type ForumPost, type ForumView } from "../lib/api"
 
 const labels = { latest: "最新", useful: "最多赞同", following: "关注", mine: "我的帖子" }
 const views: ForumView[] = ["latest", "useful", "following"]
 
-function FollowButton({ id, login }: { id: string; login?: () => void }) {
+function FollowButton({ id, owner, login, denied }: {
+  id: string; owner?: string; login?: () => void; denied: (cause: unknown) => boolean
+}) {
   const [value, setValue] = useState<boolean>()
   const [failed, setFailed] = useState(false)
   const [retry, setRetry] = useState(0)
   const [busy, setBusy] = useState(false)
   const writing = useRef(false)
+  const revision = useRef(0)
   const guest = !!login
   useFocusEffect(useCallback(() => {
-    if (guest || writing.current) return
-    let live = true
+    if (!owner) return
+    const current = ++revision.current
     setValue(undefined)
     setFailed(false)
-    followedCompanies().then(data => { if (live) setValue(data.companyIds.includes(id)) })
-      .catch(() => { if (live) setFailed(true) })
-    return () => { live = false }
-  }, [guest, id, retry]))
+    followedCompanies(owner).then(data => { if (current === revision.current) setValue(data.companyIds.includes(id)) })
+      .catch(cause => { if (current === revision.current && !denied(cause)) setFailed(true) })
+    return () => { revision.current++ }
+  }, [owner, id, retry, denied]))
   async function toggle() {
     if (login) return login()
-    if (writing.current) return
+    if (!owner || writing.current) return
     if (value === undefined) { setRetry(n => n + 1); return }
+    const current = revision.current
     writing.current = true
     setBusy(true)
     setFailed(false)
     try {
-      const result = await followCompany(id, !value)
-      if (result.following !== !value) throw new Error("关注状态未确认")
-      setValue(result.following)
-    } catch { setFailed(true) }
+      const result = await followCompany(id, !value, owner)
+      if (current === revision.current) setValue(result.following)
+    } catch (cause) { if (current === revision.current && !denied(cause)) setFailed(true) }
     finally { writing.current = false; setBusy(false) }
   }
   // A failed PUT can be retried with the same desired state. Only repeat the
@@ -59,7 +63,7 @@ function FollowButton({ id, login }: { id: string; login?: () => void }) {
 
 type FeedReturn = {
   view: ForumView; pages: number; offset: number; writing: boolean
-  editor?: string
+  editor?: string; orbitId?: string
   expanded: Map<string, boolean>; anchor?: { id: string; top: number }
 }
 // A second visit to a company from the feed can itself lead to a profile.
@@ -69,7 +73,7 @@ const companyReturn = createHistoryReturn<FeedReturn>()
 const personalReturn = createHistoryReturn<FeedReturn>()
 // The navigation record carries no text or identity. Its ephemeral lifetime
 // also bounds the draft reference, including when logout clears the records.
-const returningDrafts = new WeakMap<FeedReturn, { owner?: string; drafts: ForumDrafts }>()
+const returningDrafts = new WeakMap<FeedReturn, { owner?: string; drafts: ForumDrafts; filter?: FollowFilter }>()
 
 // The in-app back arrow focuses the previous tab before the browser switches
 // history entries. Wait for that switch only when returning from a link.
@@ -89,6 +93,7 @@ type Gate =
   | { kind: "expired" | "confirm"; target: RecoveryTarget }
   | { kind: "verify"; target: ForumTarget }
   | { kind: "changed"; external?: boolean }
+  | { kind: "signIn" }
   | { kind: "gone" }
 
 function currentMember() {
@@ -120,11 +125,16 @@ export function CommunityFeed({ companyId, name, initialView, compose, replyTo, 
   const paging = useRef(false)
   // An in-flight submission must never erase the next user's work.
   const [drafts, setDrafts] = useState<ForumDrafts>(() => new Map())
+  const currentDrafts = useRef(drafts)
+  useEffect(() => { currentDrafts.current = drafts }, [drafts])
   const owner = useRef<string | undefined>(undefined)
   const [checking, setChecking] = useState(true)
   const [discussion, setDiscussion] = useState<Discussion>()
   const personal = view === "following" || view === "mine"
   const filtered = !!initialView || !!replyTo
+  const following = view === "following" && !companyId && !replyTo
+  const [followFilter, setFollowFilter] = useState<FollowFilter>()
+  const [initialCompany, setInitialCompany] = useState<string>()
 
   const source = JSON.stringify([companyId, initialView, replyTo, replyId, previewCompanyId])
   const [gate, setGate] = useState<Gate>()
@@ -164,8 +174,10 @@ export function CommunityFeed({ companyId, name, initialView, compose, replyTo, 
   const erasePrivate = useCallback(() => {
     request.current++
     owner.current = undefined
-    drafts.clear()
+    currentDrafts.current.clear()
     setDrafts(new Map())
+    setFollowFilter(undefined)
+    setInitialCompany(undefined)
     setChecking(true)
     setUser(undefined)
     setPosts([])
@@ -180,7 +192,17 @@ export function CommunityFeed({ companyId, name, initialView, compose, replyTo, 
     homeReturn.clear()
     personalReturn.clear()
     companyReturn.clear()
-  }, [drafts])
+  }, [])
+
+  const denyPrivate = useCallback((cause: unknown) => {
+    if (!(cause instanceof ApiError) || (cause.status !== 401 && cause.status !== 409)) return false
+    erasePrivate()
+    setBusy(false)
+    setCursor(null)
+    const changed = cause.status === 409 || (cause instanceof SessionChangedError && cause.reason === "changed")
+    setGate(changed ? { kind: "changed", external: true } : { kind: "signIn" })
+    return true
+  }, [erasePrivate])
 
   useEffect(() => onAccountChange(account => {
     if (!account || (owner.current && owner.current !== account)) {
@@ -257,20 +279,21 @@ export function CommunityFeed({ companyId, name, initialView, compose, replyTo, 
     }
   }
 
-  const beforeOpen = useCallback((id?: string, editor?: string) => {
+  const beforeOpen = useCallback((id?: string, editor?: string, orbitId?: string) => {
     if (checking) return
     const y = id ? rows.current.get(id) : undefined
     const anchor = id && y !== undefined && listTop.current !== undefined
       ? { id, top: listTop.current + y - offset.current } : undefined
     const position = {
-      view, writing, anchor, editor, offset: offset.current, pages: Math.min(4, pages.current),
+      view, writing, anchor, editor, orbitId, offset: offset.current, pages: Math.min(4, pages.current),
       expanded: new Map([...expanded.current].slice(-12)),
     }
-    returningDrafts.set(position, { owner: user, drafts: drafts.size <= 20 ? drafts : new Map([...drafts].slice(-20)) })
+    returningDrafts.set(position, { owner: user, filter: following ? followFilter : undefined,
+      drafts: drafts.size <= 20 ? drafts : new Map([...drafts].slice(-20)) })
     leftViaLink.current = true
     if (Platform.OS === "web") history.save(position)
     else localReturn.current = position
-  }, [checking, view, writing, user, history, drafts])
+  }, [checking, view, writing, user, history, drafts, following, followFilter])
 
   // Browser Back may recreate the tab. Reuse the existing account-checked
   // memory handoff; never pass text or identity in navigation parameters.
@@ -354,10 +377,15 @@ export function CommunityFeed({ companyId, name, initialView, compose, replyTo, 
         setPosts([])
       }
       expanded.current = saved?.expanded ?? new Map()
+      setInitialCompany(saved?.orbitId)
+      setFollowFilter(saved ? prior?.filter : undefined)
       localReturn.current = undefined
       leftViaLink.current = false
       owner.current = viewer?.id
       setUser(viewer?.id)
+      // Once verified, the private company list may load independently of
+      // the discussion feed, including when that feed has no posts.
+      if (viewer && requestedView.current === "following" && !companyId && !replyTo) setChecking(false)
       // A verified member can compose without waiting for the full public
       // feed. The same owner and draft checks still run on every retry.
       if (composeCompany && !denied) {
@@ -384,7 +412,7 @@ export function CommunityFeed({ companyId, name, initialView, compose, replyTo, 
         if (current !== request.current || (!viewer && requestedView.current !== "latest" && requestedView.current !== "useful")) return null
       }
       const sort = requestedView.current
-      const first = await forumFeed(companyId, undefined, sort)
+      const first = await forumFeed(companyId, undefined, sort, owner.current)
       if (current !== request.current) return null
       if (!Array.isArray(first.posts)) throw new Error("社区加载失败")
       const entries = new Map(first.posts.map(item => [item.id, item]))
@@ -392,7 +420,7 @@ export function CommunityFeed({ companyId, name, initialView, compose, replyTo, 
       pages.current = 1
       while (cursor && saved && pages.current < saved.pages) {
         try {
-          const next = await forumFeed(companyId, cursor, sort)
+          const next = await forumFeed(companyId, cursor, sort, owner.current)
           if (current !== request.current) return null
           if (!Array.isArray(next.posts) || cursor === next.nextCursor) throw new Error("分页加载失败")
           next.posts.forEach(post => entries.set(post.id, post))
@@ -400,7 +428,7 @@ export function CommunityFeed({ companyId, name, initialView, compose, replyTo, 
           pages.current++
         } catch (cause) {
           if (current !== request.current) return null
-          if (cause instanceof ApiError && cause.status === 401) throw cause
+          if (cause instanceof ApiError && (cause.status === 401 || cause.status === 409)) throw cause
           interrupted = true
           setMoreFailed(true)
           break
@@ -432,6 +460,7 @@ export function CommunityFeed({ companyId, name, initialView, compose, replyTo, 
       setChecking(false)
     }).catch(cause => {
       if (current !== request.current) return
+      if ((requestedView.current === "following" || requestedView.current === "mine") && denyPrivate(cause)) return
       if (composeCompany && cause instanceof ApiError && [400, 401, 403, 404].includes(cause.status)) {
         denied = true
         setChecking(true)
@@ -447,7 +476,7 @@ export function CommunityFeed({ companyId, name, initialView, compose, replyTo, 
       setPosts([])
       setDiscussion(undefined)
     }
-  }, [companyId, compose, refresh, history, initialView, replyTo, replyId, previewCompanyId, source]))
+  }, [companyId, compose, refresh, history, initialView, replyTo, replyId, previewCompanyId, source, denyPrivate]))
 
   async function more() {
     if (!cursor || busy || paging.current) return
@@ -456,7 +485,7 @@ export function CommunityFeed({ companyId, name, initialView, compose, replyTo, 
     setBusy(true)
     setMoreFailed(false)
     try {
-      const data = await forumFeed(companyId, cursor, view)
+      const data = await forumFeed(companyId, cursor, view, owner.current)
       if (current !== request.current) return
       if (!Array.isArray(data.posts) || data.nextCursor === cursor) throw new Error("分页加载失败")
       const pending = retryPosition.current
@@ -467,7 +496,9 @@ export function CommunityFeed({ companyId, name, initialView, compose, replyTo, 
       pages.current++
       setPosts(list => Array.from(new Map([...list, ...data.posts].map(item => [item.id, item])).values()))
       setCursor(data.nextCursor)
-    } catch { if (current === request.current) setMoreFailed(true) }
+    } catch (cause) {
+      if (current === request.current && !(personal && denyPrivate(cause))) setMoreFailed(true)
+    }
     finally {
       if (current === request.current) {
         paging.current = false
@@ -481,6 +512,7 @@ export function CommunityFeed({ companyId, name, initialView, compose, replyTo, 
     // refresh or sort change starts a new reading position for this entry.
     if (history.read()) history.clear()
     leftViaLink.current = false
+    setChecking(true)
     setRefresh(n => n + 1)
   }
 
@@ -512,10 +544,11 @@ export function CommunityFeed({ companyId, name, initialView, compose, replyTo, 
   const signIn = user ? undefined : (postId?: string) => login(false, postId)
   const title = replyTo ? "帖子讨论" : view === "mine" ? labels.mine : filtered ? "关注的公司动态" : companyId ? name || "公司社区" : "在场"
   if (gate) {
-    const action = gate.kind === "expired" ? "重新登录" : gate.kind === "changed" ? "刷新当前账号" :
+    const action = gate.kind === "expired" || gate.kind === "signIn" ? "重新登录" : gate.kind === "changed" ? "刷新当前账号" :
       gate.kind === "verify" ? "重新核验账号" : gate.kind === "confirm" ? "恢复草稿" : "返回讨论"
     const message = verificationError ? "暂时无法核实登录账号，请检查网络后重试。"
       : gate.kind === "expired" ? "登录已过期，本次内容未提交。"
+      : gate.kind === "signIn" ? "登录已过期，请重新登录。"
       : gate.kind === "changed" ? gate.external ? "登录账号已变更。" : "账号已变更，本次内容未提交。"
       : gate.kind === "verify" ? "暂时无法核实账号，本次内容未提交。"
       : gate.kind === "confirm" ? "已确认原账号，草稿尚未发布。"
@@ -536,7 +569,8 @@ export function CommunityFeed({ companyId, name, initialView, compose, replyTo, 
           <Text accessibilityRole="alert" style={S.name}>{message}</Text>
           {!!detail && <Text style={S.text}>{detail}</Text>}
           <Action active disabled={recovering} label={recovering ? "正在核验…" : action} onPress={() => {
-            if (gate.kind === "expired") login(!gate.target.post, gate.target.post)
+            if (gate.kind === "signIn") login()
+            else if (gate.kind === "expired") login(!gate.target.post, gate.target.post)
             else if (gate.kind === "verify" || gate.kind === "confirm") void confirmAccount()
             else leave()
           }} />
@@ -566,7 +600,7 @@ export function CommunityFeed({ companyId, name, initialView, compose, replyTo, 
         <View style={S.row}>
           <Text style={[S.name, { flexShrink: 1 }]}>公司社区</Text>
           <View style={S.row}>
-            {!checking && <FollowButton key={user} id={companyId} login={signIn} />}
+            {!checking && <FollowButton key={user} id={companyId} owner={user} login={signIn} denied={denyPrivate} />}
             <Action active disabled={checking} label={writing && user ? "收起" : !user && compose ? "登录后发帖" : "＋ 发帖"} onPress={composePost} />
           </View>
         </View>
@@ -578,7 +612,8 @@ export function CommunityFeed({ companyId, name, initialView, compose, replyTo, 
               setOutcome(status)
             }} />
         </View>}
-      </> : !filtered && !checking && <CompanyOrbit posts={posts} beforeOpen={beforeOpen} />}
+      </> : !filtered && !following && !checking && <CompanyOrbit posts={posts} initialCompany={initialCompany}
+        beforeOpen={company => beforeOpen(undefined, undefined, company)} />}
       {!checking && outcome && <ForumReceipt status={outcome} reveal={reveal} />}
       {!filtered && <View accessibilityRole="tablist" style={[S.row, { justifyContent: "flex-start", flexWrap: "wrap", gap: 20 }]}>
         {views.filter(key => !companyId || key !== "following").map(key => {
@@ -599,7 +634,9 @@ export function CommunityFeed({ companyId, name, initialView, compose, replyTo, 
           </Pressable>
         })}
       </View>}
-      {!checking && <View onLayout={event => { listTop.current = event.nativeEvent.layout.y; restoreOffset() }}>
+      {following && !checking && user && <FollowingCompanies key={user} owner={user} fromPersonal={filtered} filter={followFilter} reveal={reveal}
+        change={setFollowFilter} beforeOpen={() => beforeOpen()} denied={denyPrivate} emptyFeed={!busy && !failed && !posts.length} />}
+      {!checking && (!following || !busy || !!posts.length) && <View onLayout={event => { listTop.current = event.nativeEvent.layout.y; restoreOffset() }}>
         {posts.map(item => <ForumDiscussion owner={user} interrupted={interrupted} recovered={resumed === item.id}
           reveal={reveal} returnEditor={returnEditor}
           key={[item.companyId, item.id, user].join("/")} item={item} inCompany={!!companyId}
@@ -619,8 +656,8 @@ export function CommunityFeed({ companyId, name, initialView, compose, replyTo, 
           <Text style={S.name}>{view === "following" ? "关注你感兴趣的公司" : "查看自己发布的帖子"}</Text>
           <Text style={S.text}>{view === "following" ? "登录后，在公司社区点「关注」，有新讨论时就能在这里看到。" : "登录后可以查看自己的发帖和审核状态。"}</Text>
           <Action active label="登录" onPress={() => login()} />
-        </View> : !posts.length ? outcome !== "visible" && <View style={S.panel}>
-          <Text style={S.text}>{view === "following" ? "关注的公司还没有新讨论，去看看其他公司吧。" : companyId ? "还没有公开讨论，来分享你的工作体验吧。" : "还没有帖子，去公司社区聊聊吧。"}</Text>
+        </View> : !posts.length ? !following && outcome !== "visible" && <View style={S.panel}>
+          <Text style={S.text}>{companyId ? "还没有公开讨论，来分享你的工作体验吧。" : "还没有帖子，去公司社区聊聊吧。"}</Text>
           {!companyId && <Action label="找公司讨论" onPress={() => router.navigate("/search")} />}
         </View> : cursor && <Action label={moreFailed ? "加载失败，重试" : "更多讨论"} onPress={more} />}
     </ScrollView>

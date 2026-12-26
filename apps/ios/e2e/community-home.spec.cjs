@@ -18,7 +18,7 @@ async function home(page, { image, firstFailure = false } = {}) {
   const errors = []
   const headers = {
     "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Methods": "GET",
-    "Access-Control-Allow-Headers": "authorization, content-type, x-sinan-client",
+    "Access-Control-Allow-Headers": "authorization, content-type, x-sinan-client, x-sinan-form-owner",
   }
   page.on("pageerror", error => errors.push(error.message))
   await page.route("**/*", async route => {
@@ -108,6 +108,10 @@ test("community retry and keyboard navigation reach the last orbit and the post 
   expect(new URL(page.url()).searchParams.get("companyId")).toBe(posts.at(-1).companyId)
   await page.goBack({ waitUntil: "domcontentloaded" })
   await expect(first).toBeInViewport()
+  await expect(link(page, names.at(-1) + "社区")).toBeInViewport({ ratio: 0.99 })
+  await expect(link(page, names.at(-1) + "社区")).toBeFocused()
+  await page.keyboard.press("Shift+Tab")
+  await expect(link(page, names.at(-2) + "社区")).toBeFocused()
   await first.focus()
   await page.keyboard.press("Enter")
   await expect(page.getByText("公司社区", { exact: true })).toBeVisible()

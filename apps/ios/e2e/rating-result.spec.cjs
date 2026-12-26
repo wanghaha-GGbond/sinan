@@ -20,7 +20,7 @@ const button = (page, name) => page.getByRole("button", { name, exact: true })
 async function rating(page, summary, initial = null) {
   const headers = {
     "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Methods": "GET, PUT",
-    "Access-Control-Allow-Headers": "authorization, content-type, x-sinan-client",
+    "Access-Control-Allow-Headers": "authorization, content-type, x-sinan-client, x-sinan-form-owner",
   }
   const errors = [], writes = [], feeds = []
   let mine = initial
