@@ -1158,3 +1158,176 @@ for (const path of ["browser back", "rating back button", "account change", "rea
     expect(errors).toEqual([])
   })
 }
+
+async function expectInsideDiscussion(page, locator) {
+  await expect.poll(async () => {
+    const box = await locator.boundingBox()
+    // The fixed top bar and the three bottom tabs also cover part of the viewport.
+    return !!box && box.y >= 59 && box.y + box.height <= page.viewportSize().height - 62
+  }).toBe(true)
+}
+
+test("quoted message opens the exact reply and the original-post editor remains usable on a short screen", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 })
+  const post = {
+    id: "long-thread", companyId: id, companyName: company.name, category: "question",
+    title: "转岗之后如何调整工作内容？".repeat(5), content: "先参加培训，再进入项目。\n".repeat(240).slice(0, 3000),
+    status: "visible", authorLabel: "匿名成员", isMine: false, createdAt: company.createdAt,
+    usefulCount: 0, replyCount: 12, isUseful: false,
+  }
+  const target = {
+    id: "focus", authorLabel: "匿名成员", isMine: false, isPostAuthor: false, status: "visible",
+    content: "目标回复的第一行。\n" + "现场培训的补充说明。\n".repeat(35),
+    parent: { id: "context", excerpt: "这是两行引用的上文。".repeat(4), isPostAuthor: true },
+  }
+  const others = Array.from({ length: 11 }, (_, i) => ({
+    ...target, id: "other-" + i, content: "第 " + i + " 条。" + "先在团队中轮岗，再确认意向。".repeat(10),
+  }))
+  const notice = { id: "received", postId: post.id, replyId: target.id, kind: "reply", title: "转岗消息",
+    status: "visible", readAt: company.createdAt, createdAt: company.createdAt, feedback: null }
+  const errors = await phone(page, (url, request) => {
+    if (request.method() !== "GET") return
+    if (url.pathname === "/api/auth/me") return { json: { user: member } }
+    if (url.pathname === "/api/forum/notifications") return { json: { items: [notice], unreadCount: 0, nextCursor: null } }
+    if (url.pathname === "/api/forum/posts/" + post.id && url.searchParams.get("replyId") === target.id) {
+      return { json: { post, replies: [...others, target], focusedReply: target, myReplies: [], nextCursor: null } }
+    }
+  })
+  await page.goto("/notifications")
+  await page.getByRole("link", { name: /转岗消息/ }).click()
+  const text = page.getByText(/目标回复的第一行/)
+  await expect(text).toHaveCount(1)
+  await expectInsideDiscussion(page, text)
+  const reply = button(page, "回复原帖")
+  await expectInsideDiscussion(page, reply)
+  await button(page, "展开这条回复").click()
+  await expect(button(page, "收起这条回复")).toBeVisible()
+  await reply.click()
+  const body = page.getByLabel("回复内容", { exact: true })
+  await expect(body).toBeFocused()
+  await page.setViewportSize({ width: 320, height: 310 })
+  const draft = "这是我自己的转岗体验。".repeat(64)
+  await body.fill(draft)
+  await body.press("Enter")
+  await expect(body).toHaveValue(draft + "\n")
+  await expectInsideDiscussion(page, body)
+  await expectInsideDiscussion(page, button(page, "收起键盘"))
+  await button(page, "收起键盘").click()
+  await page.setViewportSize({ width: 320, height: 568 })
+  await expect(body).not.toBeFocused()
+  await expectInsideDiscussion(page, button(page, "提交回复"))
+  await tab(page, "我的").click()
+  await expect(button(page, "我的打分")).toBeVisible()
+  await page.goBack()
+  await expect(body).toHaveValue(draft + "\n")
+  await expect(body).not.toBeFocused()
+  await expectInsideDiscussion(page, body)
+  expect(errors).toEqual([])
+})
+
+test("company post title enters the body and tab Back restores a private draft only for its owner", async ({ page }) => {
+  let user = member
+  const errors = await phone(page, (url, request) => {
+    if (request.method() === "GET" && url.pathname === "/api/auth/me") return { json: { user } }
+  })
+  await page.goto("/community?companyId=" + id + "&compose=1")
+  const title = page.getByLabel("帖子标题", { exact: true })
+  const body = page.getByLabel("帖子正文", { exact: true })
+  const text = "仅原账号可见的培训经历。\n".repeat(180)
+  await title.fill("培训期间有带教吗")
+  await title.press("Enter")
+  await expect(body).toBeFocused()
+  await body.fill(text)
+  await tab(page, "我的").click()
+  await expect(button(page, "我的打分")).toBeVisible()
+  await page.goBack()
+  await expect(title).toHaveValue("培训期间有带教吗")
+  await expect(body).toHaveValue(text)
+  await expect(body).not.toBeFocused()
+  await expectInsideDiscussion(page, body)
+  const stored = await page.evaluate(() => JSON.stringify([history.state, localStorage, sessionStorage]))
+  expect(stored).not.toMatch(/仅原账号可见的培训经历|培训期间有带教吗/)
+  await tab(page, "我的").click()
+  await expect(button(page, "我的打分")).toBeVisible()
+  user = { ...member, id: "other" }
+  await page.goBack()
+  await expect(title).toHaveValue("")
+  await expect(body).toHaveValue("")
+  expect(errors).toEqual([])
+})
+
+test("browser Back restores the second page of messages, including late failures without a second receipt", async ({ page }) => {
+  const received = "2026-01-01T00:00:00Z"
+  const notice = { id: "second", title: "原来的消息", postId: "thread", replyId: "target",
+    kind: "reply", status: "visible", feedback: null, readAt: null, createdAt: received }
+  const reply = { id: "target", content: "目标回复内容", status: "visible", isMine: false, authorLabel: "匿名成员" }
+  let owner = "first", pages = 0, writes = 0
+  let release
+  const pending = new Promise(resolve => { release = resolve })
+  const errors = await phone(page, async (url, request) => {
+    if (url.pathname === "/api/auth/me") return { json: { user: { ...member, id: owner } } }
+    if (url.pathname === "/api/forum/notifications") {
+      if (request.method() === "PATCH") {
+        writes++
+        await pending
+        return { status: 503, json: { error: "请稍后重试" } }
+      }
+      if (owner !== "first") return { json: { items: [], unreadCount: 0, nextCursor: null } }
+      if (url.searchParams.has("cursor")) {
+        pages++
+        return { json: { items: [notice], unreadCount: 1, nextCursor: null } }
+      }
+      const items = Array.from({ length: 10 }, (_, i) => ({ ...notice, id: "first-" + i, title: "其他通知 " + i, readAt: received }))
+      return { json: { items, unreadCount: 1, nextCursor: "page-two" } }
+    }
+    if (url.pathname === "/api/forum/posts/thread") return { json: {
+      post: { id: notice.postId, companyId: id, companyName: company.name, category: "experience", title: notice.title,
+        content: "公司帖子", status: "visible", authorLabel: "匿名", isMine: true, createdAt: received,
+        usefulCount: 0, replyCount: 1, isUseful: false },
+      replies: [reply], myReplies: [], focusedReply: reply, nextCursor: null,
+    } }
+  })
+  await page.goto("/notifications")
+  await button(page, "更早的消息").click()
+  const link = page.getByRole("link", { name: /原来的消息/ })
+  const body = page.getByText(reply.content, { exact: true })
+  await link.scrollIntoViewIfNeeded()
+  try {
+    await link.click()
+    await expect(body).toBeVisible()
+    await page.goBack()
+    await expect(link).toBeInViewport()
+    expect(pages).toBe(2)
+  } finally { release() }
+  await expect(button(page, "重试标为已读")).toBeVisible()
+  await link.click()
+  await expect(body).toBeVisible()
+  owner = "another"
+  await page.goBack()
+  await expect(page.getByText(/还没有.*消息/)).toBeVisible()
+  await expect(link).toHaveCount(0)
+  expect(pages).toBe(2)
+  expect(writes).toBe(1)
+  expect(errors).toEqual([])
+})
+
+test("company details use the public breakdown without fetching the viewer's private rating", async ({ page }) => {
+  let reads = 0
+  const errors = await phone(page, url => {
+    if (url.pathname === "/api/companies/" + id) return { json: {
+      company: { ...company, ratingBreakdown: { pay_worth: 4.3, growth: 3.9, leader: null } },
+    } }
+    if (url.pathname.endsWith("/ratings")) {
+      reads++
+      return { status: 503, json: { error: "不应请求" } }
+    }
+    if (url.pathname.endsWith("/reviews")) return { json: { reviews: [], nextCursor: null } }
+  })
+  await page.goto("/company/" + id)
+  await expect(page.getByText("4.3", { exact: true })).toBeVisible()
+  await expect(page.getByText("3.9", { exact: true })).toBeVisible()
+  await expect(page.getByText("直属领导", { exact: true })).toHaveCount(0)
+  await expect(page.getByText("还没有公开的长评价")).toBeVisible()
+  expect(reads).toBe(0)
+  expect(errors).toEqual([])
+})

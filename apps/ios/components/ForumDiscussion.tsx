@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react"
-import { ActivityIndicator, Pressable, Text, View } from "react-native"
+import { ActivityIndicator, Pressable, Text, type TextInput, View } from "react-native"
 import { router } from "expo-router"
 import { ChevronDown, MessageCircle, ThumbsUp } from "lucide-react-native"
 import { useColors } from "./Appearance"
 import { Action, useDirectoryStyles } from "./DirectoryUI"
-import { ForumComposer, type ForumDrafts } from "./ForumComposer"
+import { ForumComposer, type ForumDrafts, type RevealForumField } from "./ForumComposer"
 import { draftKey, type ForumInterruption } from "../lib/forumRecovery"
 import { categories, forumThread, votePost, type ForumPost, type ForumReply } from "../lib/api"
 
@@ -22,25 +22,33 @@ function combineReplies(data: Discussion, previous: ForumReply[] = [], focus?: s
   return Array.from(new Map(items.map(reply => [reply.id, reply])).values())
 }
 
-function ReplyPanel({ reply, focused }: { reply: ForumReply; focused?: boolean }) {
+function ReplyPanel({ reply, focused, onReply }: { reply: ForumReply; focused?: boolean; onReply?: () => void }) {
   const S = useDirectoryStyles()
   const colors = useColors()
+  const [full, setFull] = useState(false)
+  const long = focused && (reply.content.length > 95 || reply.content.split("\n").length > 4)
   return <View style={[S.panel, focused && { borderLeftWidth: 3, borderLeftColor: colors.primary }]}>
-    {focused && <Text accessibilityRole="header" style={S.emphasis}>消息中的回复</Text>}
+    {focused && <View style={[S.row, { flexWrap: "wrap" }]}>
+      <Text accessibilityRole="header" style={S.emphasis}>消息中的回复</Text>
+      {onReply && <Action label="回复原帖" onPress={onReply} />}
+    </View>}
     <Text style={S.meta}>{reply.isMine ? "我" : reply.authorLabel}{reply.isPostAuthor ? " · 楼主" : ""}
       {reply.status !== "visible" ? " · " + statusLabel(reply.status) : ""}</Text>
     {reply.parent && <Text style={S.meta} numberOfLines={2}>回复「{reply.parent.excerpt}」</Text>}
-    <Text style={S.text}>{reply.content}</Text>
+    <Text style={S.text} numberOfLines={long && !full ? 4 : undefined}>{reply.content}</Text>
+    {long && <Action label={full ? "收起这条回复" : "展开这条回复"} aria-expanded={full}
+      accessibilityState={{ expanded: full }} onPress={() => setFull(value => !value)} />}
   </View>
 }
 
-export function ForumDiscussion({ owner, item, login, interrupted, recovered, update, inCompany, drafts, initial, replyId, expanded, onToggle, beforeOpen, measure }: {
+export function ForumDiscussion({ owner, item, login, interrupted, recovered, update, inCompany, drafts, initial, replyId, expanded, onToggle, beforeOpen, measure, reveal, returnEditor }: {
   owner?: string; item: ForumPost; login?: (replyTo?: string) => void
   interrupted: ForumInterruption; recovered: boolean
   update: (result: Pick<ForumPost, "usefulCount" | "isUseful">) => void
   inCompany: boolean; drafts: ForumDrafts; initial?: Discussion; replyId?: string
   expanded?: boolean; onToggle: (open: boolean) => void
   beforeOpen: () => void; measure: (y: number) => void
+  reveal: RevealForumField; returnEditor?: string
 }) {
   const S = useDirectoryStyles()
   const colors = useColors()
@@ -48,6 +56,9 @@ export function ForumDiscussion({ owner, item, login, interrupted, recovered, up
   const request = useRef(0)
   const pending = useRef(false)
   const voteLock = useRef(false)
+  const body = useRef<TextInput>(null)
+  const target = useRef<View>(null)
+  const positioned = useRef(false)
   const [replies, setReplies] = useState<ForumReply[] | undefined>(() => initial && combineReplies(initial, [], replyId))
   const [fullPost, setFullPost] = useState(false)
   const [cursor, setCursor] = useState<string | null>(null)
@@ -57,7 +68,7 @@ export function ForumDiscussion({ owner, item, login, interrupted, recovered, up
   const [voting, setVoting] = useState(false)
   const [voteError, setVoteError] = useState("")
   const visible = item.status === "visible"
-  const focused = replyId && replies?.find(reply => reply.id === replyId && (visible || reply.isMine))
+  const focused = replyId && replies?.find(reply => reply.id === replyId && (reply.status === "visible" || reply.isMine))
   const canFold = (!!replyId || recovered) && (item.title.length > 42 || item.content.length > 60 ||
     item.title.split("\n").length > 3 || item.content.split("\n").length > 3)
 
@@ -116,12 +127,14 @@ export function ForumDiscussion({ owner, item, login, interrupted, recovered, up
   }
 
   function toggle() {
+    if (open) body.current?.blur()
     onToggle(!open)
     setOpen(!open)
   }
 
   const composer = login ? <Action label="登录后回复" onPress={() => login(item.id)} />
-    : owner && <ForumComposer owner={owner} interrupted={interrupted} drafts={drafts} post={item.id} company={item.companyId} published={() => {
+    : owner && <ForumComposer owner={owner} interrupted={interrupted} drafts={drafts} post={item.id} company={item.companyId}
+      reveal={reveal} input={body} returnEditor={open ? returnEditor : undefined} published={() => {
       setNote("回复已提交，审核通过后公开。")
       void load(undefined, true)
     }} />
@@ -162,15 +175,22 @@ export function ForumDiscussion({ owner, item, login, interrupted, recovered, up
     </View>
     {!!voteError && <Text accessibilityRole="alert" style={S.error}>{voteError}</Text>}
     {replyId && open && replies && (focused
-      ? <ReplyPanel focused reply={focused} />
+      ? <View ref={target} collapsable={false} onLayout={() => {
+          if (positioned.current) return
+          positioned.current = true
+          const key = draftKey({ company: item.companyId, post: item.id })
+          if (!recovered && returnEditor !== key && !body.current?.isFocused()) reveal(target.current, undefined, 42)
+        }}>
+          <ReplyPanel focused reply={focused} onReply={visible && owner ? () => body.current?.focus() : undefined} />
+        </View>
       : <Text accessibilityLiveRegion="polite" style={S.text}>消息中的回复已删除或暂不可见。</Text>)}
     {visible && (open || replies || failed || loading) && <View style={{ display: open ? "flex" : "none", gap: 12, paddingBottom: 15 }}>
-      {recovered && composer}
-      {replies?.map(reply => reply.id !== replyId && <ReplyPanel key={reply.id} reply={reply} />)}
+      {!!note && <Text accessibilityLiveRegion="polite" style={S.emphasis}>{note}</Text>}
+      {composer}
+      {replies?.map(reply => reply.id !== replyId && (reply.status === "visible" || reply.isMine)
+        && <ReplyPanel key={reply.id} reply={reply} />)}
       {loading ? <ActivityIndicator /> : (failed || cursor) && <Action label={failed ? "重新加载回复" : "更多回复"}
         onPress={() => void load(cursor ?? undefined)} />}
-      {!!note && <Text accessibilityLiveRegion="polite" style={S.emphasis}>{note}</Text>}
-      {!recovered && composer}
     </View>}
   </View>
 }

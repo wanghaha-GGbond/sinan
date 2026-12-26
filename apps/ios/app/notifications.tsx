@@ -3,6 +3,7 @@ import { ActivityIndicator, Pressable, RefreshControl, ScrollView, Text, View } 
 import { router, useFocusEffect } from "expo-router"
 import { Bell, MailOpen, MessageCircle, ShieldCheck } from "lucide-react-native"
 import { useColors } from "../components/Appearance"
+import { createHistoryReturn } from "../lib/historyReturn"
 import { Action, useDirectoryStyles } from "../components/DirectoryUI"
 import { SolidTopbar } from "../components/SinanPrimitives"
 import { ApiError, feedbackLabels, forumInbox, getSession, markForumRead, onAccountChange, onExternalSessionChange, type ForumInbox, type ForumNotice } from "../lib/api"
@@ -65,14 +66,17 @@ function appendPage(previous: ForumInbox, page: ForumInbox) {
 }
 
 type Status = "loading" | "failed" | "guest" | "ready"
-type Receipt = "pending" | "failed" | { readAt: string }
+type Confirmation = "failed" | { readAt: string }
+type Receipt = Confirmation | Promise<Confirmation>
 type Position = { owner: string; depth: number; offset: number; receipts: Map<string, Receipt> }
+
+const inboxReturn = createHistoryReturn<Position>()
 
 function confirmed(data: ForumInbox, receipts: Map<string, Receipt>) {
   let unreadCount = data.unreadCount
   const items = data.items.map(item => {
     const receipt = receipts.get(item.id)
-    if (item.readAt || typeof receipt !== "object") return item
+    if (item.readAt || typeof receipt !== "object" || !("readAt" in receipt)) return item
     unreadCount = Math.max(0, unreadCount - 1)
     return { ...item, readAt: receipt.readAt }
   })
@@ -95,7 +99,24 @@ export default function NotificationsScreen() {
   const [moreFailed, setMoreFailed] = useState(false)
   const [readFailed, setReadFailed] = useState<string>()
 
+  // Browser Back can remount this screen before an in-flight PATCH settles.
+  // Subscribe to the existing promise, never issue a second write on return.
+  useEffect(() => {
+    let active = true
+    for (const [id, result] of receipts) {
+      if (!(result instanceof Promise)) continue
+      void result.then(confirmation => {
+        const current = position.current?.receipts
+        if (!active || current?.get(id) !== result) return
+        current.set(id, confirmation)
+        setReceipts(new Map(current))
+      })
+    }
+    return () => { active = false }
+  }, [receipts])
+
   const signOut = useCallback(() => {
+    inboxReturn.clear()
     position.current = null
     setReceipts(new Map())
     setInbox(undefined)
@@ -113,7 +134,10 @@ export default function NotificationsScreen() {
   // Recheck ownership and visibility on every return from a thread.
   const load = useCallback(async (refresh = false) => {
     const current = ++generation.current
-    if (refresh) position.current = null
+    if (refresh) {
+      position.current = null
+      inboxReturn.clear()
+    }
     locked.current = true
     setBusy(refresh ? "refresh" : undefined)
     setMoreFailed(false)
@@ -123,8 +147,12 @@ export default function NotificationsScreen() {
       const viewer = await getSession()
       if (current !== generation.current) return
       if (!viewer) return signOut()
-      const saved = !refresh && position.current?.owner === viewer.id ? position.current : null
-      if (!saved) position.current = null
+      const candidate = position.current ?? inboxReturn.read()
+      const saved = !refresh && candidate?.owner === viewer.id ? candidate : null
+      if (!saved) {
+        position.current = null
+        inboxReturn.clear()
+      }
       let data = await forumInbox()
       if (current !== generation.current) return
       let depth = 1
@@ -145,6 +173,7 @@ export default function NotificationsScreen() {
       for (const item of data.items) if (item.readAt) reads.delete(item.id)
       restore.current = saved?.offset ?? 0
       position.current = { owner: viewer.id, depth, offset: restore.current, receipts: reads }
+      inboxReturn.clear()
       setReceipts(new Map(reads))
       setInbox(data)
       setStatus("ready")
@@ -202,17 +231,13 @@ export default function NotificationsScreen() {
     locked.current = true
     const reads = saved.receipts
     if (!item.readAt && !reads.has(item.id)) {
-      reads.set(item.id, "pending")
-      const settle = (result: Receipt) => {
-        if (position.current?.receipts !== reads || reads.get(item.id) !== "pending") return
-        reads.set(item.id, result)
-        setReceipts(new Map(reads))
-      }
-      void markForumRead(item.id).then(
-        () => settle({ readAt: new Date().toISOString() }),
-        () => settle("failed"),
-      )
+      reads.set(item.id, markForumRead(item.id).then(
+        () => ({ readAt: new Date().toISOString() }),
+        () => "failed" as const,
+      ))
+      setReceipts(new Map(reads))
     }
+    inboxReturn.save({ ...saved, depth: Math.min(5, saved.depth) })
     router.push({ pathname: "/community", params: {
       replyTo: item.postId, ...(item.replyId ? { replyId: item.replyId } : {}),
     } })
@@ -248,7 +273,7 @@ export default function NotificationsScreen() {
   const subtitle = busy === "read" ? "正在更新…" : unread ? unread + " 条未读" : inbox?.items.length ? "全部已读" : undefined
   return <View style={S.screen}>
     <SolidTopbar back title="消息" subtitle={subtitle}
-      right={unread ? <Action label="全部标为已读" disabled={disabled || Array.from(receipts.values()).includes("pending")} onPress={() => void read()} /> : undefined} />
+      right={unread ? <Action label="全部标为已读" disabled={disabled || Array.from(receipts.values()).some(result => result instanceof Promise)} onPress={() => void read()} /> : undefined} />
     {status === "loading" ? <ActivityIndicator accessibilityLabel="正在加载消息" color={colors.muted} style={{ marginTop: 48 }} /> :
       <ScrollView ref={scroll} scrollEventThrottle={32} contentContainerStyle={[S.body, { paddingTop: 0, gap: 0 }]}
         onScroll={event => { if (position.current) position.current.offset = Math.max(0, event.nativeEvent.contentOffset.y) }}
@@ -269,7 +294,7 @@ export default function NotificationsScreen() {
         </View> : <>
           {readFailed === "all" && <Text accessibilityRole="alert" style={[S.error, { marginTop: 12 }]}>未能全部标为已读，请重试。</Text>}
           {inbox.items.map(item => <View key={item.id}>
-            <NoticeRow item={item} disabled={disabled} pending={receipts.get(item.id) === "pending"} onOpen={() => open(item)} onRead={() => void read(item.id)} />
+            <NoticeRow item={item} disabled={disabled} pending={receipts.get(item.id) instanceof Promise} onOpen={() => open(item)} onRead={() => void read(item.id)} />
             {!item.readAt && (readFailed === item.id || receipts.get(item.id) === "failed") && <View style={S.row}>
               <Text accessibilityRole="alert" style={[S.error, { flex: 1 }]}>未能标为已读</Text>
               <Action label="重试标为已读" disabled={disabled} onPress={() => void read(item.id)} />

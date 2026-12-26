@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useRef, useState } from "react"
+import { useCallback, useContext, useEffect, useRef, useState } from "react"
 import { ActivityIndicator, Platform, Pressable, RefreshControl, ScrollView, Text, View } from "react-native"
 import { router, useFocusEffect } from "expo-router"
 import { createHistoryReturn } from "../lib/historyReturn"
+import { TabNavigationGuard, type TabGuard } from "../lib/tabNavigation"
 import { SolidTopbar } from "./SinanPrimitives"
 import { Action, useDirectoryStyles } from "./DirectoryUI"
 import { useColors } from "./Appearance"
@@ -57,6 +58,7 @@ function FollowButton({ id, login }: { id: string; login?: () => void }) {
 
 type FeedReturn = {
   view: ForumView; pages: number; offset: number; writing: boolean
+  editor?: string
   expanded: Map<string, boolean>; anchor?: { id: string; top: number }
 }
 // A second visit to a company from the feed can itself lead to a profile.
@@ -132,6 +134,20 @@ export function CommunityFeed({ companyId, name, initialView, compose, replyTo, 
   const leftViaLink = useRef(false)
   const requestedView = useRef<ForumView>(initialView ?? "latest")
   const scroll = useRef<ScrollView>(null)
+  const guard = useContext(TabNavigationGuard)
+  const lastEditor = useRef<string | undefined>(undefined)
+  const [returnEditor, setReturnEditor] = useState<string>()
+  const movement = useRef(0)
+  const reveal = useCallback((node: View | null, editor?: string, margin = 6) => {
+    const inner = scroll.current?.getInnerViewNode()
+    if (!node || !inner) return
+    if (editor) lastEditor.current = editor
+    const current = ++movement.current
+    node.measureLayout(inner, (_x, y) => {
+      if (current !== movement.current) return
+      scroll.current?.scrollTo({ y: Math.max(0, y - margin), animated: false })
+    })
+  }, [])
   const offset = useRef(0)
   const pages = useRef(1)
   const expanded = useRef(new Map<string, boolean>())
@@ -152,6 +168,8 @@ export function CommunityFeed({ companyId, name, initialView, compose, replyTo, 
     setNote("")
     setWriting(false)
     setResumed(undefined)
+    lastEditor.current = undefined
+    setReturnEditor(undefined)
     localReturn.current = undefined
     leftViaLink.current = false
     homeReturn.clear()
@@ -234,20 +252,32 @@ export function CommunityFeed({ companyId, name, initialView, compose, replyTo, 
     }
   }
 
-  function beforeOpen(id?: string) {
+  const beforeOpen = useCallback((id?: string, editor?: string) => {
     if (checking) return
     const y = id ? rows.current.get(id) : undefined
     const anchor = id && y !== undefined && listTop.current !== undefined
       ? { id, top: listTop.current + y - offset.current } : undefined
     const position = {
-      view, writing, anchor, offset: offset.current, pages: Math.min(4, pages.current),
+      view, writing, anchor, editor, offset: offset.current, pages: Math.min(4, pages.current),
       expanded: new Map([...expanded.current].slice(-12)),
     }
     returningDrafts.set(position, { owner: user, drafts: drafts.size <= 20 ? drafts : new Map([...drafts].slice(-20)) })
     leftViaLink.current = true
     if (Platform.OS === "web") history.save(position)
     else localReturn.current = position
-  }
+  }, [checking, view, writing, user, history, drafts])
+
+  // Browser Back may recreate the tab. Reuse the existing account-checked
+  // memory handoff; never pass text or identity in navigation parameters.
+  useFocusEffect(useCallback(() => {
+    if (!guard || !user || checking || gate) return
+    const leave: TabGuard = navigate => {
+      if (drafts.size) beforeOpen(undefined, lastEditor.current)
+      navigate()
+    }
+    guard.current = leave
+    return () => { if (guard.current === leave) guard.current = null }
+  }, [guard, user, checking, gate, drafts, beforeOpen]))
 
   function restoreOffset() {
     const saved = restore.current
@@ -290,12 +320,15 @@ export function CommunityFeed({ companyId, name, initialView, compose, replyTo, 
       external.current = false
       const candidate = Platform.OS === "web" ? history.read() : localReturn.current
       const prior = candidate && returningDrafts.get(candidate)
+      setReturnEditor(undefined)
+      lastEditor.current = undefined
       if (candidate && prior && prior.owner === viewer?.id) {
         saved = candidate
         requestedView.current = saved.view
         setView(saved.view)
         setDrafts(prior.drafts)
         setWriting(saved.writing)
+        if (saved.editor && prior.drafts.has(saved.editor)) setReturnEditor(saved.editor)
       } else if (owner.current !== viewer?.id || returning) {
         if (returning) {
           requestedView.current = initialView ?? "latest"
@@ -377,6 +410,7 @@ export function CommunityFeed({ companyId, name, initialView, compose, replyTo, 
     }).finally(() => { if (current === request.current) setBusy(false) })
     return () => {
       request.current++
+      movement.current++
       setChecking(true)
       setPosts([])
       setDiscussion(undefined)
@@ -480,7 +514,7 @@ export function CommunityFeed({ companyId, name, initialView, compose, replyTo, 
     <SolidTopbar title={title} back={!!companyId || filtered} right={replyTo ? undefined : companyId
       ? <Action label="给公司打分" onPress={() => { beforeOpen(); router.push(`/company/${companyId}/ratings`) }} />
       : <Action active label="＋ 发帖" accessibilityLabel="发帖" onPress={composePost} />} />
-    <ScrollView ref={scroll} scrollEventThrottle={16} onScroll={event => {
+    <ScrollView ref={scroll} scrollEventThrottle={16} onScrollBeginDrag={() => { movement.current++ }} onScroll={event => {
       const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent
       offset.current = Math.max(0, contentOffset.y)
       // An interrupted return lands at the end of the available pages. Do
@@ -501,7 +535,8 @@ export function CommunityFeed({ companyId, name, initialView, compose, replyTo, 
           </View>
         </View>
         {!checking && user && <View style={{ display: writing ? "flex" : "none" }}>
-          <ForumComposer key={user} owner={user} interrupted={interrupted} company={companyId} drafts={drafts} published={() => {
+          <ForumComposer key={user} owner={user} interrupted={interrupted} company={companyId} drafts={drafts}
+            reveal={reveal} returnEditor={writing ? returnEditor : undefined} published={() => {
             setWriting(false)
             setNote("讨论已提交，审核通过后公开。可在「我的帖子」中查看。")
           }} />
@@ -529,6 +564,7 @@ export function CommunityFeed({ companyId, name, initialView, compose, replyTo, 
       </View>}
       {!checking && <View onLayout={event => { listTop.current = event.nativeEvent.layout.y; restoreOffset() }}>
         {posts.map(item => <ForumDiscussion owner={user} interrupted={interrupted} recovered={resumed === item.id}
+          reveal={reveal} returnEditor={returnEditor}
           key={[item.companyId, item.id, user].join("/")} item={item} inCompany={!!companyId}
           expanded={expanded.current.get(item.id)} onToggle={open => expanded.current.set(item.id, open)}
           beforeOpen={() => beforeOpen(item.id)} measure={y => { rows.current.set(item.id, y); restoreOffset() }}
