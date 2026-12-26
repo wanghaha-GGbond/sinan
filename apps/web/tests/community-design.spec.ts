@@ -451,3 +451,18 @@ test("planet drag follows a finger, releases on cancel and keeps the canvas thro
   await expect(canvas).toHaveAttribute("data-surface", "1")
   expect(await initial!.evaluate(el => el.isConnected)).toBe(true)
 })
+
+test("mobile MBTI entry scrolls to the actual panel, not just the company URL", async ({ page }) => {
+  await emptyHome(page)
+  await page.setViewportSize({ width: 375, height: 812 })
+  await page.route("**/api/companies/search**", r => r.fulfill({
+    json: { companies: [{ ...companies[0], id: "northstar-tech" }] },
+  }))
+  await page.goto("/")
+  await page.getByRole("link", { name: "字节跳动公司 MBTI" }).click()
+  await expect(page).toHaveURL("/company/northstar-tech#cbti")
+  const panel = page.getByTestId("company-cbti-panel")
+  await expect(panel.getByRole("heading", { name: "公司 MBTI" })).toBeInViewport()
+  await expect(panel.getByRole("link", { name: "补充工作方式问卷" })).toBeInViewport()
+  await expect(panel.locator("dt")).toHaveCount(4)
+})
