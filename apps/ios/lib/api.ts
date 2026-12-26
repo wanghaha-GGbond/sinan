@@ -9,6 +9,8 @@ import {
   isForumBadge,
   isForumInbox,
   isForumReadReceipt,
+  isRegistrationCodeReceipt,
+  registrationRetryAfter,
   isMyRatingsPage,
   isCompanyRatingResult,
   confirmsRating,
@@ -50,7 +52,7 @@ const FINGERPRINT_KEY = "sinan.reporter.fingerprint"
 export class ApiError extends Error {
   status: number
 
-  constructor(message: string, status: number) {
+  constructor(message: string, status: number, readonly retryAfter?: number) {
     super(message)
     this.name = "ApiError"
     this.status = status
@@ -163,7 +165,10 @@ async function request<T>(
       if (response.status === 401 && sessionToken !== undefined) {
         throw new SessionChangedError(token === await getToken() ? "expired" : "changed")
       }
-      if (response.status === 429) throw new ApiError("操作频繁，请稍后再试", 429)
+      if (response.status === 429) {
+        const retry = path === "/api/auth/register-code" ? registrationRetryAfter(response.headers.get("Retry-After")) : undefined
+        throw new ApiError("操作频繁，请稍后再试", 429, retry)
+      }
       if (response.status >= 500 && !/[一-鿿]/.test(message)) throw new ApiError("服务暂时不可用，请稍后重试", response.status)
       if (path === "/api/auth/login" && /credentials/i.test(message)) throw new ApiError("账号或密码不正确，请重新输入", response.status)
       throw new ApiError(message || `请求失败 (${response.status})`, response.status)
@@ -216,9 +221,9 @@ export function getMyRatings(cursor?: string) {
 }
 
 export async function requestRegistrationCode(email: string, inviteCode?: string) {
-  return request<{ message: string; retryAfter: number }>("/api/auth/register-code", {
+  return request("/api/auth/register-code", {
     method: "POST", body: JSON.stringify({ email, inviteCode }),
-  })
+  }, isRegistrationCodeReceipt)
 }
 
 export async function register(input: { email: string; verificationCode: string; password: string; inviteCode?: string }) {

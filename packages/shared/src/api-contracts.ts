@@ -16,6 +16,24 @@ export type AuthApiResponse = {
   token?: string
 }
 
+export type RegistrationCodeReceipt = { message: string; retryAfter: number }
+
+export function isRegistrationCodeReceipt(value: unknown, status: number): value is RegistrationCodeReceipt {
+  return status === 202 && isRecord(value) && !("error" in value) &&
+    isString(value.message) && !!value.message.trim() &&
+    isNumber(value.retryAfter) && Number.isSafeInteger(value.retryAfter) &&
+    value.retryAfter > 0 && value.retryAfter <= 3600
+}
+
+// The registration endpoint returns Retry-After in seconds. Fall back to
+// its normal resend interval when a proxy omits that header.
+export function registrationRetryAfter(header: string | null) {
+  const raw = header?.trim()
+  if (!raw || !/^\d+$/.test(raw)) return 60
+  const seconds = Number(raw)
+  return seconds > 0 ? Math.min(seconds, 3600) : 60
+}
+
 export type FollowedCompany = { id: string; name: string; shortName: string | null }
 export type ForumFollows = { companyIds: string[]; companies?: FollowedCompany[] }
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
