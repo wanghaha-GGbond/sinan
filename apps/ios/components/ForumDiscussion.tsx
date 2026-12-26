@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react"
 import { ActivityIndicator, Pressable, Text, type TextInput, View } from "react-native"
-import { router } from "expo-router"
+import { Link } from "expo-router"
 import { ChevronDown, MessageCircle, ThumbsUp } from "lucide-react-native"
 import { useColors } from "./Appearance"
+import { CompanyMark } from "./CompanyMark"
 import { Action, useDirectoryStyles } from "./DirectoryUI"
 import { ForumComposer, ForumReceipt, type ForumDrafts, type ForumOutcome, type RevealForumField } from "./ForumComposer"
 import { draftKey, type ForumInterruption } from "../lib/forumRecovery"
@@ -148,16 +149,20 @@ export function ForumDiscussion({ owner, item, login, interrupted, recovered, up
       }} />
 
   return <View onLayout={event => measure(event.nativeEvent.layout.y)}
-    style={{ gap: 9, paddingTop: 16, paddingBottom: 6, borderTopColor: colors.borderSoft, borderTopWidth: 1 }}>
+    style={{ gap: 4, paddingTop: 2, paddingBottom: 6, borderTopColor: colors.borderSoft, borderTopWidth: 1 }}>
     <View style={S.row}>
-      <Pressable style={{ flexShrink: 1 }} accessibilityRole="link" hitSlop={8} onPress={() => {
-        beforeOpen()
-        if (inCompany) router.push(`/company/${item.companyId}`)
-        else router.push({ pathname: "/community", params: { companyId: item.companyId, name: item.companyName } })
-      }}>
-        <Text numberOfLines={1} style={S.emphasis}>{inCompany ? "公司档案" : item.companyName} ›</Text>
-      </Pressable>
-      <Text style={S.meta}>{categories[item.category]} · {new Date(item.createdAt).toLocaleDateString("zh-CN")}</Text>
+      <Link push asChild href={inCompany ? `/company/${item.companyId}` :
+        { pathname: "/community", params: { companyId: item.companyId, name: item.companyName } }}>
+        <Pressable accessibilityRole="link" accessibilityLabel={inCompany ? "公司档案 ›" : item.companyName + " ›"}
+          accessibilityHint={inCompany ? "查看公司档案" : "打开公司社区"}
+          style={{ flex: 1, minWidth: 44, minHeight: 44, justifyContent: "center" }} onPress={() => beforeOpen()}>
+          {({ pressed }) => <View style={[S.row, { justifyContent: "flex-start", opacity: pressed ? 0.65 : 1 }]}>
+            {!inCompany && <CompanyMark id={item.companyId} name={item.companyName} />}
+            <Text numberOfLines={2} style={[S.emphasis, { flexShrink: 1 }]}>{inCompany ? "公司档案" : item.companyName} ›</Text>
+          </View>}
+        </Pressable>
+      </Link>
+      <Text style={[S.meta, { maxWidth: "52%", textAlign: "right" }]}>{categories[item.category]} · {new Date(item.createdAt).toLocaleDateString("zh-CN")}</Text>
     </View>
     <Pressable accessibilityRole="button" aria-expanded={canFold ? fullPost : open} accessibilityState={{ expanded: canFold ? fullPost : open }} style={{ gap: 7 }}
       onPress={canFold ? () => setFullPost(full => !full) : toggle}>

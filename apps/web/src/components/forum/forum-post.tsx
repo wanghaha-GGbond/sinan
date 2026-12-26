@@ -25,7 +25,7 @@ export function ForumByline({ post, topicHref, embedded }: { post: ForumPost; to
   return <div className="forum-byline">
     {embedded ? author : <Link className="forum-author" prefetch={false} href={`/company/${post.companyId}/community`}
       title={`进入${post.companyName}论坛`}>
-      <CompanyLogo company={{ id: post.companyId, name: post.companyName }} className="forum-avatar" />
+      <CompanyLogo decorative company={{ id: post.companyId, name: post.companyName }} className="forum-avatar" />
       <span className="min-w-0">
         <b className="block truncate">{post.companyName}<span className="sr-only">论坛</span></b>
         {author}

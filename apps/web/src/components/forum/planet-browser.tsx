@@ -1,6 +1,6 @@
 "use client"
 
-import { useRef, useState } from "react"
+import { useId, useRef, useState } from "react"
 import Link from "next/link"
 import { ArrowUpRight, ChevronLeft, ChevronRight, MessageCircle } from "lucide-react"
 import { CompanyLogo } from "@/components/company/company-logo"
@@ -38,17 +38,17 @@ export function usePlanetOrbit({ companies, posts, selected, category, scope }: 
   const index = rooms.findIndex(r => (r.companyId || r.category) === (choice || selected || category))
   const cursor = index >= 0 ? index : 0
   const room = rooms[cursor]
-  function move(by: number) {
+  function move(by: number, absolute = false) {
     // A late company response can insert planets between the last two stops.
     const from = room.companyId || room.category || ""
-    if (current?.from && current.step === -by && current.choice === from &&
+    if (!absolute && current?.from && current.step === -by && current.choice === from &&
         rooms.some(r => (r.companyId || r.category) === current.from)) {
       setNavigation({ scope, choice: current.from })
       return
     }
     const next = rooms[(cursor + by + rooms.length) % rooms.length]
     const to = next.companyId || next.category || ""
-    setNavigation({ scope, choice: to, from, step: by })
+    setNavigation(absolute ? { scope, choice: to } : { scope, choice: to, from, step: by })
   }
   const matches = visible.filter(p => room.companyId ? p.companyId === room.companyId : p.category === room.category)
   const entries = matches.slice(0, 2)
@@ -56,48 +56,57 @@ export function usePlanetOrbit({ companies, posts, selected, category, scope }: 
   const href = room.companyId ? "/community?companyId=" + encodeURIComponent(room.companyId) : "/community?category=" + room.category
   const open = selected === room.companyId && Boolean(selected) || !selected && category === room.category
   const target = open ? "/community" : href
-  return { room, move, cursor, entries, nearby, open, target, scope }
+  return { room, move, cursor, entries, nearby, open, target, scope, last: rooms.length - 1 }
 }
 
 export function PlanetBrowser({ orbit }: { orbit: ReturnType<typeof usePlanetOrbit> }) {
-  const { room, move, cursor, entries, nearby, open, target, scope } = orbit
-  const touch = useRef<React.Touch | null>(null)
+  const { room, move, cursor, entries, nearby, open, target, scope, last } = orbit
+  const helpId = useId()
+  const touch = useRef<{ start: React.Touch; quiet: boolean } | null>(null)
   function release(stage: HTMLDivElement) {
     touch.current = null
     delete stage.dataset.dragging
     stage.style.removeProperty("--drift")
   }
   return <section className="os-space" aria-label="星球探索" onKeyDown={event => {
-    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
-    if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return
+    if (event.defaultPrevented || event.nativeEvent.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
+    const step = event.key === "ArrowLeft" ? -1 : event.key === "ArrowRight" ? 1 :
+      event.key === "Home" ? -cursor : event.key === "End" ? last - cursor : null
+    if (step === null) return
     event.preventDefault()
+    if (!step) return
     // Satellites are replaced on every turn. Keep keyboard focus in the orbit.
     if ((event.target as HTMLElement).closest(".os-node")) {
-      event.currentTarget.querySelector<HTMLAnchorElement>(".os-orb")?.focus()
+      event.currentTarget.querySelector<HTMLAnchorElement>(".os-orb")?.focus({ preventScroll: true })
     }
-    move(event.key === "ArrowLeft" ? -1 : 1)
+    move(step, event.key === "Home" || event.key === "End")
   }}>
+    <span id={helpId} className="sr-only">左右方向键切换星球，Home 和 End 跳到首尾。</span>
     <div className="os-stage"
       onTouchStart={event => {
         release(event.currentTarget)
-        if (event.touches.length === 1) touch.current = event.touches[0]
+        if (event.touches.length === 1) touch.current = {
+          start: event.touches[0],
+          quiet: window.matchMedia("(prefers-reduced-motion: reduce), (forced-colors: active)").matches,
+        }
       }}
       onTouchMove={event => {
-        const start = touch.current
-        if (!start) return
+        if (!touch.current) return
+        const { start, quiet } = touch.current
         const finger = event.touches[0]
+        if (event.touches.length !== 1 || finger.identifier !== start.identifier) return release(event.currentTarget)
         const dx = finger.clientX - start.clientX
         const dy = finger.clientY - start.clientY
         if (Math.abs(dy) >= 38) return release(event.currentTarget)
-        if (Math.abs(dx) < 5 && !event.currentTarget.dataset.dragging) return
+        if (quiet || (Math.abs(dx) < 5 && !event.currentTarget.dataset.dragging)) return
         event.currentTarget.dataset.dragging = "true"
         event.currentTarget.style.setProperty("--drift", 32 * Math.tanh(dx / 95) + "px")
       }}
       onTouchCancel={event => release(event.currentTarget)}
       onTouchEnd={event => {
-        const a = touch.current, b = event.changedTouches[0]
+        const a = touch.current?.start, b = event.changedTouches[0]
         release(event.currentTarget)
-        if (a && b && Math.abs(b.clientX - a.clientX) > 55 && Math.abs(b.clientY - a.clientY) < 38) move(b.clientX < a.clientX ? 1 : -1)
+        if (a && b && a.identifier === b.identifier && Math.abs(b.clientX - a.clientX) > 55 && Math.abs(b.clientY - a.clientY) < 38) move(b.clientX < a.clientX ? 1 : -1)
       }}>
       <svg className="os-traces" viewBox="0 0 512 440" fill="none" aria-hidden="true">
         <g stroke="currentColor" strokeWidth=".65">
@@ -107,7 +116,7 @@ export function PlanetBrowser({ orbit }: { orbit: ReturnType<typeof usePlanetOrb
         </g>
         <g fill="currentColor">{Array.from({length:83}, (_, j) => <circle key={j} cx={12+(j*317%489)} cy={14+(j*j*47%411)} r={j%8===0?1.36:.7} opacity={.25+(j%5)*.15}/>)}</g>
       </svg>
-      <Link className="os-orb" href={target} prefetch={false} aria-label={open ? "返回全部讨论" : "进入" + room.name + "星球"}>
+      <Link className="os-orb" aria-describedby={helpId} aria-keyshortcuts="ArrowLeft ArrowRight Home End" href={target} prefetch={false} aria-label={open ? "返回全部讨论" : "进入" + room.name + "星球"}>
         <Sphere id={cursor%12}/>
       </Link>
       {entries.map((post, i) => <Link key={post.id} aria-label={(room.companyId ? forumCategories[post.category] : post.companyName) + " · " + post.authorLabel + "：" + post.title} className={"os-node os-n"+i} href={threadHref(post.id, scope)} prefetch={false}>
@@ -115,13 +124,13 @@ export function PlanetBrowser({ orbit }: { orbit: ReturnType<typeof usePlanetOrb
         <span><b>{room.companyId ? forumCategories[post.category] : post.companyName}</b><small>{post.title}</small></span>
       </Link>)}
       {nearby.map((c, i) => <Link key={c.companyId} className={"os-node os-n"+(entries.length+i)} href={"/community?companyId="+c.companyId} prefetch={false} aria-label={"进入"+c.name+"公司论坛"}>
-        <CompanyLogo company={c.logo} className="satellite"/>
+        <CompanyLogo decorative company={c.logo} className="satellite"/>
         <span><b>{c.name}</b><small>公司讨论</small></span>
       </Link>)}
     </div>
     <div className="os-dial">
       <button type="button" aria-label="上一颗星球" onClick={()=>move(-1)}><ChevronLeft/></button>
-      <Link className="os-name" aria-live="polite" href={target} prefetch={false}>
+      <Link className="os-name" aria-live="polite" aria-atomic="true" href={target} prefetch={false}>
         <b key={room.companyId || room.category}>{room.name}</b><span>{open ? "返回全部讨论" : room.companyId ? "进入公司讨论" : "进入话题讨论"}<ArrowUpRight aria-hidden /></span>
       </Link>
       <button type="button" aria-label="下一颗星球" onClick={()=>move(1)}><ChevronRight/></button>

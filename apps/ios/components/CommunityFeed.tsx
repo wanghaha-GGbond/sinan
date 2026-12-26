@@ -580,7 +580,7 @@ export function CommunityFeed({ companyId, name, initialView, compose, replyTo, 
         </View>}
       </> : !filtered && !checking && <CompanyOrbit posts={posts} beforeOpen={beforeOpen} />}
       {!checking && outcome && <ForumReceipt status={outcome} reveal={reveal} />}
-      {!filtered && <View accessibilityRole="tablist" style={[S.row, { justifyContent: "flex-start", gap: 20 }]}>
+      {!filtered && <View accessibilityRole="tablist" style={[S.row, { justifyContent: "flex-start", flexWrap: "wrap", gap: 20 }]}>
         {views.filter(key => !companyId || key !== "following").map(key => {
           const active = view === key
           return <Pressable key={key} accessibilityRole="tab" aria-selected={active} accessibilityState={{ selected: active }}
@@ -610,8 +610,9 @@ export function CommunityFeed({ companyId, name, initialView, compose, replyTo, 
             setPosts(list => list.map(post => post.id === item.id ? { ...post, ...result } : post))
           }} />)}
       </View>}
-      {busy ? <ActivityIndicator color={colors.muted} /> : failed ? <View style={{ gap: 12 }}>
-        {replyTo && <Text accessibilityRole="alert" style={S.text}>{failed === "missing" ? "帖子已删除或暂不可见。" : "帖子暂时加载失败，请重试。"}</Text>}
+      {busy ? <ActivityIndicator accessibilityLabel={replyTo ? "正在加载帖子" : "正在加载讨论"} color={colors.muted} /> : failed ? <View style={{ gap: 12 }}>
+        <Text accessibilityRole="alert" style={S.text}>{!replyTo ? "讨论暂时加载失败，请重试。" :
+          failed === "missing" ? "帖子已删除或暂不可见。" : "帖子暂时加载失败，请重试。"}</Text>
         <Action label={replyTo ? "重试加载帖子" : "重新加载社区"} onPress={() => setRefresh(n => n+1)} />
       </View> :
         personal && !user ? <View style={S.panel}>
