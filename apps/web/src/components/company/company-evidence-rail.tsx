@@ -1,3 +1,4 @@
+import { isCode, planets } from "@/lib/cbti-atlas"
 import Link from "next/link"
 import { ArrowUpRight, BrainCircuit, ShieldCheck } from "lucide-react"
 
@@ -30,7 +31,7 @@ export function CompanyEvidenceRail({ company }: { company: CompanyListItem }) {
           </h2>
           <span className="rounded-full bg-foreground px-3 py-1 font-mono text-xs font-semibold tracking-widest text-background">{company.cbti?.code ?? "CBTI"}</span>
         </div>
-        <p className="mt-3 font-medium">{company.cbti?.title ?? (progress?.tied ? "意见相持，暂不定型" : "这家公司，做事是什么风格？")}</p>
+        <p className="mt-3 font-medium">{isCode(company.cbti?.code) ? planets[company.cbti.code][2] : company.cbti?.title ?? (progress?.tied ? "意见相持，暂不定型" : "这家公司，做事是什么风格？")}</p>
         <dl className="mt-3 grid grid-cols-2 gap-2">
           {axes.map(([key, label, options]) => {
             const value = company.cbti?.axes[key]
@@ -49,6 +50,10 @@ export function CompanyEvidenceRail({ company }: { company: CompanyListItem }) {
         <Link href={`/submit/review?companyId=${encodeURIComponent(company.id)}&questionnaire=1`}
           className="mt-4 inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-full bg-foreground px-3 text-sm font-semibold text-background">
           补充工作方式问卷 <ArrowUpRight aria-hidden size={15} />
+        </Link>
+        <Link href={`/cbti?company=${encodeURIComponent(company.id)}`}
+          className="flex min-h-11 items-center justify-center gap-2 text-sm font-medium hover:underline">
+          测我的工作人格与匹配度 <ArrowUpRight aria-hidden size={15} />
         </Link>
       </section>
       <CompanyIdentityFacts company={company} />

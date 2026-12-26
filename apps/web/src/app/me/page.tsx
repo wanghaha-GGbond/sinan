@@ -190,6 +190,9 @@ export default function MePage() {
               {workRecordsRequested ? "登录后记录今天" : "登录 / 注册"}
             </Link>
           </WebButton>
+          <WebButton asChild variant="secondary" className="mt-3 w-full">
+            <Link href="/cbti">测测我的工位人设</Link>
+          </WebButton>
         </WebSurface>
       </section>
     )
@@ -414,6 +417,7 @@ function MeContent({
 
       {pulseEnabled ? <MyWorkRecords /> : null}
       <nav aria-label="我的社区" className="flex flex-wrap gap-2 text-sm">
+        <WebButton asChild variant="secondary"><Link href="/cbti">我的工作人格</Link></WebButton>
         <WebButton asChild variant="secondary"><Link href="/me/notifications">消息与审核结果</Link></WebButton>
         <WebButton asChild variant="secondary"><Link href="/community?feed=mine">我的帖子</Link></WebButton>
         <WebButton asChild variant="secondary"><Link href="/community?feed=following">关注的公司动态</Link></WebButton>
