@@ -53,7 +53,17 @@ async function ratingFixture(page: Page) {
     id,
     path: `/company/${id}/ratings`,
     writes,
-    login() { user = "local-test-user" },
+    login(id = "local-test-user") { user = id },
+    async signIn(id = "local-test-user") {
+      await page.route("**/api/auth/login", route => {
+        user = id
+        return route.fulfill({ json: { user: { id: user, role: "user" } } })
+      })
+      await page.locator("#login-email").fill("reader@example.test")
+      await page.locator("#login-password").fill("only-for-local-tests")
+      await page.locator('form button[type="submit"]').click()
+      await expect(page).toHaveURL(url => url.pathname === this.path)
+    },
     retry() { fail = false },
   }
 }
@@ -68,14 +78,14 @@ test("rating draft survives cancelling login and requires consent on sign-in", a
   await stars.click()
   const login = page.getByRole("link", { name: "登录后打分" })
   await login.click()
-  await expect(page).toHaveURL(url => url.pathname === "/login" && url.searchParams.get("next") === fixture.path)
+  await expect(page).toHaveURL(url => url.pathname === "/login" && !!url.searchParams.get("next")?.startsWith(fixture.path + "?draft="))
+  expect(await page.evaluate(() => JSON.stringify([sessionStorage, localStorage, history.state]))).not.toContain("current_employee")
   await page.goBack()
   await expect(role).toHaveAttribute("aria-pressed", "true")
   await expect(stars).toHaveAttribute("aria-pressed", "true")
   await login.click()
   await expect(page).toHaveURL(/\/login\?/)
-  fixture.login()
-  await page.goto(fixture.path)
+  await fixture.signIn()
   await expect(role).toHaveAttribute("aria-pressed", "false")
   await page.getByRole("button", { name: "恢复草稿" }).click()
   await expect(stars).toHaveAttribute("aria-pressed", "true")
@@ -169,4 +179,76 @@ test("a mismatched success response keeps choices and never claims a vote was sa
   await expect(page.getByRole("button", { name: "总体评分 4 星" })).toHaveAttribute("aria-pressed", "true")
   await expect(page.getByRole("heading", { name: "你的打分已计入" })).toHaveCount(0)
   expect(writes).toBe(1)
+})
+
+for (const same of [true, false]) test(`expired rating requires confirmation and cannot resume under ${same ? "the same account without consent" : "another account"}`, async ({ page }) => {
+  const fixture = await ratingFixture(page)
+  fixture.login()
+  await page.setViewportSize({ width: 320, height: 650 })
+  const previous = { role: "former_employee", stars: 3, dimensions: { pay_worth: 4, growth: 4, leader: 3, overtime_truth: 2, promise_delivery: 5 } }
+  const writes: unknown[] = []
+  await page.route("**/api/companies/*/ratings", route => {
+    if (route.request().method() === "PUT") {
+      const mine = route.request().postDataJSON()
+      writes.push(mine)
+      if (writes.length === 1) return route.fulfill({ status: 401, json: { error: "请重新登录" } })
+      return route.fulfill({ json: { mine, summary: { count: 1, stars: mine.stars } } })
+    }
+    const mine = writes.length ? null : previous
+    return route.fulfill({ json: { mine, summary: { count: 1, stars: 3 } } })
+  })
+  await page.goto(fixture.path)
+  const star = page.getByRole("button", { name: "总体评分 4 星" })
+  await star.click()
+  await page.getByRole("button", { name: "更新打分" }).click()
+  await expect(page.getByText("登录后继续给公司打分", { exact: true })).toBeVisible()
+  expect(await page.evaluate(() => JSON.stringify([sessionStorage, localStorage, history.state, location.href]))).not.toContain("former_employee")
+  await fixture.signIn(same ? undefined : "replacement")
+  await expect(star).toHaveAttribute("aria-pressed", "false")
+  const restore = page.getByRole("button", { name: "恢复草稿" })
+  expect(writes).toHaveLength(1)
+  if (!same) {
+    await expect(restore).toHaveCount(0)
+    await expect(page.getByRole("button", { name: "前员工" })).toHaveAttribute("aria-pressed", "false")
+    return
+  }
+  await restore.click()
+  await expect(star).toHaveAttribute("aria-pressed", "true")
+  await expect(page.getByRole("button", { name: "前员工" })).toHaveAttribute("aria-pressed", "true")
+  expect(writes).toHaveLength(1)
+  await page.getByRole("button", { name: "提交打分" }).click()
+  await expect(page.getByRole("heading", { name: "你的打分已计入" })).toBeVisible()
+  expect(writes).toHaveLength(2)
+  expect(writes[0]).toEqual(writes[1])
+})
+
+test("a late 401 from a previous account cannot interrupt the new session", async ({ page }) => {
+  const fixture = await ratingFixture(page)
+  fixture.login()
+  const mine = { role: "intern", stars: 3, dimensions: { pay_worth: 4, growth: 4, leader: 3, overtime_truth: 2, promise_delivery: 5 } }
+  let release!: () => void
+  const hold = new Promise<void>(resolve => { release = resolve })
+  let switched = false
+  await page.route("**/api/companies/*/ratings", async route => {
+    if (route.request().method() === "PUT") {
+      await hold
+      return route.fulfill({ status: 401, json: { error: "请重新登录" } })
+    }
+    return route.fulfill({ json: { mine: switched ? null : mine, summary: { count: 1, stars: 3 } } })
+  })
+  await page.goto(fixture.path)
+  const started = page.waitForRequest(r => r.method() === "PUT")
+  await page.getByRole("button", { name: "更新打分" }).click()
+  await started
+  switched = true
+  fixture.login("replacement")
+  await page.evaluate(() => window.dispatchEvent(new StorageEvent("storage", { key: "sinan.web.session-change", newValue: "refresh" })))
+  await expect(page.getByRole("button", { name: "提交打分" })).toBeVisible()
+  const done = page.waitForResponse(r => r.status() === 401 && r.request().method() === "PUT")
+  release()
+  await done
+  await page.getByRole("button", { name: "在职员工" }).click()
+  await expect(page.getByRole("button", { name: "在职员工" })).toHaveAttribute("aria-pressed", "true")
+  await expect(page).toHaveURL(url => url.pathname === fixture.path)
+  await expect(page.getByRole("button", { name: "恢复草稿" })).toHaveCount(0)
 })

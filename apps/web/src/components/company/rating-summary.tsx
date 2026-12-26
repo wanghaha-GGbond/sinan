@@ -7,11 +7,11 @@ import { REVIEW_RATING_LABELS, type ReviewRatingDimensions } from "@/lib/review-
 export const dimensions = Object.keys(REVIEW_RATING_LABELS) as (keyof ReviewRatingDimensions)[]
 export type Rating = { role: string; stars: number; dimensions: ReviewRatingDimensions }
 
-export function useCompanyRating(id: string, viewer: string | undefined, loading: boolean) {
+export function useCompanyRating(id: string, viewer: string | undefined) {
   const key = ["company-rating", id, viewer]
   const endpoint = `/api/companies/${encodeURIComponent(id)}/ratings`
   const query = useQuery<CompanyRatingResult>({
-    queryKey: key, enabled: !loading, staleTime: 0, retry: false,
+    queryKey: key, staleTime: 0, retry: false,
     queryFn: async ({ signal }) => {
       const response = await fetch(endpoint, { cache: "no-store", signal })
       if (!response.ok) throw new Error("评分暂时无法加载")

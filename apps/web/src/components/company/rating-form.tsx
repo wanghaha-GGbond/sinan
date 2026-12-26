@@ -4,7 +4,8 @@ import { confirmsRating } from "@sinan/shared"
 import { formHeaders } from "@/lib/form-owner"
 import { useEffect, useRef, useState } from "react"
 import Link from "next/link"
-import { useRouter } from "next/navigation"
+import { useRouter, useSearchParams } from "next/navigation"
+import { createDraftHandoff } from "@/components/forum/draft-handoff"
 import { useQueryClient } from "@tanstack/react-query"
 import { CircleCheck, Loader2, Star, ShieldCheck } from "lucide-react"
 import { WebButton } from "@/components/ui/web-button"
@@ -55,36 +56,39 @@ function Stars({ label, value, change, large }: { label: string; value: number; 
   </div>
 }
 
+const handoff = createDraftHandoff<{ input: Rating; viewer?: string }>("rating")
+
 export function RatingForm({ id }: { id: string }) {
-  const { user, loading } = useAuth()
-  return <RatingEditor key={id + (user?.id ?? "guest")} id={id} viewer={user?.id} loading={loading} />
+  const { user, loading, refresh, sessionUnavailable } = useAuth()
+  const [switched, setSwitched] = useState(false)
+  if (loading) return <p role="status" className="py-8">正在核验账号…</p>
+  if (sessionUnavailable) return <p role="alert" className="py-6">
+    暂时无法核验账号。<button className="min-h-11 px-2 underline" onClick={() => void refresh()}>重新核验</button>
+  </p>
+  return <>
+    {switched && <p className="mb-3 text-sm" role="alert">登录账号已切换，旧账号的选择未提交。请重新确认打分。</p>}
+    <RatingEditor key={id + (user?.id ?? "guest")} id={id} viewer={user?.id} onSwitch={setSwitched} />
+  </>
 }
 
-function RatingEditor({ id, viewer, loading }: { id: string; viewer?: string; loading: boolean }) {
+function RatingEditor({ id, viewer, onSwitch }: { id: string; viewer?: string; onSwitch: (changed: boolean) => void }) {
   const path = "/company/" + id
   const client = useQueryClient()
-  const { query, key, endpoint } = useCompanyRating(id, viewer, loading)
-  const draft = "rating-before-login:" + id
+  const { clearSession, refresh } = useAuth()
+  const { query, key, endpoint } = useCompanyRating(id, viewer)
+  const nonce = useSearchParams().get("draft")
   const [initial] = useState(() => {
-    if (typeof window === "undefined") return null
-    try {
-      const value = JSON.parse(sessionStorage.getItem(draft) || "null")
-      const saved = value?.input
-      const valid = (n: number) => Number.isInteger(n) && n >= 0 && n <= 5
-      if (value?.expires > Date.now() && (!value.viewer || value.viewer === viewer) &&
-          saved?.dimensions && valid(saved.stars) && (saved.role === "" || roles.some(([role]) => role === saved.role)) &&
-          dimensions.every(key => valid(saved.dimensions[key] ?? 0))) {
-        return { input: saved as Rating, needsConfirmation: Boolean(viewer && !value.viewer) }
-      }
-    } catch { /* Storage may be disabled. */ }
-    return null
+    const value = handoff.read(client, id, viewer, nonce)
+    return value && (!value.viewer || value.viewer === viewer) ? value : undefined
   })
-  const [pendingDraft, setPendingDraft] = useState(Boolean(initial?.needsConfirmation))
-  const [input, setInput] = useState<Rating | null>(initial && !initial.needsConfirmation ? initial.input : null)
+  const [pendingDraft, setPendingDraft] = useState(Boolean(initial && viewer))
+  const [input, setInput] = useState<Rating | null>(!viewer && initial ? initial.input : null)
   const [restored, setRestored] = useState(Boolean(input))
   useEffect(() => {
-    if (!loading && !pendingDraft && initial) try { sessionStorage.removeItem(draft) } catch { /* optional */ }
-  }, [loading, pendingDraft, initial, draft])
+    // Older clients persisted choices here. Never import them into another session.
+    try { sessionStorage.removeItem("rating-before-login:" + id) } catch { /* Storage disabled. */ }
+    if (initial || (viewer && nonce)) handoff.discard(id)
+  }, [id, initial, nonce, viewer])
   const editor = useRef<HTMLElement>(null)
   const [busy, setBusy] = useState(false)
   const [saved, setSaved] = useState(false)
@@ -100,17 +104,15 @@ function RatingEditor({ id, viewer, loading }: { id: string; viewer?: string; lo
   const completed = dimensions.filter(k => form.dimensions[k]).length
   const missing = !form.role ? "你的身份" : !form.stars ? "总体评分" : dimensions.find(k => !form.dimensions[k])
   function update(next: Rating) {
+    onSwitch(false)
     setError("")
     setPendingDraft(false)
     setRestored(false)
     setInput(next)
   }
   const login = withNext("/login", path + "/ratings")
-  function saveDraft() {
-    try {
-      if (input) sessionStorage.setItem(draft, JSON.stringify({ input, viewer, expires: Date.now() + 900_000 }))
-      else sessionStorage.removeItem(draft)
-    } catch { /* Storage may be disabled. */ }
+  function loginWithDraft(rating: Rating) {
+    return handoff.login(client, id, new URL(path + "/ratings", location.origin), { input: rating, viewer })
   }
   async function submit() {
     if (busy) return
@@ -123,13 +125,26 @@ function RatingEditor({ id, viewer, loading }: { id: string; viewer?: string; lo
     }
     setError("")
     setBusy(true)
+    const cache = client.getQueryCache()
+    const request = cache.find({ queryKey: key, exact: true })
+    const current = () => editor.current && request && cache.find({ queryKey: key, exact: true }) === request
     try {
       const response = await fetch(endpoint, { method: "PUT", headers: formHeaders(viewer), body: JSON.stringify(form) })
+      // A delayed response must not sign a newer session out or hijack navigation.
+      if (!current()) return
       if (response.status === 401) {
-        saveDraft()
-        return router.push(login)
+        clearSession()
+        router.replace(loginWithDraft(form))
+        return
+      }
+      if (response.status === 409) {
+        onSwitch(true)
+        client.clear()
+        void refresh()
+        return
       }
       const result = await response.json()
+      if (!current()) return
       if (!response.ok) return setError(response.status === 429 ? "操作频繁，请稍后再试" : result.error || "打分未保存，请重试")
       if (!confirmsRating(result, form)) return setError("未能确认打分结果，请先核对我的打分。")
       client.setQueryData(key, result)
@@ -157,7 +172,7 @@ function RatingEditor({ id, viewer, loading }: { id: string; viewer?: string; lo
           <ShieldCheck className="mt-0.5 size-4 shrink-0" aria-hidden />只公开汇总分数，账号和任职身份不公开。
         </p>
         {pendingDraft && initial && <div className="mt-3 rounded-lg border border-border px-3 pt-3 text-sm">
-          <p>此标签页有登录前的草稿，是否继续？</p>
+          <p>{initial.viewer ? "上次登录已过期，是否恢复你刚才的打分？" : "此标签页有登录前的草稿，是否继续？"}</p>
           <div className="flex gap-5">
             <button type="button" className="min-h-11 font-semibold underline" onClick={() => {
               setPendingDraft(false)
@@ -203,9 +218,13 @@ function RatingEditor({ id, viewer, loading }: { id: string; viewer?: string; lo
         {error && error !== missing && <p role="alert" className="py-2 text-sm text-destructive-bright">{error}</p>}
         {viewer
           ? <WebButton disabled={busy} className="mt-3 w-full" onClick={submit}>{busy ? <><Loader2 className="size-4 animate-spin" aria-hidden />提交中…</> : mine ? "更新打分" : "提交打分"}</WebButton>
-          : <WebButton asChild className="mt-3 w-full"><Link href={login} onClick={saveDraft}>登录后打分</Link></WebButton>}
+          : <WebButton asChild className="mt-3 w-full"><Link href={login} onNavigate={event => {
+              if (!input) return
+              event.preventDefault()
+              router.push(loginWithDraft(input))
+            }}>登录后打分</Link></WebButton>}
         <p className="mt-3 text-center text-xs leading-5 text-muted-foreground">
-          {!viewer && input ? "登录后可在此标签页继续，选择保留 15 分钟。" : "每家公司保留你最新的一份打分，提交后可修改。"}
+          {!viewer && input ? "仅在当前标签页暂存 15 分钟，刷新后清除。" : "每家公司保留你最新的一份打分，提交后可修改。"}
         </p>
       </fieldset>}
     </section>
