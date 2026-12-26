@@ -6,6 +6,7 @@ import { MessageCircle, ShieldCheck } from "lucide-react"
 import { useAuth } from "@/lib/auth-context"
 import { feedbackLabels, type ForumInbox, type ForumNotice } from "@/lib/forum"
 import { forumBody, forumFetch } from "@/components/forum/forum-client"
+import { useInboxPosition } from "./inbox-reading"
 import { WebButton } from "@/components/ui/web-button"
 
 const path = "/api/forum/notifications"
@@ -17,7 +18,7 @@ function summary(item: ForumNotice) {
 
 export function NotificationInbox({ onDismiss }: { onDismiss?: () => void }) {
   const compact = !!onDismiss
-  const { user, loading } = useAuth()
+  const { user, loading, sessionUnavailable } = useAuth()
   const client = useQueryClient()
   const key = ["forum-inbox", user?.id]
   const mutationKey = [...key, "read"]
@@ -26,6 +27,7 @@ export function NotificationInbox({ onDismiss }: { onDismiss?: () => void }) {
     queryFn: ({ pageParam, signal }) => forumFetch<ForumInbox>(path + (pageParam ? "?cursor=" + encodeURIComponent(pageParam) : ""), { signal }),
     getNextPageParam: page => page.nextCursor ?? undefined,
   })
+  const remember = useInboxPosition(compact || loading || sessionUnavailable ? undefined : user?.id, inbox)
   const mark = useMutation({
     mutationKey, retry: false, networkMode: "always",
     mutationFn: async (id?: string) => {
@@ -68,10 +70,15 @@ export function NotificationInbox({ onDismiss }: { onDismiss?: () => void }) {
       <ul className={compact ? "flow-notices" : "flow-notices divide-y divide-border rounded-2xl border border-border bg-card"}>
         {(compact ? items.slice(0, 3) : items).map(item => {
           const Icon = item.kind === "reply" ? MessageCircle : ShieldCheck
-          const url = "/community/" + item.postId + (item.replyId ? "?replyId=" + item.replyId : "")
+          const params = new URLSearchParams()
+          if (item.replyId) params.set("replyId", item.replyId)
+          if (!compact) params.set("from", "inbox")
+          const url = "/community/" + encodeURIComponent(item.postId) + (params.size ? "?" + params : "")
           return <li key={item.id}>
-            <Link href={url} prefetch={false} className="flex items-start gap-3 rounded-xl p-4 hover:bg-muted"
+            <Link id={compact ? undefined : "notice-" + item.id} href={url} prefetch={false}
+              className="flex scroll-my-20 items-start gap-3 rounded-xl p-4 hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring"
               onNavigate={() => {
+                if (!compact) remember(item.id, item.postId)
                 onDismiss?.()
                 if (!item.readAt) markRead(item.id)
               }}>

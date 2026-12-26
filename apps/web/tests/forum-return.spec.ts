@@ -132,3 +132,40 @@ test("opening an unread notice never waits for marking it read and a failed atte
   await expect(focused).toBeFocused()
   expect(attempts).toEqual([notice.id, notice.id])
 })
+
+for (const viaLink of [false, true]) {
+  test(`second-page message is refetched and focused on ${viaLink ? "inbox link" : "browser Back"}`, async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 568 })
+    await page.route("**/api/auth/me", r => r.fulfill({ json: { user: { id: "reader", role: "user" } } }))
+    let loads = 0
+    const items = posts.map((row, i) => ({
+      id: "notice-" + i, kind: "reply", postId: row.id, replyId: reply.id,
+      title: "工作体验消息 " + (i + 1), readAt: row.createdAt, createdAt: row.createdAt, status: "visible", feedback: null,
+    }))
+    await page.route("**/api/forum/notifications**", route => {
+      const more = new URL(route.request().url()).searchParams.has("cursor")
+      if (more) loads++
+      return route.fulfill({ json: {
+        items: more ? items.slice(8) : items.slice(0, 8), nextCursor: more ? null : "more", unreadCount: 0,
+      } })
+    })
+    await page.route(`**/api/forum/posts/${target.id}**`, r => r.fulfill({
+      json: { post: target, replies: [reply], myReplies: [], focusedReply: reply, nextCursor: null },
+    }))
+    await page.goto("/me/notifications")
+    await page.getByRole("button", { name: "更早的消息" }).click()
+    const message = page.getByRole("link", { name: /工作体验消息 11/ })
+    await message.evaluate(el => el.scrollIntoView({ block: "center", behavior: "instant" }))
+    const y = await message.evaluate(el => el.getBoundingClientRect().top)
+    await message.press("Enter")
+    await expect(page.locator("#reply-" + reply.id)).toBeFocused()
+    const back = page.getByRole("link", { name: /返回消息/ })
+    await expect(back).toHaveAttribute("href", "/me/notifications")
+    if (viaLink) await back.click()
+    else await page.goBack()
+    await expect(message).toBeFocused()
+    await expect.poll(async () => Math.abs((await message.evaluate(el => el.getBoundingClientRect().top)) - y)).toBeLessThan(12)
+    expect(loads).toBe(2)
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  })
+}

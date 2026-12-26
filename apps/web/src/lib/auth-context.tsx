@@ -144,6 +144,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, [queryClient, refresh])
 
+  // An explicit sign-in here may resume a guest reply. A session change in
+  // another tab clears this memory-only marker and cannot claim that draft.
+  const acceptSession = useCallback(async (account: AuthUser) => {
+    if (!account?.id || typeof account.id !== "string") return { error: "未能确认登录账号，请重试" }
+    const revision = ++sessionRevision.current
+    await queryClient.cancelQueries()
+    if (revision !== sessionRevision.current) return { error: "登录状态已变化，请重试" }
+    queryClient.clear()
+    queryClient.setQueryData(["local-login"], account.id)
+    setUser(account)
+    setSessionUnavailable(false)
+    announceChange()
+    return {}
+  }, [queryClient, announceChange])
+
   const login = useCallback(async (params: LoginParams) => {
     try {
       const res = await fetch("/api/auth/login", {
@@ -155,19 +170,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (!res.ok) {
         return { error: data.error ?? "登录失败" }
       }
-      ++sessionRevision.current
-      await queryClient.cancelQueries()
-      queryClient.clear()
-      setUser(data.user)
-      setSessionUnavailable(false)
-      announceChange()
-      return {}
+      return await acceptSession(data.user)
     } catch {
       return { error: "网络错误，请稍后重试" }
     } finally {
       setLoading(false)
     }
-  }, [queryClient, announceChange])
+  }, [acceptSession])
 
   const register = useCallback(async (params: RegisterParams) => {
     try {
@@ -180,19 +189,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (!res.ok) {
         return { error: data.error ?? "注册失败" }
       }
-      ++sessionRevision.current
-      await queryClient.cancelQueries()
-      queryClient.clear()
-      setUser(data.user)
-      setSessionUnavailable(false)
-      announceChange()
-      return {}
+      return await acceptSession(data.user)
     } catch {
       return { error: "网络错误，请稍后重试" }
     } finally {
       setLoading(false)
     }
-  }, [queryClient, announceChange])
+  }, [acceptSession])
 
   const logout = useCallback(async () => {
     if (logoutLock.current) return
