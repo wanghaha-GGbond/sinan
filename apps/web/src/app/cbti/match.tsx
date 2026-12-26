@@ -1,0 +1,99 @@
+import { useEffect, useState } from "react"
+import { ArrowUpRight, Search } from "lucide-react"
+import { axes, planets, isCode, trait, type Code } from "../../lib/cbti-atlas"
+import { compareTypes } from "../../lib/cbti-test"
+import type { CompanyListItem } from "../../lib/types"
+
+type Choice = Pick<CompanyListItem, "id" | "name" | "shortName">
+export type Example = Choice & { code?: Code }
+type Profile = { id: string; name: string; code?: Code; tied?: boolean }
+
+async function publicProfile(id: string, signal: AbortSignal): Promise<Profile> {
+  const res = await fetch("/api/companies/" + encodeURIComponent(id), { signal })
+  if (!res.ok) throw Error("company")
+  const { company: c }: { company: CompanyListItem } = await res.json()
+  if (!c || c.id !== id) throw Error("company")
+  const p = c.cbtiProgress
+  const ready = p && !p.tied && ["pace","management","growth","collaboration"].every(k => p.ready[k as keyof typeof p.ready] === true)
+  const code = ready && c.cbti?.generatedBy === "derived" && isCode(c.cbti.code) ? c.cbti.code : undefined
+  return { id, name: c.shortName || c.name, code, tied: p?.tied }
+}
+
+export function Match({ code, company, examples }: { code: Code; company?: string; examples?: Example[] }) {
+  const [term, setTerm] = useState("")
+  const [choices, setChoices] = useState<Choice[]>([])
+  const [id, setId] = useState(company || examples?.[0]?.id || "")
+  const [profile, setProfile] = useState<Profile>()
+  const [error, setError] = useState(false)
+  const [attempt, retry] = useState(0)
+  const [waiting, setWaiting] = useState(true)
+  function update(query: string, pick = "") {
+    setTerm(query)
+    setId(pick)
+    setError(false)
+    setChoices([])
+    setProfile(undefined)
+    setWaiting(true)
+  }
+  useEffect(() => {
+    const controller = new AbortController()
+    const { signal } = controller
+    const timer = setTimeout(async () => {
+      try {
+        if (id) {
+          const found = examples ? examples.find(c=>c.id===id) : await publicProfile(id, signal)
+          if (!found) throw Error("unknown")
+          if (!signal.aborted) setProfile(found)
+        } else {
+          const q = term.trim()
+          let items = examples?.filter(c=>c.name.includes(q))
+          if (!items) {
+            const res = await fetch("/api/companies/search?picker=1&q="+encodeURIComponent(q), { signal })
+            if (!res.ok) throw Error("search")
+            items = (await res.json()).companies
+          }
+          if (!Array.isArray(items)) throw Error("search")
+          if (!signal.aborted) setChoices(items)
+        }
+      } catch {
+        if (!signal.aborted) setError(true)
+      } finally {
+        if (!signal.aborted) setWaiting(false)
+      }
+    }, id || examples ? 0 : 240)
+    return () => { clearTimeout(timer); controller.abort() }
+  }, [id, term, attempt, examples])
+  const other = profile?.code
+  const match = other && compareTypes(code, other)
+  return <section className="orb-match">
+    <div className="orb-row"><h2>公司匹配</h2>
+      {id && <button onClick={()=>update("")}>换家公司 <Search size={16}/></button>}
+    </div>
+    {examples && <small>虚构公司 · 仅演示匹配，不计入站内数据</small>}
+    {!id && <input type="search" placeholder="搜索公司或品牌" aria-label="搜索公司或品牌" maxLength={80} value={term} onChange={e=>update(e.target.value)}/>}
+    <div aria-live="polite">
+      {error ? <button onClick={()=>{update(term,id);retry(attempt+1)}}>暂时无法读取，点此重试</button> :
+        waiting ? <p>读取中…</p> : !id && (choices.length ?
+          <div className="orb-choices">{choices.map(c=><button key={c.id} onClick={()=>update("", c.id)}>{c.shortName || c.name}</button>)}</div> :
+          <p>没找到这家公司，试试品牌名或简称。</p>)}
+      {profile && (match && other ? <>
+        <div className="orb-row"><h3>{profile.name}</h3><strong>{match.count} / 4 项一致</strong></div>
+        <p>{planets[other][2]}</p>
+        <table><thead><tr><th>维度</th><th>我 · {code}</th><th>公司 · {other}</th></tr></thead>
+        <tbody>{axes.map(([key],i)=><tr key={key}>
+          <th>{key}</th><td>{trait(code,i)}</td><td>{trait(other,i)} {match.same[i] ? "✓" : "≠"}</td>
+        </tr>)}</tbody></table>
+        <p>面试时可以问：{match.ask[0] ?? "上次大家一起做的那件事，是怎么分工的？"}</p>
+        <small>同一家公司的不同团队，做事方式也可能不同。</small>
+      </> : <>
+        <h3>{profile.name} · {profile.tied ? "意见相持" : "样本征集中"}</h3>
+        <p>四项各需至少 5 人回答，平票暂不定型。</p>
+        {!examples && <a href={"/submit/review?companyId="+encodeURIComponent(profile.id)+"&questionnaire=1"}>补充工作方式问卷 <ArrowUpRight size={16}/></a>}
+      </>)}
+      {profile && !examples && <div className="orb-links">
+        <a href={"/company/"+encodeURIComponent(profile.id)+"/community"}>问问大家 <ArrowUpRight size={16}/></a>
+        <a href={"/company/"+encodeURIComponent(profile.id)}>看看公司评价 <ArrowUpRight size={16}/></a>
+      </div>}
+    </div>
+  </section>
+}
