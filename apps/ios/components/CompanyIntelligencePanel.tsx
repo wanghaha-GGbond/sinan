@@ -24,27 +24,29 @@ function publicMetrics(summary: unknown) {
   })
 }
 
-function RatingBreakdown({ id }: { id: string }) {
+function RatingBreakdown({ id, summary }: { id: string; summary: CompanyListItem["ratingBreakdown"] }) {
   const S = useStyles()
   const colors = useColors()
   const [rows, setRows] = useState<ReturnType<typeof publicMetrics>>()
   const [failed, setFailed] = useState(false)
   const [retry, setRetry] = useState(0)
   useFocusEffect(useCallback(() => {
+    if (summary) return
     let live = true
     setFailed(false)
     companyRating(id)
       .then(result => { if (live) setRows(publicMetrics(result.summary)) })
       .catch(() => { if (live) setFailed(true) })
     return () => { live = false }
-  }, [id, retry]))
+  }, [id, retry, summary]))
 
-  if (failed) return <SolidButton title="分项评分加载失败，点击重试" size="sm" variant="ghost" onPress={() => setRetry(n => n + 1)} />
-  if (!rows) return <ActivityIndicator accessibilityLabel="正在加载分项评分" color={colors.muted} />
-  if (!rows.length) return null
+  const metrics = summary ? publicMetrics(summary) : rows
+  if (!summary && failed) return <SolidButton title="分项评分加载失败，点击重试" size="sm" variant="ghost" onPress={() => setRetry(n => n + 1)} />
+  if (!metrics) return <ActivityIndicator accessibilityLabel="正在加载分项评分" color={colors.muted} />
+  if (!metrics.length) return null
   return <View style={S.breakdown}>
     <Text style={S.label}>分项评分 · 满分 5 分</Text>
-    {rows.map(({ key, label, value }) => (
+    {metrics.map(({ key, label, value }) => (
       <View key={key} accessible accessibilityLabel={`${label} ${value.toFixed(1)} 分，满分 5 分`} style={S.row}>
         <Text style={S.axis}>{label}</Text>
         <View style={S.track}><View style={[S.fill, { width: `${value * 20}%` }]} /></View>
@@ -86,7 +88,7 @@ export function CompanyIntelligencePanel({ company }: { company: CompanyListItem
       <SolidButton title="公司社区" testID="company-community" variant="secondary" style={S.action}
         onPress={() => router.push({ pathname: "/community", params: { companyId: company.id, name } })} />
     </View>
-    {score !== null && <RatingBreakdown key={company.id} id={company.id} />}
+    {score !== null && <RatingBreakdown key={company.id} id={company.id} summary={company.ratingBreakdown} />}
     {(profile || company.description) && <View style={S.profile}>
       {profile && <Text style={S.label}>{profile}</Text>}
       {company.description && company.description !== profile && <Text style={S.description}>{company.description}</Text>}

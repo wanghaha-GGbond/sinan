@@ -5,6 +5,10 @@ import { clearHistoryReturns } from "./historyReturn"
 import {
   isAuthApiResponse,
   isMyRatingsPage,
+  isCompanyRatingResult,
+  confirmsRating,
+  type EmployeeRating,
+  type CompanyRatingResult as RatingResult,
   type MyRatingsPage,
   isCompanyDetailApiResponse,
   isCompanySearchApiResponse,
@@ -397,19 +401,16 @@ export function getDirectory(q: string, page: number, sort: string, city: string
   return request<DirectoryPage>("/api/companies/search?" + params)
 }
 
-export type EmployeeRating = {
-  role: "current_employee" | "former_employee" | "intern"
-  stars: number
-  dimensions: Record<"pay_worth" | "growth" | "leader" | "overtime_truth" | "promise_delivery", number>
-}
-export type RatingResult = { mine: EmployeeRating | null; summary: { count: number; stars: number | null } }
+export type { EmployeeRating, RatingResult }
 export function companyRating(id: string) {
-  return request<RatingResult>("/api/companies/" + encodeURIComponent(id) + "/ratings")
+  return request("/api/companies/" + encodeURIComponent(id) + "/ratings", {}, isCompanyRatingResult)
 }
 
 export async function saveCompanyRating(id: string, rating: EmployeeRating, owner: string) {
-  return request<RatingResult>("/api/companies/" + encodeURIComponent(id) + "/ratings",
+  const result = await request<unknown>("/api/companies/" + encodeURIComponent(id) + "/ratings",
     { method: "PUT", body: JSON.stringify(rating) }, undefined, await verifiedToken(owner))
+  if (!confirmsRating(result, rating)) throw new ApiError("未能确认打分结果，请先核对我的打分。", 502)
+  return result
 }
 
 export const categories = { question: "提问", experience: "工作体验", interview: "面试交流", career: "职业发展" }

@@ -152,3 +152,21 @@ test("company detail keeps both actions and the CBTI questionnaire reachable at 
   await expect(panel.getByRole("link", { name: "补充工作方式问卷" })).toBeInViewport()
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
 })
+
+test("a mismatched success response keeps choices and never claims a vote was saved", async ({ page }) => {
+  const fixture = await ratingFixture(page)
+  fixture.login()
+  const vote = { role: "intern", stars: 3, dimensions: { pay_worth: 4, growth: 4, leader: 3, overtime_truth: 2, promise_delivery: 5 } }
+  let writes = 0
+  await page.route("**/api/companies/*/ratings", route => {
+    if (route.request().method() === "PUT") writes++
+    return route.fulfill({ json: { mine: vote, summary: { count: 1, stars: 3 } } })
+  })
+  await page.goto(fixture.path)
+  await page.getByRole("button", { name: "总体评分 4 星" }).click()
+  await page.getByRole("button", { name: "更新打分" }).click()
+  await expect(page.getByRole("alert")).toContainText("未能确认打分结果")
+  await expect(page.getByRole("button", { name: "总体评分 4 星" })).toHaveAttribute("aria-pressed", "true")
+  await expect(page.getByRole("heading", { name: "你的打分已计入" })).toHaveCount(0)
+  expect(writes).toBe(1)
+})

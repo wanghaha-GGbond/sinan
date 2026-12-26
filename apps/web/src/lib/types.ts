@@ -41,6 +41,7 @@ export type CompanyListItem = {
   reviewCount?: number
   ratingSampleCount?: number
   employeeStars?: number | null
+  ratingBreakdown?: import("@sinan/shared").RatingBreakdown
   ratingCount?: number
   salaryRange?: string | null
   riskLevel?: string

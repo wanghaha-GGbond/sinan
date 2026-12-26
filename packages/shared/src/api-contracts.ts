@@ -16,7 +16,21 @@ export type AuthApiResponse = {
   token?: string
 }
 
+export const ratingDimensionKeys = ["pay_worth", "growth", "leader", "overtime_truth", "promise_delivery"] as const
+type RatingKey = (typeof ratingDimensionKeys)[number]
+export type RatingBreakdown = Partial<Record<RatingKey, number | null>>
+export type EmployeeRating = {
+  role: "current_employee" | "former_employee" | "intern"
+  stars: number
+  dimensions: Record<RatingKey, number>
+}
+export type CompanyRatingResult = {
+  mine: EmployeeRating | null
+  summary: { count: number; stars: number | null } & RatingBreakdown
+}
+
 export type CompanyApiItem = {
+  ratingBreakdown?: RatingBreakdown
   employeeStars?: number | null
   ratingCount?: number
   id: string
@@ -198,6 +212,41 @@ export function isAuthApiResponse(value: unknown): value is AuthApiResponse {
   return value.token === undefined || isString(value.token)
 }
 
+// Aggregates may be fractional and older servers can omit the breakdown.
+// A personal rating always contains all five integer answers.
+function validBreakdown(value: Record<string, unknown>) {
+  return ratingDimensionKeys.every(key => {
+    const score = value[key]
+    return score == null || (isNumber(score) && score >= 1 && score <= 5)
+  })
+}
+
+function isStar(value: unknown) {
+  return isNumber(value) && Number.isInteger(value) && value >= 1 && value <= 5
+}
+
+export function isCompanyRatingResult(value: unknown): value is CompanyRatingResult {
+  if (!isRecord(value) || !isRecord(value.summary)) return false
+  const { summary, mine } = value
+  const { count, stars } = summary
+  if (!isNumber(count) || !Number.isSafeInteger(count) || count < 0 || !validBreakdown(summary)) return false
+  if (!count) return stars === null && mine === null && ratingDimensionKeys.every(key => summary[key] == null)
+  // A zero direction score from a long review contributes a legitimate zero.
+  if (!isNumber(stars) || stars < 0 || stars > 5) return false
+  if (mine === null) return true
+  if (!isRecord(mine) || !isStar(mine.stars) ||
+      !isString(mine.role) || !["current_employee", "former_employee", "intern"].includes(mine.role)) return false
+  const answers = mine.dimensions
+  return isRecord(answers) && ratingDimensionKeys.every(key => isStar(answers[key]))
+}
+
+export function confirmsRating(value: unknown, input: { role: string; stars: number; dimensions: Partial<EmployeeRating["dimensions"]> }): value is CompanyRatingResult {
+  if (!isCompanyRatingResult(value)) return false
+  const { mine } = value
+  return mine !== null && mine.role === input.role && mine.stars === input.stars &&
+    ratingDimensionKeys.every(key => mine.dimensions[key] === input.dimensions[key])
+}
+
 export function isCompanyApiItem(value: unknown): value is CompanyApiItem {
   if (!isRecord(value)) return false
 
@@ -206,6 +255,7 @@ export function isCompanyApiItem(value: unknown): value is CompanyApiItem {
   const validSource = ["platform_seed", "user_added", "platform_verified", "import"].includes(String(value.source))
 
   return (
+    (value.ratingBreakdown === undefined || (isRecord(value.ratingBreakdown) && validBreakdown(value.ratingBreakdown))) &&
     (value.employeeStars == null || (typeof value.employeeStars === "number" && value.employeeStars >= 0 && value.employeeStars <= 5)) &&
     (value.ratingCount === undefined || (Number.isSafeInteger(value.ratingCount) && Number(value.ratingCount) >= 0)) &&
     hasString(value, "id") &&

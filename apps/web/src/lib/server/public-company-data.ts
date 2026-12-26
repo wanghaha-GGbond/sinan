@@ -200,6 +200,11 @@ export async function getPublicCompanyDetail(
     ratingSampleCount,
     employeeStars: summary?.stars,
     ratingCount: summary?.count,
+    // Only the already-computed public averages. Never embed a caller's vote.
+    ratingBreakdown: summary ? {
+      pay_worth: summary.pay_worth, growth: summary.growth, leader: summary.leader,
+      overtime_truth: summary.overtime_truth, promise_delivery: summary.promise_delivery,
+    } : undefined,
     salaryRange: null,
     riskLevel: "低",
     riskTags: [],

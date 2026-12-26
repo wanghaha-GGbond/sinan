@@ -1,5 +1,6 @@
 "use client"
 
+import { confirmsRating } from "@sinan/shared"
 import { formHeaders } from "@/lib/form-owner"
 import { useEffect, useRef, useState } from "react"
 import Link from "next/link"
@@ -130,6 +131,7 @@ function RatingEditor({ id, viewer, loading }: { id: string; viewer?: string; lo
       }
       const result = await response.json()
       if (!response.ok) return setError(response.status === 429 ? "操作频繁，请稍后再试" : result.error || "打分未保存，请重试")
+      if (!confirmsRating(result, form)) return setError("未能确认打分结果，请先核对我的打分。")
       client.setQueryData(key, result)
       for (const name of ["company-directory", "companies", "company-leaderboard"]) void client.invalidateQueries({ queryKey: [name] })
       setPendingDraft(false)

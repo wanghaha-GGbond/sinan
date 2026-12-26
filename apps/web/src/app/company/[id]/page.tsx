@@ -68,7 +68,7 @@ export default async function CompanyPage({ params }: { params: Promise<{ id: st
               <Link href={`/submit/review?companyId=${encodeURIComponent(company.id)}`} className="inline-flex min-h-11 items-center gap-2 text-sm font-semibold text-primary-deep hover:underline">分享你的经历<ArrowUpRight className="size-4" aria-hidden="true" /></Link>
             </div>
           ) : <div data-testid="company-review-feed" className="min-w-0"><CompanyReviewFeed companyId={company.id} reviews={mappedReviews} reviewCount={company.reviewCount ?? mappedReviews.length} previewLimit={1} /></div>}
-          {(company.ratingCount ?? 0) > 0 && <CompanyRatingOverview id={company.id} />}
+          {(company.ratingCount ?? 0) > 0 && <CompanyRatingOverview summary={company.ratingBreakdown} />}
           {reviewCount > 0 ? <div className="mt-6"><CompanyDecisionInsights company={company} /></div> : null}
           {company.dimensionSummary?.some(item => item.count > 0) && <div className="mt-6"><CompanyDimensionSummaryPanel dimensions={company.dimensionSummary} /></div>}
           {reviewCount > 0 ? <div className="mt-8">

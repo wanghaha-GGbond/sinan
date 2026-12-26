@@ -1,3 +1,4 @@
+import { isCompanyRatingResult, confirmsRating } from "@sinan/shared"
 import { currentChinaMonth, currentChinaYear } from "../src/lib/server/company-leaders"
 import { companyDisplayScore as employeeStars } from "../src/components/company/star-rating"
 import { expect, test } from "@playwright/test"
@@ -40,4 +41,21 @@ test("directory converts legacy scores to stars only with independent samples", 
   expect(employeeStars(10, 0)).toBeNull()
   expect(employeeStars(null, 5)).toBeNull()
   expect(employeeStars(12, 5)).toBeNull()
+})
+
+test("rating responses distinguish an empty sample from a real zero and reject incomplete or unrelated receipts", () => {
+  const vote = { role: "intern", stars: 4, dimensions: { pay_worth: 1, growth: 2, leader: 3, overtime_truth: 4, promise_delivery: 5 } }
+  const summary = { count: 3, stars: 3.5, growth: 3.3, leader: null }
+  expect(isCompanyRatingResult({ summary: { count: 0, stars: null }, mine: null })).toBe(true)
+  expect(isCompanyRatingResult({ summary: { count: 1, stars: 0 }, mine: null })).toBe(true)
+  expect(isCompanyRatingResult({ summary: { count: 0, stars: 0 }, mine: null })).toBe(false)
+  expect(confirmsRating({ summary, mine: vote }, vote)).toBe(true)
+  for (const bad of [NaN, Infinity, "5", -1, 5.01]) {
+    expect(isCompanyRatingResult({ summary: { ...summary, stars: bad }, mine: null })).toBe(false)
+    expect(isCompanyRatingResult({ summary: { ...summary, growth: bad }, mine: null })).toBe(false)
+  }
+  for (const mine of [null, { ...vote, stars: 3 }, { ...vote, role: "former_employee" }, { ...vote, dimensions: {} },
+    { ...vote, dimensions: { ...vote.dimensions, leader: 4 } }]) {
+    expect(confirmsRating({ summary, mine }, vote)).toBe(false)
+  }
 })
