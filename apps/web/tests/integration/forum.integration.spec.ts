@@ -1,3 +1,7 @@
+import { NextRequest } from "next/server"
+import { signToken } from "../../src/lib/server/auth"
+import { GET as follows, PUT as changeFollow } from "../../src/app/api/forum/follows/route"
+import { GET as posts } from "../../src/app/api/forum/posts/route"
 import { randomUUID } from "node:crypto"
 import { eq, inArray } from "drizzle-orm"
 import { expect, test } from "../database-fixture"
@@ -163,4 +167,33 @@ test("inbox never grants access through a hidden post, blocked author or unrelat
   expect(JSON.stringify(decision)).not.toContain("只限内部")
   await moderateForum(moderator.id, { ...action, kind: "post", id: p.id, status: "hidden", expectedStatus: "visible" })
   expect((await forumInbox(reader.id)).items).toHaveLength(0)
+})
+
+test("follow shortcuts include quiet companies, omit withdrawn ones and reject another session's private feed", async () => {
+  const f = await fixture(), other = await fixture()
+  const token = await signToken({ userId: f.reader.id, role: "user" })
+  function request(path: string, owner?: string, write = false) {
+    return new NextRequest("https://fixture.test/api/forum/" + path, {
+      method: write ? "PUT" : "GET",
+      headers: { Authorization: "Bearer " + token, "Content-Type": "application/json",
+        ...(owner ? { "X-Sinan-Form-Owner": owner } : {}) },
+      body: write ? JSON.stringify({ companyId: f.company.id, following: false }) : undefined,
+    })
+  }
+  const path = "follows?include=companies"
+  await followForum(f.reader.id, f.company.id, true)
+  await followForum(f.owner.id, other.company.id, true)
+  const res = await follows(request(path, f.reader.id))
+  expect(res.headers.get("Cache-Control")).toBe("private, no-store")
+  expect(await res.json()).toEqual({
+    companyIds: [f.company.id], companies: [{ id: f.company.id, name: f.company.name, shortName: null }],
+  })
+  expect((await follows(request(path, f.owner.id))).status).toBe(409)
+  expect((await changeFollow(request("follows", f.owner.id, true))).status).toBe(409)
+  for (const feed of ["following", "mine"]) {
+    expect((await posts(request("posts?feed=" + feed, f.owner.id))).status).toBe(409)
+  }
+  expect(await (await follows(request("follows"))).json()).toEqual({ companyIds: [f.company.id] })
+  await db.update(companies).set({ deletedAt: new Date() }).where(eq(companies.id, f.company.id))
+  expect(await (await follows(request(path))).json()).toEqual({ companyIds: [], companies: [] })
 })

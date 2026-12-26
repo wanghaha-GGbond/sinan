@@ -2,6 +2,8 @@ import { expect, test } from "@playwright/test"
 
 import {
   isAuthApiResponse,
+  isFollowReceipt,
+  isForumFollows,
   isCompanyDetailApiResponse,
   isCompanySearchApiResponse,
   isDeleteAccountApiResponse,
@@ -170,4 +172,23 @@ test("both clients accept only a matching report receipt, including anonymous du
   for (const usefulCount of [-1, 1.5, "10", NaN, Infinity]) {
     expect(isReviewUsefulApiResponse({ usefulCount, isUsefulByCurrentUser: true })).toBe(false)
   }
+})
+
+test("follow labels and receipts must match the actual membership and requested change", () => {
+  const id = "10000000-0000-4000-8000-000000000001", other = "10000000-0000-4000-8000-000000000002"
+  const company = { id, name: "测试公司", shortName: null }
+  const data = { companyIds: [id], companies: [company] }
+  expect(isForumFollows(data)).toBe(true)
+  expect(isForumFollows({ companyIds: [id] })).toBe(true)
+  expect(isForumFollows({ companyIds: [], companies: [] })).toBe(true)
+  for (const invalid of [
+    { companyIds: [id, id] }, { companyIds: ["../other"] }, { ...data, error: "fail" },
+    { ...data, companyIds: [other] }, { ...data, companies: [] }, { ...data, companies: null },
+    { ...data, companies: [{ ...company, name: "  " }] }, { ...data, companies: [{ ...company, shortName: [] }] },
+  ]) expect(isForumFollows(invalid)).toBe(false)
+  const result = { companyId: id, following: false }
+  expect(isFollowReceipt(result, id, false)).toBe(true)
+  expect(isFollowReceipt(result, other, false)).toBe(false)
+  expect(isFollowReceipt(result, id, true)).toBe(false)
+  expect(isFollowReceipt({ ...result, error: "fail" }, id, false)).toBe(false)
 })

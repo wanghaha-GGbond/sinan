@@ -16,6 +16,26 @@ export type AuthApiResponse = {
   token?: string
 }
 
+export type FollowedCompany = { id: string; name: string; shortName: string | null }
+export type ForumFollows = { companyIds: string[]; companies?: FollowedCompany[] }
+const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
+
+export function isForumFollows(data: unknown): data is ForumFollows {
+  if (!isRecord(data) || "error" in data) return false
+  const { companyIds, companies } = data
+  if (!Array.isArray(companyIds) || !companyIds.every(id => isString(id) && uuidPattern.test(id)) ||
+      new Set(companyIds).size !== companyIds.length) return false
+  // The optional projection must match the authenticated ID list exactly.
+  return companies === undefined || (Array.isArray(companies) && companies.length === companyIds.length &&
+    companies.every((item, index) => isRecord(item) && item.id === companyIds[index] &&
+      isString(item.name) && item.name.trim().length > 0 && isNullableString(item.shortName)))
+}
+
+export function isFollowReceipt(data: unknown, companyId: string, following: boolean): data is { companyId: string; following: boolean } {
+  return isRecord(data) && !("error" in data) && uuidPattern.test(companyId) &&
+    data.companyId === companyId && data.following === following
+}
+
 export const ratingDimensionKeys = ["pay_worth", "growth", "leader", "overtime_truth", "promise_delivery"] as const
 type RatingKey = (typeof ratingDimensionKeys)[number]
 export type RatingBreakdown = Partial<Record<RatingKey, number | null>>
@@ -388,7 +408,7 @@ export function reviewReportOutcome(
   data: unknown, status: number, expected: { reviewId: string; reason: ReportReasonId; anonymous: boolean },
 ): "submitted" | "duplicate" | null {
   if (!isRecord(data) || "error" in data ||
-      typeof data.id !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(data.id) ||
+      typeof data.id !== "string" || !uuidPattern.test(data.id) ||
       (data.reviewId !== undefined && data.reviewId !== expected.reviewId) ||
       typeof data.createdAt !== "string" || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z$/.test(data.createdAt) ||
       !Number.isFinite(Date.parse(data.createdAt)) ||

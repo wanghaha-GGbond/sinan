@@ -180,11 +180,16 @@ export async function voteForum(userId: string, id: string, useful: boolean) {
     return { usefulCount: Number(result.count), isUseful: useful }
   })
 }
-export async function getForumFollows(userId: string) {
+export async function getForumFollows(userId: string, includeCompanies = false) {
   const db = await database()
-  const rows = await db.select({ id: forumFollows.companyId }).from(forumFollows).innerJoin(companies, eq(companies.id, forumFollows.companyId))
-    .where(and(eq(forumFollows.userId, userId), companyVisible))
-  return { companyIds: rows.map(r => r.id) }
+  // Membership is independent of public activity. Read labels and IDs in
+  // one snapshot, including companies without a single visible post.
+  const rows = await db.select({
+    id: forumFollows.companyId,
+    ...(includeCompanies ? { name: companies.name, shortName: companies.shortName } : {}),
+  }).from(forumFollows).innerJoin(companies, eq(companies.id, forumFollows.companyId))
+    .where(and(eq(forumFollows.userId, userId), companyVisible)).orderBy(asc(forumFollows.companyId))
+  return { companyIds: rows.map(r => r.id), ...(includeCompanies ? { companies: rows } : {}) }
 }
 export async function followForum(userId: string, companyId: string, following: boolean) {
   const db = await database()
