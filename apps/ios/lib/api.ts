@@ -216,8 +216,8 @@ export function registrationConfig() {
     && "inviteRequired" in data && typeof data.inviteRequired === "boolean")
 }
 
-export function getMyRatings(cursor?: string) {
-  return request<MyRatingsPage>("/api/me/ratings" + (cursor ? "?cursor=" + encodeURIComponent(cursor) : ""), {}, isMyRatingsPage)
+export function getMyRatings(owner: string, cursor?: string) {
+  return privateRead<MyRatingsPage>("/api/me/ratings" + (cursor ? "?cursor=" + encodeURIComponent(cursor) : ""), owner, isMyRatingsPage)
 }
 
 export async function requestRegistrationCode(email: string, inviteCode?: string) {
@@ -488,9 +488,9 @@ export async function companyDiscussions(companyId: string, signal: AbortSignal)
   return Array.from(titles.values())
 }
 
-// Private reads are bound to the viewer who chose this feed. The server
+// Private reads are bound to the account that opened the screen. The server
 // checks the header against the authenticated user, never as a credential.
-async function privateForumRead<T>(path: string, owner?: string, validate?: (value: unknown) => value is T) {
+async function privateRead<T>(path: string, owner?: string, validate?: (value: unknown) => value is T) {
   if (!owner) throw new SessionChangedError("expired")
   const token = await getToken()
   const headers = { "X-Sinan-Form-Owner": encodeURIComponent(owner) }
@@ -505,7 +505,7 @@ export function forumFeed(companyId?: string, cursor?: string, view: ForumView =
   params.set(personal ? "feed" : "sort", view)
   const path = "/api/forum/posts?" + params
   type Page = { posts: ForumPost[]; nextCursor: string | null }
-  return personal ? privateForumRead<Page>(path, owner) : request<Page>(path)
+  return personal ? privateRead<Page>(path, owner) : request<Page>(path)
 }
 export function forumThread(id: string, cursor?: string, replyId?: string) {
   const query = new URLSearchParams()
@@ -523,7 +523,7 @@ export function votePost(id: string, useful: boolean) {
     { method: "PUT", body: JSON.stringify({ useful }) })
 }
 export function followedCompanies(owner: string, includeCompanies = false) {
-  return privateForumRead("/api/forum/follows" + (includeCompanies ? "?include=companies" : ""), owner, isForumFollows)
+  return privateRead("/api/forum/follows" + (includeCompanies ? "?include=companies" : ""), owner, isForumFollows)
 }
 export async function followCompany(companyId: string, following: boolean, owner: string) {
   const token = await verifiedToken(owner)

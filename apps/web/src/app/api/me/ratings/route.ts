@@ -4,6 +4,7 @@ import type { MyRatingsPage } from "@sinan/shared"
 import { companies } from "@/db/schema/companies"
 import { companyRatings } from "@/db/schema/company-ratings"
 import { getAuthUserFromRequest } from "@/lib/server/auth"
+import { matchesFormOwner, ownerChanged } from "@/lib/form-owner"
 import { parseTimelineCursor, timelineCursor } from "@/lib/server/timeline-cursor"
 
 const headers = { "Cache-Control": "private, no-store" }
@@ -13,6 +14,7 @@ export async function GET(request: NextRequest) {
   try {
     const user = await getAuthUserFromRequest(request, { reportUnavailable: true })
     if (!user) return NextResponse.json({ error: "请先登录" }, { status: 401, headers })
+    if (!matchesFormOwner(request, user.userId)) return NextResponse.json({ error: ownerChanged }, { status: 409, headers })
     const raw = request.nextUrl.searchParams.get("cursor")
     const cursor = raw === null ? undefined : parseTimelineCursor(raw)
     if (raw !== null && !cursor) return NextResponse.json({ error: "分页链接无效，请重新打开打分记录" }, { status: 400, headers })

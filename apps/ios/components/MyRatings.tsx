@@ -1,13 +1,15 @@
 import { useEffect, useRef, useState } from "react"
 import { ActivityIndicator, Pressable, Text, View } from "react-native"
-import { router } from "expo-router"
+import { Link } from "expo-router"
 import { ChevronDown, ChevronRight, Star } from "lucide-react-native"
 import type { MyRatingsPage } from "@sinan/shared"
-import { getMyRatings } from "../lib/api"
+import { ApiError, getMyRatings } from "../lib/api"
 import { useColors } from "./Appearance"
 import { Action, useDirectoryStyles } from "./DirectoryUI"
 
-export function MyRatings({ active, initial, rememberOffset, restoreOffset }: {
+type Viewer = { owner: string; onAccountChange: () => void }
+
+export function MyRatings({ active, initial, rememberOffset, restoreOffset, owner, onAccountChange }: Viewer & {
   active: boolean
   initial?: { pages: number; offset: number }
   rememberOffset: (pages: number) => number
@@ -29,7 +31,7 @@ export function MyRatings({ active, initial, rememberOffset, restoreOffset }: {
       <Text style={[S.text, { color: colors.ink, flex: 1 }]}>我的打分</Text>
       <Chevron size={17} color={colors.muted} />
     </Pressable>
-    {open && <RatingPages requested={pages} onMore={() => setPages(pages + 1)}
+    {open && <RatingPages owner={owner} onAccountChange={onAccountChange} requested={pages} onMore={() => setPages(pages + 1)}
       onOpen={() => { offset.current = rememberOffset(pages) }}
       onLoaded={() => {
         if (offset.current > 0) restoreOffset(offset.current)
@@ -38,7 +40,7 @@ export function MyRatings({ active, initial, rememberOffset, restoreOffset }: {
   </View>
 }
 
-function RatingPages({ requested, onMore, onOpen, onLoaded }: {
+function RatingPages({ requested, onMore, onOpen, onLoaded, owner, onAccountChange }: Viewer & {
   requested: number; onMore: () => void; onOpen: () => void; onLoaded: () => void
 }) {
   const S = useDirectoryStyles()
@@ -50,17 +52,22 @@ function RatingPages({ requested, onMore, onOpen, onLoaded }: {
   useEffect(() => {
     if (!busy) return
     let live = true
-    getMyRatings(page?.nextCursor ?? undefined).then(data => {
+    getMyRatings(owner, page?.nextCursor ?? undefined).then(data => {
       if (!live) return
+      if (data.nextCursor && data.nextCursor === page?.nextCursor) throw new Error("Repeated cursor")
       const combined = [...(page?.ratings ?? []), ...data.ratings]
       setPage({
         ratings: Array.from(new Map(combined.map(row => [row.companyId, row])).values()),
         nextCursor: data.nextCursor,
         loaded: (page?.loaded ?? 0) + 1,
       })
-    }).catch(() => { if (live) setFailed(true) })
+    }).catch(cause => {
+      if (!live) return
+      if (cause instanceof ApiError && (cause.status === 401 || cause.status === 409)) onAccountChange()
+      else setFailed(true)
+    })
     return () => { live = false }
-  }, [busy, page])
+  }, [busy, page, owner, onAccountChange])
 
   useEffect(() => {
     if (busy || failed) return
@@ -71,18 +78,18 @@ function RatingPages({ requested, onMore, onOpen, onLoaded }: {
   return <View style={{ gap: 6, paddingBottom: 10 }}>
     <Text style={S.meta}>仅自己可见。点选公司可修改打分。</Text>
     {page?.ratings.map(item =>
-      <Pressable key={item.companyId} accessibilityRole="link" onPress={() => {
-        onOpen()
-        router.push(`/company/${item.companyId}/ratings`)
-      }}
-        style={[S.row, { minHeight: 56 }]}>
-        <View style={{ flex: 1 }}>
-          <Text style={S.emphasis} numberOfLines={1}>{item.companyName}</Text>
-          <Text style={S.meta}>{new Date(item.updatedAt).toLocaleDateString("zh-CN")} 更新</Text>
-        </View>
-        <Text style={S.emphasis}>★ {item.stars} 星</Text>
-        <ChevronRight size={17} color={colors.muted} />
-      </Pressable>)}
+      <Link key={item.companyId} push asChild href={`/company/${item.companyId}/ratings`}>
+        <Pressable accessibilityRole="link" onPress={onOpen}>
+          {({ pressed }) => <View style={[S.row, { minHeight: 56, opacity: pressed ? 0.65 : 1 }]}>
+            <View style={{ flex: 1 }}>
+              <Text style={S.emphasis} numberOfLines={1}>{item.companyName}</Text>
+              <Text style={S.meta}>{new Date(item.updatedAt).toLocaleDateString("zh-CN")} 更新</Text>
+            </View>
+            <Text style={S.emphasis}>★ {item.stars} 星</Text>
+            <ChevronRight size={17} color={colors.muted} />
+          </View>}
+        </Pressable>
+      </Link>)}
     {page?.ratings.length === 0 && <Text style={S.text}>你还没有给公司打过分。</Text>}
     {busy ? <ActivityIndicator color={colors.muted} /> : (failed || page?.nextCursor) &&
       <Action label={failed ? "打分记录加载失败，点击重试" : "更多打分"} onPress={failed ? () => setFailed(false) : onMore} />}

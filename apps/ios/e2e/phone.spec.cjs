@@ -574,16 +574,45 @@ test("browser back restores the expanded second-page community post and its priv
   expect(errors).toEqual([])
 })
 
+test("a ratings account change clears the first page before showing the new owner", async ({ page }) => {
+  let user = member
+  const owners = []
+  const errors = await phone(page, (url, request) => {
+    if (url.pathname === "/api/auth/me") return { json: { user } }
+    if (url.pathname !== "/api/me/ratings") return
+    owners.push(request.headers()["x-sinan-form-owner"])
+    if (url.searchParams.get("cursor")) {
+      user = { ...member, id: "replacement", displayName: "新登录成员" }
+      return { status: 409, json: { error: "请核对账号" } }
+    }
+    return { json: {
+      ratings: [{ companyId: id, companyName: "仅原成员可见", stars: 5, updatedAt: "2026-01-01T00:00:00Z" }],
+      nextCursor: "next",
+    } }
+  })
+  await page.goto("/me")
+  await button(page, "我的打分").click()
+  await expect(page.getByText("仅原成员可见")).toBeVisible()
+  await button(page, "更多打分").click()
+  await expect(page.getByText("新登录成员")).toBeVisible()
+  await expect(page.getByText("仅原成员可见")).toHaveCount(0)
+  await expect(button(page, "我的打分")).toHaveAttribute("aria-expanded", "false")
+  expect(owners).toEqual([member.id, member.id])
+  expect(errors).toEqual([])
+})
+
 for (const back of ["app", "browser"]) {
   test("my ratings refetches open pages on " + back + " back and discards them when accounts change", async ({ page }) => {
     let owner = member
     let stars = 3
     const cursors = []
-    const errors = await phone(page, url => {
+    const owners = []
+    const errors = await phone(page, (url, request) => {
       if (url.pathname === "/api/auth/me") return { json: { user: owner } }
       if (url.pathname === "/api/me/ratings") {
         const cursor = url.searchParams.get("cursor")
         cursors.push(cursor)
+        owners.push(request.headers()["x-sinan-form-owner"])
         const updatedAt = "2026-01-02T00:00:00Z"
         const ratings = cursor ? [{ companyId: id, companyName: company.name, stars, updatedAt }]
           : Array.from({ length: 12 }, (_, i) => ({ companyId: "first-" + i, companyName: "首批公司" + i, stars: 5, updatedAt }))
@@ -602,7 +631,9 @@ for (const back of ["app", "browser"]) {
     await list.click()
     await button(page, "更多打分").click()
     await expect(later).toContainText("3 星")
-    const y = await openScrolledItem(later)
+    await expect(later).toHaveAttribute("href", "/company/" + id + "/ratings")
+    const previous = page.getByRole("link", { name: /首批公司11/ })
+    const y = await openScrolledItem(later, back === "browser" ? previous : undefined)
     await button(page, "总体评分 3 星").waitFor()
     stars = 4
     await returnToList()
@@ -617,6 +648,7 @@ for (const back of ["app", "browser"]) {
     await expect(list).toHaveAttribute("aria-expanded", "false")
     await expect(page.getByRole("link", { name: /首批公司/ })).toHaveCount(0)
     await expect(later).toHaveCount(0)
+    expect(owners).toEqual(Array(4).fill(member.id))
     expect(cursors).toEqual([null, "next", null, "next"])
     expect(errors).toEqual([])
   })

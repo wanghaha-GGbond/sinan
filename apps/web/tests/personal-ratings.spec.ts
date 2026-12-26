@@ -51,3 +51,32 @@ test("private ratings load on demand, keep the first page on error and allow edi
   expect(requests).toBe(3)
   await expect(page.getByRole("heading", { name: "我的评价", exact: true })).toHaveCount(1)
 })
+
+test("paging personal ratings under a changed account clears the previous history", async ({ page }) => {
+  const user = { id: "history-owner", displayName: "测试成员", role: "user", trustLevel: 0 }
+  let switched = false
+  const owners: (string | undefined)[] = []
+  await page.route("**/api/auth/me", route => route.fulfill({ json: { user: switched ? null : user } }))
+  await page.route("**/api/me", route => route.fulfill({ json: {
+    user, myReviews: [], dailyTasks: [], badges: [], favoriteCompanies: [], verifications: [],
+  } }))
+  await page.route("**/api/me/ratings**", route => {
+    owners.push(route.request().headers()["x-sinan-form-owner"])
+    if (route.request().url().includes("cursor=next")) {
+      switched = true
+      return route.fulfill({ status: 409, json: { error: "请核对账号" } })
+    }
+    return route.fulfill({ json: {
+      ratings: [{ companyId: "first", companyName: "仅本人可见的公司", stars: 4, updatedAt: "2026-12-19T06:00:00Z" }],
+      nextCursor: "next",
+    } })
+  })
+  await page.goto("/me")
+  await page.getByRole("button", { name: "我的打分" }).click()
+  const row = page.getByRole("link", { name: /仅本人可见的公司/ })
+  await expect(row).toBeVisible()
+  await page.getByRole("button", { name: "更多打分" }).click()
+  await expect(page.getByRole("link", { name: "登录 / 注册", exact: true })).toBeVisible()
+  await expect(row).toHaveCount(0)
+  expect(owners).toEqual([user.id, user.id])
+})

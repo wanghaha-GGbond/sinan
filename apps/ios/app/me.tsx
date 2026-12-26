@@ -72,6 +72,14 @@ export default function MeScreen() {
   const scrollY = useRef(0)
   const [position, setPosition] = useState<RatingsPosition>()
 
+  const resetAccount = useCallback(() => {
+    setLoading(true)
+    setPosition(undefined)
+    setUser(null)
+    setConfirmation("")
+    setRetry(n => n + 1)
+  }, [])
+
   useFocusEffect(useCallback(() => {
     let active = true
     setLoading(true)
@@ -82,11 +90,7 @@ export default function MeScreen() {
     }
     const unsubscribe = onExternalSessionChange(() => {
       active = false
-      setLoading(true)
-      setPosition(undefined)
-      setUser(null)
-      setConfirmation("")
-      setRetry(n => n + 1)
+      resetAccount()
     })
     getSession()
       .then(session => {
@@ -112,7 +116,7 @@ export default function MeScreen() {
       setError("")
       setLoading(true)
     }
-  }, [retry]))
+  }, [retry, resetAccount]))
 
   async function leave(action: "delete" | "logout") {
     if (busy || !user || (action === "delete" && confirmation !== "DELETE")) return
@@ -167,7 +171,7 @@ export default function MeScreen() {
         </View>}
       <View style={group}>
         <Row icon={Star} title="给我的公司打分" href={{ pathname: "/search", params: { intent: "rate" } }} />
-        {user && <MyRatings key={user.id} active={!loading} initial={position}
+        {user && <MyRatings key={user.id} owner={user.id} onAccountChange={resetAccount} active={!loading} initial={position}
           rememberOffset={pages => {
             const offset = scrollY.current
             ratingsReturn.save({ owner: user.id, pages, offset })

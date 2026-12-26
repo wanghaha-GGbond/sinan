@@ -197,6 +197,12 @@ test("employee stars are private per account, override reviews and need three pe
   const ratings = (index: number, query = "") => history(new NextRequest("https://example.test/api/me/ratings" + query, { headers: auth(index) }))
   expect((await ratings(-1)).status).toBe(401)
   expect((await ratings(0, "?cursor=invalid")).status).toBe(400)
+  const wrongAccount = await history(new NextRequest("https://example.test/api/me/ratings", {
+    headers: { ...auth(0), "X-Sinan-Form-Owner": authors[1].id },
+  }))
+  expect(wrongAccount.status).toBe(409)
+  expect(wrongAccount.headers.get("cache-control")).toBe("private, no-store")
+  expect(Object.keys(await wrongAccount.json())).toEqual(["error"])
   const mine = await ratings(0)
   expect(mine.headers.get("cache-control")).toBe("private, no-store")
   expect(await mine.json()).toEqual({
@@ -254,7 +260,7 @@ test("monthly and annual leaderboards can show twenty eligible companies", async
     let cursor = ""
     for (const size of [10, 10, 1]) {
       const page = await history(new NextRequest("https://example.test/api/me/ratings" + (cursor ? "?cursor=" + cursor : ""), {
-        headers: { Authorization: "Bearer " + token },
+        headers: { Authorization: "Bearer " + token, "X-Sinan-Form-Owner": authors[0].id },
       }))
       const { ratings, nextCursor } = await page.json()
       expect(ratings).toHaveLength(size)

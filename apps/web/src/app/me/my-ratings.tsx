@@ -1,32 +1,48 @@
 "use client"
 
-import { useRef, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import Link from "next/link"
 import { ChevronDown, ChevronRight, Star } from "lucide-react"
 import { isMyRatingsPage, type MyRatingsPage } from "@sinan/shared"
+import { useAuth } from "@/lib/auth-context"
+import { formHeaders } from "@/lib/form-owner"
 
 export function MyRatings() {
+  const { user, refresh } = useAuth()
   const [open, setOpen] = useState(false)
   const [page, setPage] = useState<MyRatingsPage>()
   const [busy, setBusy] = useState(false)
   const [failed, setFailed] = useState(false)
-  const inflight = useRef(false)
+  const inflight = useRef<AbortController | null>(null)
+  useEffect(() => () => inflight.current?.abort(), [])
 
   async function load() {
-    if (inflight.current) return
-    inflight.current = true
+    if (inflight.current || !user) return
+    const controller = new AbortController()
+    inflight.current = controller
     setBusy(true)
     setFailed(false)
     try {
       const query = page?.nextCursor ? "?cursor=" + encodeURIComponent(page.nextCursor) : ""
-      const response = await fetch("/api/me/ratings" + query, { cache: "no-store" })
+      const response = await fetch("/api/me/ratings" + query, {
+        cache: "no-store", headers: formHeaders(user.id), signal: controller.signal,
+      })
+      if (response.status === 401 || response.status === 409) {
+        setPage(undefined)
+        await refresh()
+        return
+      }
       if (!response.ok) throw new Error()
       const data: unknown = await response.json()
-      if (!isMyRatingsPage(data)) throw new Error()
+      if (!isMyRatingsPage(data) || (data.nextCursor && data.nextCursor === page?.nextCursor)) throw new Error()
       const combined = [...(page?.ratings ?? []), ...data.ratings]
       setPage({ ratings: Array.from(new Map(combined.map(row => [row.companyId, row])).values()), nextCursor: data.nextCursor })
-    } catch { setFailed(true) }
-    finally { setBusy(false); inflight.current = false }
+    } catch {
+      if (!controller.signal.aborted) setFailed(true)
+    } finally {
+      inflight.current = null
+      setBusy(false)
+    }
   }
 
   return <section className="rounded-2xl border border-border bg-card px-4" aria-label="公司打分">
