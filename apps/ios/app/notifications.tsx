@@ -1,11 +1,11 @@
-import { useCallback, useRef, useState } from "react"
+import { useCallback, useEffect, useRef, useState } from "react"
 import { ActivityIndicator, Pressable, RefreshControl, ScrollView, Text, View } from "react-native"
 import { router, useFocusEffect } from "expo-router"
 import { Bell, MailOpen, MessageCircle, ShieldCheck } from "lucide-react-native"
 import { useColors } from "../components/Appearance"
 import { Action, useDirectoryStyles } from "../components/DirectoryUI"
 import { SolidTopbar } from "../components/SinanPrimitives"
-import { ApiError, feedbackLabels, forumInbox, getSession, markForumRead, onExternalSessionChange, type ForumInbox, type ForumNotice } from "../lib/api"
+import { ApiError, feedbackLabels, forumInbox, getSession, markForumRead, onAccountChange, onExternalSessionChange, type ForumInbox, type ForumNotice } from "../lib/api"
 
 function summary(item: ForumNotice) {
   if (item.kind === "reply") return "有人回复了你"
@@ -25,8 +25,8 @@ function timeLabel(value: string) {
   return date.toLocaleDateString("zh-CN", { year: date.getFullYear() !== new Date().getFullYear() ? "numeric" : undefined, month: "short", day: "numeric" })
 }
 
-function NoticeRow({ item, disabled, onOpen, onRead }: {
-  item: ForumNotice; disabled: boolean; onOpen: () => void; onRead: () => void
+function NoticeRow({ item, disabled, pending, onOpen, onRead }: {
+  item: ForumNotice; disabled: boolean; pending: boolean; onOpen: () => void; onRead: () => void
 }) {
   const colors = useColors()
   const S = useDirectoryStyles()
@@ -51,10 +51,10 @@ function NoticeRow({ item, disabled, onOpen, onRead }: {
         <Text style={S.meta}>{time}</Text>
       </View>
     </Pressable>
-    {!item.readAt && <Pressable accessibilityRole="button" accessibilityLabel={"标为已读，" + item.title} disabled={disabled} onPress={onRead}
+    {!item.readAt && <Pressable accessibilityRole="button" accessibilityLabel={"标为已读，" + item.title} disabled={disabled || pending} onPress={onRead}
       style={({ pressed }) => ({ width: 44, height: 44, marginTop: 6, alignItems: "center", justifyContent: "center", borderRadius: 22,
         backgroundColor: pressed ? colors.surfaceHover : "transparent" })}>
-      <MailOpen size={18} color={colors.muted} />
+      {pending ? <ActivityIndicator accessibilityLabel="正在标为已读" color={colors.muted} /> : <MailOpen size={18} color={colors.muted} />}
     </Pressable>}
   </View>
 }
@@ -65,7 +65,19 @@ function appendPage(previous: ForumInbox, page: ForumInbox) {
 }
 
 type Status = "loading" | "failed" | "guest" | "ready"
-type Position = { owner: string; depth: number; offset: number; failedId?: string }
+type Receipt = "pending" | "failed" | { readAt: string }
+type Position = { owner: string; depth: number; offset: number; receipts: Map<string, Receipt> }
+
+function confirmed(data: ForumInbox, receipts: Map<string, Receipt>) {
+  let unreadCount = data.unreadCount
+  const items = data.items.map(item => {
+    const receipt = receipts.get(item.id)
+    if (item.readAt || typeof receipt !== "object") return item
+    unreadCount = Math.max(0, unreadCount - 1)
+    return { ...item, readAt: receipt.readAt }
+  })
+  return { ...data, unreadCount, items }
+}
 
 export default function NotificationsScreen() {
   const S = useDirectoryStyles()
@@ -76,22 +88,32 @@ export default function NotificationsScreen() {
   const generation = useRef(0)
   const locked = useRef(false)
   const [status, setStatus] = useState<Status>("loading")
-  const [inbox, setInbox] = useState<ForumInbox>()
+  const [source, setInbox] = useState<ForumInbox>()
+  const [receipts, setReceipts] = useState(new Map<string, Receipt>())
+  const inbox = source && confirmed(source, receipts)
   const [busy, setBusy] = useState<"more" | "read" | "refresh">()
   const [moreFailed, setMoreFailed] = useState(false)
   const [readFailed, setReadFailed] = useState<string>()
 
   const signOut = useCallback(() => {
     position.current = null
+    setReceipts(new Map())
     setInbox(undefined)
     setReadFailed(undefined)
     setStatus("guest")
   }, [])
 
-  // Restore only the reading position. A return from a thread must recheck
-  // ownership and visibility even when the navigator keeps the tab mounted.
+  // Invalidate outstanding receipts even if sign-out happens in another tab.
+  useEffect(() => {
+    const unsubscribe = onAccountChange(() => { position.current = null })
+    return () => { unsubscribe(); position.current = null }
+  }, [])
+
+  // Restore the position and receipt status, never message contents.
+  // Recheck ownership and visibility on every return from a thread.
   const load = useCallback(async (refresh = false) => {
     const current = ++generation.current
+    if (refresh) position.current = null
     locked.current = true
     setBusy(refresh ? "refresh" : undefined)
     setMoreFailed(false)
@@ -119,11 +141,11 @@ export default function NotificationsScreen() {
           break
         }
       }
-      const failedId = saved?.failedId && data.items.some(item => item.id === saved.failedId && !item.readAt)
-        ? saved.failedId : undefined
+      const reads = saved?.receipts ?? new Map<string, Receipt>()
+      for (const item of data.items) if (item.readAt) reads.delete(item.id)
       restore.current = saved?.offset ?? 0
-      position.current = { owner: viewer.id, depth, offset: restore.current, failedId }
-      setReadFailed(failedId)
+      position.current = { owner: viewer.id, depth, offset: restore.current, receipts: reads }
+      setReceipts(new Map(reads))
       setInbox(data)
       setStatus("ready")
     } catch (cause) {
@@ -148,6 +170,7 @@ export default function NotificationsScreen() {
       generation.current++
       setStatus("loading")
       setInbox(undefined)
+      setReceipts(new Map())
     }
   }, [load]))
 
@@ -171,32 +194,53 @@ export default function NotificationsScreen() {
     }
   }
 
-  async function read(id?: string, open?: ForumNotice) {
+  function open(item: ForumNotice) {
+    const saved = position.current
+    if (!saved || locked.current) return
+    // Lock until the next focus. The receipt belongs to this account's
+    // reading position, not to the lifetime of the currently focused screen.
+    locked.current = true
+    const reads = saved.receipts
+    if (!item.readAt && !reads.has(item.id)) {
+      reads.set(item.id, "pending")
+      const settle = (result: Receipt) => {
+        if (position.current?.receipts !== reads || reads.get(item.id) !== "pending") return
+        reads.set(item.id, result)
+        setReceipts(new Map(reads))
+      }
+      void markForumRead(item.id).then(
+        () => settle({ readAt: new Date().toISOString() }),
+        () => settle("failed"),
+      )
+    }
+    router.push({ pathname: "/community", params: {
+      replyTo: item.postId, ...(item.replyId ? { replyId: item.replyId } : {}),
+    } })
+  }
+
+  async function read(id?: string) {
     if (locked.current || !inbox) return
     const current = generation.current
     locked.current = true
     setBusy("read")
     setReadFailed(undefined)
-    if (position.current) position.current.failedId = undefined
     try {
-      if (!open?.readAt) {
-        await markForumRead(id)
-        if (current !== generation.current) return
-        const now = new Date().toISOString()
-        setInbox({ ...inbox, unreadCount: id ? Math.max(0, inbox.unreadCount - 1) : 0,
-          items: inbox.items.map(item => item.readAt || (id && id !== item.id) ? item : { ...item, readAt: now }) })
-      }
+      await markForumRead(id)
+      if (current !== generation.current) return
+      const now = new Date().toISOString()
+      if (id) position.current?.receipts.delete(id)
+      else position.current?.receipts.clear()
+      setReceipts(new Map(position.current?.receipts))
+      setInbox({ ...inbox, unreadCount: id ? Math.max(0, inbox.unreadCount - 1) : 0,
+        items: inbox.items.map(item => item.readAt || (id && id !== item.id) ? item : { ...item, readAt: now }) })
     } catch (cause) {
       if (current !== generation.current) return
       if (cause instanceof ApiError && cause.status === 401) return signOut()
       setReadFailed(id ?? "all")
-      if (position.current) position.current.failedId = id
+      if (id) position.current?.receipts.set(id, "failed")
     } finally {
       if (current === generation.current) { locked.current = false; setBusy(undefined) }
     }
-    if (open) router.push({ pathname: "/community", params: {
-      replyTo: open.postId, ...(open.replyId ? { replyId: open.replyId } : {}),
-    } })
   }
 
   const unread = inbox?.unreadCount ?? 0
@@ -204,7 +248,7 @@ export default function NotificationsScreen() {
   const subtitle = busy === "read" ? "正在更新…" : unread ? unread + " 条未读" : inbox?.items.length ? "全部已读" : undefined
   return <View style={S.screen}>
     <SolidTopbar back title="消息" subtitle={subtitle}
-      right={unread ? <Action label="全部标为已读" disabled={disabled} onPress={() => void read()} /> : undefined} />
+      right={unread ? <Action label="全部标为已读" disabled={disabled || Array.from(receipts.values()).includes("pending")} onPress={() => void read()} /> : undefined} />
     {status === "loading" ? <ActivityIndicator accessibilityLabel="正在加载消息" color={colors.muted} style={{ marginTop: 48 }} /> :
       <ScrollView ref={scroll} scrollEventThrottle={32} contentContainerStyle={[S.body, { paddingTop: 0, gap: 0 }]}
         onScroll={event => { if (position.current) position.current.offset = Math.max(0, event.nativeEvent.contentOffset.y) }}
@@ -225,8 +269,8 @@ export default function NotificationsScreen() {
         </View> : <>
           {readFailed === "all" && <Text accessibilityRole="alert" style={[S.error, { marginTop: 12 }]}>未能全部标为已读，请重试。</Text>}
           {inbox.items.map(item => <View key={item.id}>
-            <NoticeRow item={item} disabled={disabled} onOpen={() => void read(item.id, item)} onRead={() => void read(item.id)} />
-            {readFailed === item.id && <View style={S.row}>
+            <NoticeRow item={item} disabled={disabled} pending={receipts.get(item.id) === "pending"} onOpen={() => open(item)} onRead={() => void read(item.id)} />
+            {!item.readAt && (readFailed === item.id || receipts.get(item.id) === "failed") && <View style={S.row}>
               <Text accessibilityRole="alert" style={[S.error, { flex: 1 }]}>未能标为已读</Text>
               <Action label="重试标为已读" disabled={disabled} onPress={() => void read(item.id)} />
             </View>}

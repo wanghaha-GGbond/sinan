@@ -34,7 +34,7 @@ async function phone(page, respond = () => undefined) {
         user = member
         return route.fulfill({ json: { user, token: "test-only" }, headers })
       }
-      const custom = respond(url, request)
+      const custom = await respond(url, request)
       if (custom) return route.fulfill({ headers, ...custom })
       const get = {
         "/api/auth/me": { user },
@@ -153,6 +153,73 @@ test("the inbox distinguishes malformed data from empty results and confirms rea
   await button(page, "全部标为已读").click()
   await expect(page.getByText("全部已读", { exact: true })).toBeVisible()
   expect(writes).toEqual([{ id: "notice" }, { id: "notice" }, { all: true }])
+  expect(errors).toEqual([])
+})
+
+test("a pending read receipt never blocks the exact reply and a failed receipt retries only on request", async ({ page }) => {
+  const notice = {
+    id: "notice", title: "跨团队如何协作？", postId: "original", replyId: "target", feedback: null,
+    status: "visible", kind: "reply", readAt: null, createdAt: "2026-01-01T00:00:00Z",
+  }
+  const post = {
+    id: notice.postId, companyId: id, companyName: company.name, category: "question", title: notice.title,
+    content: "想听听大家的经验。", status: "visible", authorLabel: "匿名", isMine: true, createdAt: notice.createdAt,
+    usefulCount: 0, replyCount: 1, isUseful: false,
+  }
+  const reply = { id: notice.replyId, content: "一起做跨团队复盘。", status: "visible", isMine: false, authorLabel: "匿名成员" }
+  const writes = []
+  let detailRequests = 0
+  let release
+  const held = new Promise(resolve => { release = resolve })
+  const errors = await phone(page, async (url, request) => {
+    if (url.pathname === "/api/auth/me") return { json: { user: member } }
+    if (url.pathname === "/api/forum/notifications") {
+      if (request.method() === "PATCH") {
+        writes.push(request.postDataJSON())
+        if (writes.length === 1) {
+          await held
+          return { status: 503, json: { error: "稍后再试" } }
+        }
+        notice.readAt = "2026-01-02T00:00:00Z"
+        return { json: { ok: true } }
+      }
+      return { json: { items: [notice], unreadCount: notice.readAt ? 0 : 1, nextCursor: null } }
+    }
+    if (request.method() === "GET" && url.pathname === "/api/forum/posts/original" && url.searchParams.get("replyId") === reply.id) {
+      detailRequests++
+      return { json: { post, replies: [], focusedReply: reply, myReplies: [], nextCursor: null } }
+    }
+  })
+  await page.goto("/notifications")
+  const unread = page.getByRole("link", { name: /^未读，.*跨团队如何协作/ })
+  const target = page.getByText(reply.content, { exact: true })
+  await expect(unread).toBeVisible()
+  expect(writes).toEqual([])
+  expect(detailRequests).toBe(0)
+  try {
+    await unread.click()
+    await expect(target).toBeVisible()
+    await expect(target).toHaveCount(1)
+    expect(detailRequests).toBeGreaterThan(0)
+    await expect.poll(() => writes).toEqual([{ id: notice.id }])
+    // The first request must still be live. Waiting out its client-side
+    // timeout before opening the post must not pass this test.
+    const failed = page.waitForResponse(response => response.request().method() === "PATCH" && response.status() === 503,
+      { timeout: 12_000 })
+    release()
+    await failed
+  } finally { release() }
+  await button(page, "返回").click()
+  await expect(unread).toBeVisible()
+  await expect(button(page, "重试标为已读")).toBeVisible()
+  expect(writes).toEqual([{ id: notice.id }])
+  await button(page, "重试标为已读").click()
+  const read = page.getByRole("link", { name: /^已读，.*跨团队如何协作/ })
+  await expect(read).toBeVisible()
+  await expect(page).toHaveURL(/\/notifications$/)
+  await read.click()
+  await expect(target).toBeVisible()
+  expect(writes).toEqual([{ id: notice.id }, { id: notice.id }])
   expect(errors).toEqual([])
 })
 
