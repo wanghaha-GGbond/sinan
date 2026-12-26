@@ -57,7 +57,7 @@ test("guest post survives cancelled login and registration in this tab without p
   await page.getByPlaceholder("name@example.com").fill("reader@example.test")
   await page.locator("#registration-code").fill("123456")
   await page.getByPlaceholder("8–128 位字符").fill("only-for-local-tests")
-  await page.getByPlaceholder("再次输入密码").fill("only-for-local-tests")
+  await page.getByLabel("确认密码", { exact: true }).fill("only-for-local-tests")
   await page.locator('form button[type="submit"]').click()
   await expect(submit).toBeEnabled()
   await expect(heading).toHaveValue(title)
