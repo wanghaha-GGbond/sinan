@@ -2060,6 +2060,8 @@ test("private long reviews gate public links, retry a cursor and restore a refre
   const profile = page.getByRole("link", { name: "查看公司，" + company.shortName })
   await expect(profile).toHaveAttribute("href", "/company/" + id)
   expect((await profile.boundingBox()).height).toBeGreaterThanOrEqual(44)
+  await expect(page.getByText("研报", { exact: true })).toHaveCount(0)
+  await expect(button(page, "去公司社区讨论")).toBeVisible()
   await page.goBack()
   await expect(page).toHaveURL("/me/reviews")
   await expect(card).toContainText("重读后的新标题")

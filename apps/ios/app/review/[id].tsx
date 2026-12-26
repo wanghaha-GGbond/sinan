@@ -150,7 +150,7 @@ export default function ReviewScreen() {
   return (
     <View style={S.container}>
       <SolidTopbar back title="评价详情" subtitle={`${companyName} · ${companyMeta}`} />
-      <IntelNav />
+      {!isRemote && <IntelNav />}
       <ScrollView ref={scrollViewRef} contentContainerStyle={S.content} keyboardShouldPersistTaps="handled">
         <Link push href={`/company/${company.id}`} asChild>
           <Pressable accessibilityRole="link" accessibilityLabel={`查看公司，${companyName}`}>
