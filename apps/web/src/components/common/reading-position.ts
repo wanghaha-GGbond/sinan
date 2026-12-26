@@ -23,6 +23,7 @@ type LoadState = { isFetching: boolean; isError: boolean }
 export type PagedState = LoadState & {
   hasNextPage: boolean
   data?: { pages: unknown[] }
+  pageCount?: number
   fetchNextPage: (options: { cancelRefetch: boolean }) => Promise<unknown>
 }
 export type PageState = PagedState | (LoadState & {
@@ -34,7 +35,7 @@ export type PageState = PagedState | (LoadState & {
 export function useRestorePosition(key: QueryKey, saved: ReadingPosition | undefined, posts: PageState, minTop = 68) {
   const client = useQueryClient()
   const { isFetching, isError, hasNextPage, fetchNextPage } = posts
-  const pages = hasNextPage === undefined ? Number(posts.isSuccess) : posts.data?.pages.length ?? 0
+  const pages = hasNextPage === undefined ? Number(posts.isSuccess) : posts.pageCount ?? posts.data?.pages.length ?? 0
 
   useEffect(() => {
     if (!saved) return

@@ -1,19 +1,30 @@
 "use client"
 
-import { useEffect, useRef, useState } from "react"
+import { useEffect, useEffectEvent, useRef, useState } from "react"
 import Link from "next/link"
 import { ChevronDown, ChevronRight, Star } from "lucide-react"
 import { isMyRatingsPage, type MyRatingsPage } from "@sinan/shared"
 import { useAuth } from "@/lib/auth-context"
 import { formHeaders } from "@/lib/form-owner"
+import { usePersonalReading } from "./personal-reading"
 
 export function MyRatings() {
   const { user, refresh } = useAuth()
-  const [open, setOpen] = useState(false)
-  const [page, setPage] = useState<MyRatingsPage>()
+  const [page, setPage] = useState<MyRatingsPage & { depth: number }>()
   const [busy, setBusy] = useState(false)
   const [failed, setFailed] = useState(false)
   const inflight = useRef<AbortController | null>(null)
+  const reading = usePersonalReading("rating", user?.id, {
+    pageCount: page?.depth ?? 0, hasNextPage: !!page?.nextCursor,
+    fetchNextPage: load, isFetching: busy, isError: failed,
+  })
+  const [open, setOpen] = useState(reading.resume)
+  const loadFirst = useEffectEvent(load)
+  useEffect(() => {
+    if (!reading.resume) return
+    const frame = requestAnimationFrame(() => void loadFirst())
+    return () => cancelAnimationFrame(frame)
+  }, [reading.resume])
   useEffect(() => () => inflight.current?.abort(), [])
 
   async function load() {
@@ -28,6 +39,7 @@ export function MyRatings() {
         cache: "no-store", headers: formHeaders(user.id), signal: controller.signal,
       })
       if (response.status === 401 || response.status === 409) {
+        reading.cancel()
         setPage(undefined)
         await refresh()
         return
@@ -36,7 +48,8 @@ export function MyRatings() {
       const data: unknown = await response.json()
       if (!isMyRatingsPage(data) || (data.nextCursor && data.nextCursor === page?.nextCursor)) throw new Error()
       const combined = [...(page?.ratings ?? []), ...data.ratings]
-      setPage({ ratings: Array.from(new Map(combined.map(row => [row.companyId, row])).values()), nextCursor: data.nextCursor })
+      setPage({ ratings: Array.from(new Map(combined.map(row => [row.companyId, row])).values()),
+        nextCursor: data.nextCursor, depth: (page?.depth ?? 0) + 1 })
     } catch {
       if (!controller.signal.aborted) setFailed(true)
     } finally {
@@ -61,6 +74,7 @@ export function MyRatings() {
     <div id="my-ratings" hidden={!open} className="border-t border-border pb-2" aria-busy={busy}>
       <p className="pt-3 pb-1 text-xs leading-5 text-muted-foreground">仅自己可见。点击公司可修改打分，同一家公司只计一次。</p>
       {page?.ratings.map(row => <Link key={row.companyId} href={`/company/${row.companyId}/ratings`}
+        id={`personal-rating-${row.companyId}`} onNavigate={() => reading.remember("personal-rating-" + row.companyId)}
         className="flex min-h-14 items-center justify-between gap-3 rounded-xl py-2 text-sm hover:bg-muted">
         <span className="min-w-0 flex-1">
           <span className="block truncate font-semibold">{row.companyName}</span>

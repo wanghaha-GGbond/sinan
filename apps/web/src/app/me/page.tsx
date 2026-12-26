@@ -25,6 +25,7 @@ import {
 } from "lucide-react"
 
 import { MyRatings } from "./my-ratings"
+import { usePendingPersonalReturn, usePersonalReading } from "./personal-reading"
 import { WebButton } from "@/components/ui/web-button"
 import { WebSurface } from "@/components/ui/web-surface"
 import { WebEmptyState } from "@/components/ui/web-empty-state"
@@ -145,6 +146,7 @@ function useMyReviewsRequested() {
 }
 
 export default function MePage() {
+  usePendingPersonalReturn()
   const workRecordsRequested = useWorkRecordsRequested()
   const reviewsRequested = useMyReviewsRequested()
   const { user: authUser, loading: authLoading, sessionUnavailable } = useAuth()
@@ -373,7 +375,8 @@ const PROOF_LABELS: Record<string, string> = {
   salary_proof: "薪资流水",
 }
 
-function MyReviewItem({ review }: { review: MyReview }) {
+function MyReviewItem({ review, remember }: { review: MyReview; remember: (targetId: string) => void }) {
+  const targetId = "personal-review-" + review.id
   const { title, summary, label, approved, canOpen } = myReviewPresentation(review)
   const content = (
     <>
@@ -404,7 +407,7 @@ function MyReviewItem({ review }: { review: MyReview }) {
     <article className="min-w-0 rounded-2xl border border-border bg-card [overflow-wrap:anywhere]">
       {canOpen ? (
         <Link href={`/company/${encodeURIComponent(review.companyId)}/reviews/${encodeURIComponent(review.id)}`}
-          prefetch={false}
+          prefetch={false} id={targetId} onNavigate={() => remember(targetId)}
           className="block rounded-2xl p-3.5 hover:bg-muted-hover focus-visible:outline-2 focus-visible:outline-offset-2 sm:p-4">
           {content}
         </Link>
@@ -439,13 +442,18 @@ function MeContent({
   const [olderError, setOlderError] = useState(false)
   const olderRequest = useRef(false)
   const reviewHeading = useRef<HTMLHeadingElement>(null)
+  const [reviewDepth, setReviewDepth] = useState(1)
+  const reading = usePersonalReading("review", user?.id, {
+    pageCount: reviewDepth, hasNextPage: !!nextCursor, fetchNextPage: loadOlderReviews,
+    isFetching: loadingOlder, isError: olderError,
+  })
 
   // The dashboard arrives after navigation, when the browser has already tried the fragment.
   useEffect(() => {
-    if (window.location.hash !== "#my-reviews") return
+    if (reading.hasOrigin || window.location.hash !== "#my-reviews") return
     reviewHeading.current?.focus({ preventScroll: true })
     reviewHeading.current?.scrollIntoView({ block: "start", behavior: "instant" })
-  }, [])
+  }, [reading.hasOrigin])
 
   async function loadOlderReviews() {
     if (!user || !nextCursor || olderRequest.current) return
@@ -458,6 +466,7 @@ function MeContent({
         headers: formHeaders(user.id),
       })
       if (response.status === 401 || response.status === 409) {
+        reading.cancel()
         await refresh()
         return
       }
@@ -477,6 +486,7 @@ function MeContent({
         return next
       })
       setNextCursor(page.nextCursor)
+      setReviewDepth(depth => depth + 1)
     } catch {
       setOlderError(true)
     } finally {
@@ -718,7 +728,7 @@ function MeContent({
         ) : (
           <div className="grid grid-cols-1 gap-3" data-testid="me-my-reviews">
             {[...myReviews, ...olderReviews].map((review) => (
-              <MyReviewItem key={review.id} review={review} />
+              <MyReviewItem key={review.id} review={review} remember={reading.remember} />
             ))}
             {olderError ? <p role="alert" className="text-sm text-destructive">更早的评价暂时无法加载。</p> : null}
             {nextCursor ? (
