@@ -330,6 +330,11 @@
   html {
     scroll-behavior: smooth;
   }
+  /* Opening the forum editor moves focus from a distant trigger. A pending
+     smooth scroll to that trigger must not pull the new field off screen. */
+  html:has(#forum-composer) {
+    scroll-behavior: auto;
+  }
   @media (prefers-reduced-motion: reduce) {
     html {
       scroll-behavior: auto;
