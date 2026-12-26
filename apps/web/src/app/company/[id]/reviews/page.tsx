@@ -3,6 +3,7 @@ import { notFound } from "next/navigation"
 
 import { CompanyReviewFeed } from "@/components/company/company-review-feed"
 import { CompanyPageHeader } from "@/components/company/company-page-header"
+import { ReviewAudience } from "@/components/review/review-audience"
 import { ErrorState } from "@/components/common/error-state"
 import { WebButton } from "@/components/ui/web-button"
 import { reviewSelection, type ReviewQuery } from "@/lib/review-filters"
@@ -30,6 +31,7 @@ export default async function CompanyReviewsPage({ params, searchParams }: {
   const hasReviews = (company.reviewCount ?? 0) > 0
 
   return (
+    <ReviewAudience viewerId={reviews.viewerId}>
     <section className="min-h-[calc(100vh-160px)] bg-background px-4 pb-6 pt-3 sm:px-8 sm:pt-2"><div className="mx-auto w-full max-w-page">
       <CompanyPageHeader company={company} active="评价" />
       <div className="mt-4 sm:mt-6">
@@ -41,5 +43,6 @@ export default async function CompanyReviewsPage({ params, searchParams }: {
           initialFilter={filter} initialSort={sort} initialTag={tag} />
       )}
       </div></div></section>
+    </ReviewAudience>
   )
 }

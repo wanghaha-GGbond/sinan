@@ -1,15 +1,17 @@
 "use client"
 
 import Link from "next/link"
-import { useMemo, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 import { BadgeCheck, CircleUserRound, Info, MessageCircle, Star, StarHalf, ThumbsUp } from "lucide-react"
 import { toast } from "sonner"
+import { useQueryClient } from "@tanstack/react-query"
 
 import { ScoreChip } from "@/components/ui/score-chip"
 import { WebButton } from "@/components/ui/web-button"
 import { WebSurface } from "@/components/ui/web-surface"
 import { TagPill } from "@/components/ui/tag-pill"
 import { ReportReviewButton } from "@/components/review/report-review-button"
+import { useAuth } from "@/lib/auth-context"
 import type { Review } from "@/lib/types"
 import { toggleReviewUsefulData } from "@/lib/data/reviews"
 
@@ -62,6 +64,12 @@ export function ReviewCard({
   preview?: boolean
   className?: string
 }) {
+  const { user, loading, sessionUnavailable, refresh } = useAuth()
+  const client = useQueryClient()
+  const vote = useRef<symbol | null>(null)
+  useEffect(() => {
+    return () => { vote.current = null }
+  }, [user?.id])
   const [liked, setLiked] = useState(Boolean(review.isUsefulByCurrentUser))
   const [likeCount, setLikeCount] = useState(review.helpful)
   const [isVoting, setIsVoting] = useState(false)
@@ -211,15 +219,23 @@ export function ReviewCard({
             size="sm"
             aria-label={`有用 ${likeCount}`}
             aria-pressed={liked}
-            disabled={isVoting}
+            disabled={isVoting || loading || sessionUnavailable}
             data-testid={`like-review-${review.id}`}
             className="rounded-[9px] aria-pressed:border-primary-surface-border aria-pressed:bg-primary-tint aria-pressed:text-primary-deep"
             onClick={async () => {
-              if (isVoting) return
+              if (vote.current) return
               setIsVoting(true)
-              const result = await toggleReviewUsefulData(review.id, !liked)
+              const revision = Symbol()
+              vote.current = revision
+              const result = await toggleReviewUsefulData(review.id, !liked, user?.id ?? "guest")
+              if (revision !== vote.current) return
+              vote.current = null
               setIsVoting(false)
               if (!result.ok) {
+                if (result.accountChanged) {
+                  client.clear()
+                  void refresh()
+                }
                 toast.error(
                   result.authenticationRequired
                     ? "登录后可标记有用"

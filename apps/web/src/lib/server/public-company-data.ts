@@ -228,12 +228,14 @@ export async function getPublicCompanyReviewPage(companyId: string, limit = 12) 
     const company = getMockCompany(companyId)
     // Offline fixtures have no next-page endpoint. Never call a partial
     // batch a complete set when applying filters in the browser.
-    return { reviews: company ? company.reviews.map(mockReviewToListItem) : [], nextCursor: null }
+    return { reviews: company ? company.reviews.map(mockReviewToListItem) : [], nextCursor: null, viewerId: undefined }
   }
 
-  if (!z.guid().safeParse(companyId).success) return { reviews: [], nextCursor: null }
-  const { visibleRows, metadata, nextCursor } = await companyReviewPage(companyId, "useful", size, getAuthUser())
+  if (!z.guid().safeParse(companyId).success) return { reviews: [], nextCursor: null, viewerId: undefined }
+  const reader = getAuthUser()
+  const { visibleRows, metadata, nextCursor } = await companyReviewPage(companyId, "useful", size, reader)
   return {
+    viewerId: (await reader)?.userId ?? null,
     reviews: visibleRows.map(row => toReviewListItem(row, toPublicReviewView(row, metadata.get(row.id)))),
     nextCursor,
   }
@@ -251,7 +253,7 @@ export async function getPublicReviewContext(companyId: string, reviewId: string
     }).sort((a, b) => (selection.sort === "useful" ? b.helpful - a.helpful : 0) || b.createdAt.localeCompare(a.createdAt))
     const index = visible.findIndex(item => item.id === reviewId)
     const links = index < 0 ? neighborLinks([], []) : neighborLinks(visible.slice(0, index).reverse(), visible.slice(index + 1))
-    return { item: mockReviewToListItem(review), ...links }
+    return { item: mockReviewToListItem(review), viewerId: undefined, ...links }
   }
 
   if (!z.guid().safeParse(companyId).success || !z.guid().safeParse(reviewId).success) return null
@@ -263,5 +265,5 @@ export async function getPublicReviewContext(companyId: string, reviewId: string
     getPublicReviewMetadata([row], authUser?.userId),
     companyReviewNeighbors(companyId, reviewId, selection, authUser?.userId),
   ])
-  return { item: toReviewListItem(row, toPublicReviewView(row, metadata.get(row.id))), ...links }
+  return { item: toReviewListItem(row, toPublicReviewView(row, metadata.get(row.id))), viewerId: authUser?.userId ?? null, ...links }
 }

@@ -4,6 +4,10 @@ import { NextRequest } from "next/server"
 import { test, expect } from "../database-fixture"
 import { db } from "../../src/db/client"
 import { companies } from "../../src/db/schema/companies"
+import { reviewReports } from "../../src/db/schema/review-reports"
+import { anonymousProfiles } from "../../src/db/schema/anonymous-profiles"
+import { POST as reportReview } from "../../src/app/api/reviews/[reviewId]/reports/route"
+import { POST as markReview } from "../../src/app/api/reviews/[reviewId]/useful/route"
 import { reviewAuthorBlocks } from "../../src/db/schema/review-author-blocks"
 import { reviews } from "../../src/db/schema/reviews"
 import { companyReviewNeighbors } from "../../src/lib/server/company-review-page"
@@ -262,5 +266,49 @@ test("company filters search beyond the first batch without disclosing hidden te
     await db.delete(reviews).where(eq(reviews.companyId, company.id))
     await db.delete(users).where(inArray(users.id, [reader.id, author.id]))
     await db.delete(companies).where(eq(companies.id, company.id))
+  }
+})
+
+test("reports and helpful votes require the original viewer, and shared devices cannot fetch a previous reason", async () => {
+  const [company] = await db.insert(companies).values({ name: randomUUID(), city: "杭州", industry: "软件", reviewStatus: "reviewable" }).returning()
+  const [user] = await db.insert(users).values({ email: randomUUID() + "@example.test" }).returning()
+  const [review] = await db.insert(reviews).values({ companyId: company.id, authorLabel: "匿名", title: "评价", content: "测试", directionScore: "7", status: "visible" }).returning()
+  try {
+    const token = await signToken({ userId: user.id, role: user.role })
+    const fingerprint = randomUUID()
+    const params = { params: Promise.resolve({ reviewId: review.id }) }
+    const request = (owner: string, signedIn: boolean, reason = "privacy") => new NextRequest("https://example.test/api/reviews/" + review.id + "/reports", {
+      method: "POST",
+      headers: {
+        Authorization: "Bearer " + (signedIn ? token : "invalid-anonymous-fixture"),
+        "X-Sinan-Form-Owner": owner, "X-Sinan-Fingerprint": fingerprint,
+      },
+      body: JSON.stringify({ reason, note: "仅隔离测试使用", useful: true }),
+    })
+    expect((await reportReview(request("guest", true), params)).status).toBe(409)
+    expect((await reportReview(request(user.id, false), params)).status).toBe(409)
+    expect((await markReview(request(randomUUID(), true), params)).status).toBe(409)
+    expect(await db.select().from(reviewReports).where(eq(reviewReports.reviewId, review.id))).toHaveLength(0)
+    for (const signedIn of [true, false]) {
+      const owner = signedIn ? user.id : "guest"
+      const created = await reportReview(request(owner, signedIn), params)
+      expect(created.status).toBe(201)
+      expect(await created.json()).toMatchObject({ reviewId: review.id, status: "open", reason: "privacy" })
+      const duplicate = await reportReview(request(owner, signedIn, "other"), params)
+      expect(duplicate.status).toBe(200)
+      const receipt = await duplicate.json()
+      expect(receipt).toMatchObject({ reviewId: review.id, alreadyReported: true })
+      expect(receipt).not.toHaveProperty("note")
+      if (!signedIn) expect(receipt).not.toHaveProperty("reason")
+    }
+    expect(await db.select().from(reviewReports).where(eq(reviewReports.reviewId, review.id))).toHaveLength(2)
+    await db.update(reviews).set({ status: "pending_review" }).where(eq(reviews.id, review.id))
+    expect((await reportReview(request(user.id, true), params)).status).toBe(404)
+  } finally {
+    await db.delete(reviewReports).where(eq(reviewReports.reviewId, review.id))
+    await db.delete(anonymousProfiles).where(eq(anonymousProfiles.scopeId, review.id))
+    await db.delete(reviews).where(eq(reviews.id, review.id))
+    await db.delete(companies).where(eq(companies.id, company.id))
+    await db.delete(users).where(eq(users.id, user.id))
   }
 })

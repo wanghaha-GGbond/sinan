@@ -12,6 +12,7 @@ import { CompanyReviewFeed } from "@/components/company/company-review-feed"
 import { DepartmentInsights } from "@/components/company/department-insights"
 import { PromiseRecords } from "@/components/company/promise-records"
 import { SentimentTrend } from "@/components/company/sentiment-trend"
+import { ReviewAudience } from "@/components/review/review-audience"
 import { ErrorState } from "@/components/common/error-state"
 import { WebButton } from "@/components/ui/web-button"
 import { WebSurface } from "@/components/ui/web-surface"
@@ -54,6 +55,7 @@ export default async function CompanyPage({ params }: { params: Promise<{ id: st
   }
 
   return (
+    <ReviewAudience viewerId={reviewItems.viewerId}>
     <section className="min-h-[calc(100vh-160px)] bg-background px-4 pb-12 sm:px-8 sm:pt-2">
       <div className="mx-auto w-full max-w-page">
       <CompanyPageHeader company={company} active="概览" />
@@ -82,5 +84,6 @@ export default async function CompanyPage({ params }: { params: Promise<{ id: st
 
       </div>
     </section>
+    </ReviewAudience>
   )
 }

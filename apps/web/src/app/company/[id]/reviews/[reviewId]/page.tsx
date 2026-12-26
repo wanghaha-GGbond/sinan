@@ -3,6 +3,7 @@ import { ChevronLeft, ChevronRight } from "lucide-react"
 import { notFound } from "next/navigation"
 
 import { ReviewCard } from "@/components/review/review-card"
+import { ReviewAudience } from "@/components/review/review-audience"
 import { ErrorState } from "@/components/common/error-state"
 import { ReviewReturnLink } from "@/components/company/review-return-link"
 import { WebButton } from "@/components/ui/web-button"
@@ -36,6 +37,7 @@ export default async function ReviewDetailPage({ params, searchParams }: {
   const tags = Array.from(new Set(review.tags.filter(Boolean)))
 
   return (
+    <ReviewAudience viewerId={context.viewerId}>
     <section className="mx-auto flex w-full min-w-0 max-w-section flex-col gap-4 px-4 pt-2 pb-8 [overflow-wrap:anywhere] sm:px-6 sm:pt-4">
       <header className="flex min-w-0 flex-wrap items-center justify-between gap-x-3">
         <WebButton asChild variant="quiet" className="shrink-0 gap-1 px-1.5">
@@ -111,5 +113,6 @@ export default async function ReviewDetailPage({ params, searchParams }: {
         </section>
       )}
     </section>
+    </ReviewAudience>
   )
 }
