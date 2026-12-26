@@ -1,6 +1,6 @@
 import { useCallback, useRef, useState } from "react"
 import { ActivityIndicator, Linking, Platform, Pressable, ScrollView, Switch, Text, View } from "react-native"
-import { useFocusEffect, router } from "expo-router"
+import { Link, useFocusEffect, router, type Href } from "expo-router"
 import Constants from "expo-constants"
 import {
   Bell, ChevronDown, ChevronRight, CircleHelp, FileText, MessageCircle, Moon, PenLine, ShieldCheck,
@@ -19,21 +19,27 @@ import { createHistoryReturn } from "../lib/historyReturn"
 type RatingsPosition = { owner: string; pages: number; offset: number }
 const ratingsReturn = createHistoryReturn<RatingsPosition>()
 
-function Row({ title, icon: Icon, onPress, expanded, unread }: {
-  title: string; icon: LucideIcon; onPress: () => void; expanded?: boolean; unread?: number
-}) {
+type RowProps = { title: string; icon: LucideIcon; unread?: number } & (
+  | { href: Href; onPress?: never; expanded?: never }
+  | { href?: never; onPress: () => void; expanded?: boolean }
+)
+
+function Row({ title, icon: Icon, href, onPress, expanded, unread }: RowProps) {
   const S = useDirectoryStyles()
   const colors = useColors()
   const Arrow = expanded ? ChevronDown : ChevronRight
-  return <Pressable onPress={onPress} accessibilityRole={expanded === undefined ? "link" : "button"}
-    aria-expanded={expanded} accessibilityState={{ expanded }} style={({ pressed }) => [S.row, { minHeight: 50, gap: 12, opacity: pressed ? 0.55 : 1 }]}>
-    <Icon size={19} color={colors.inkSoft} />
-    <Text style={[S.text, { flex: 1, color: colors.ink }]}>{title}</Text>
-    {!!unread && <View style={{ minWidth: 23, paddingHorizontal: 6, minHeight: 23, borderRadius: 14, alignItems: "center", justifyContent: "center", backgroundColor: colors.primary }}>
-      <Text style={{ fontSize: 12, fontWeight: "700", color: colors.onPrimary }} accessibilityLabel={unread + " 条未读"}>{unread > 99 ? "99+" : unread}</Text>
+  const row = <Pressable onPress={onPress} accessibilityRole={href ? "link" : "button"}
+    aria-expanded={expanded} accessibilityState={{ expanded }}>
+    {({ pressed }) => <View style={[S.row, { minHeight: 50, gap: 12, opacity: pressed ? 0.55 : 1 }]}>
+      <Icon size={19} color={colors.inkSoft} />
+      <Text style={[S.text, { flex: 1, color: colors.ink }]}>{title}</Text>
+      {!!unread && <View style={{ minWidth: 23, paddingHorizontal: 6, minHeight: 23, borderRadius: 14, alignItems: "center", justifyContent: "center", backgroundColor: colors.primary }}>
+        <Text style={{ fontSize: 12, fontWeight: "700", color: colors.onPrimary }} accessibilityLabel={unread + " 条未读"}>{unread > 99 ? "99+" : unread}</Text>
+      </View>}
+      <Arrow size={17} color={colors.muted} />
     </View>}
-    <Arrow size={17} color={colors.muted} />
   </Pressable>
+  return href ? <Link push asChild href={href}>{row}</Link> : row
 }
 
 function MessageRow({ owner }: { owner: string }) {
@@ -44,7 +50,7 @@ function MessageRow({ owner }: { owner: string }) {
       .catch(() => { if (live) setUnread(undefined) })
     return () => { live = false }
   }, [owner]))
-  return <Row icon={Bell} title="消息与审核结果" unread={unread} onPress={() => router.push("/notifications")} />
+  return <Row icon={Bell} title="消息与审核结果" unread={unread} href="/notifications" />
 }
 
 export default function MeScreen() {
@@ -160,7 +166,7 @@ export default function MeScreen() {
           </View>}
         </View>}
       <View style={group}>
-        <Row icon={Star} title="给我的公司打分" onPress={() => router.push({ pathname: "/search", params: { intent: "rate" } })} />
+        <Row icon={Star} title="给我的公司打分" href={{ pathname: "/search", params: { intent: "rate" } }} />
         {user && <MyRatings key={user.id} active={!loading} initial={position}
           rememberOffset={pages => {
             const offset = scrollY.current
@@ -170,9 +176,9 @@ export default function MeScreen() {
           restoreOffset={y => scroll.current?.scrollTo({ y, animated: false })} />}
         {user && !loading && <>
           <MessageRow key={"messages-" + user.id} owner={user.id} />
-          <Row icon={MessageCircle} title="我的帖子" onPress={() => router.push({ pathname: "/community", params: { feed: "mine" } })} />
-          <Row icon={UsersRound} title="关注的公司动态" onPress={() => router.push({ pathname: "/community", params: { feed: "following" } })} />
-          <Row icon={PenLine} title={hasReview ? "继续写匿名评价" : "写匿名评价"} onPress={() => router.push("/submit")} />
+          <Row icon={MessageCircle} title="我的帖子" href={{ pathname: "/community", params: { feed: "mine" } }} />
+          <Row icon={UsersRound} title="关注的公司动态" href={{ pathname: "/community", params: { feed: "following" } }} />
+          <Row icon={PenLine} title={hasReview ? "继续写匿名评价" : "写匿名评价"} href="/submit" />
         </>}
       </View>
       <View style={group}>
@@ -182,7 +188,7 @@ export default function MeScreen() {
           <Switch {...(Platform.OS === "web" ? { activeThumbColor: colors.bg } : {})} accessibilityLabel="深色模式" value={mode === "dark"} trackColor={{ true: colors.primary, false: colors.border }}
             thumbColor={mode === "dark" ? colors.bg : colors.surface} onValueChange={enabled => setMode(enabled ? "dark" : "light")} />
         </View>
-        <Row icon={CircleHelp} title="帮助与内容安全" onPress={() => router.push("/support")} />
+        <Row icon={CircleHelp} title="帮助与内容安全" href="/support" />
         <Row icon={ShieldCheck} title="隐私政策" onPress={() => legal("/legal/privacy")} />
         <Row icon={FileText} title="用户协议" onPress={() => legal("/legal/terms")} />
         {user && !loading && <Row icon={UserRoundCog} title="账号与数据" expanded={expanded} onPress={() => {
