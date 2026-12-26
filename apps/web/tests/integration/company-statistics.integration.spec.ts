@@ -197,6 +197,16 @@ test("employee stars are private per account, override reviews and need three pe
   const ratings = (index: number, query = "") => history(new NextRequest("https://example.test/api/me/ratings" + query, { headers: auth(index) }))
   expect((await ratings(-1)).status).toBe(401)
   expect((await ratings(0, "?cursor=invalid")).status).toBe(400)
+  const readAs = (index: number, expected: string) => read(new NextRequest(url, {
+    headers: { ...auth(index), "X-Sinan-Form-Owner": expected },
+  }), context)
+  for (const signedIn of [0, -1]) {
+    const changed = await readAs(signedIn, authors[1].id)
+    expect(changed.status).toBe(409)
+    expect(changed.headers.get("cache-control")).toBe("private, no-store")
+    expect(Object.keys(await changed.json())).toEqual(["error"])
+  }
+  expect((await (await readAs(0, authors[0].id)).json()).mine).toEqual(payload)
   const wrongAccount = await history(new NextRequest("https://example.test/api/me/ratings", {
     headers: { ...auth(0), "X-Sinan-Form-Owner": authors[1].id },
   }))

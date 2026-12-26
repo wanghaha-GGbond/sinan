@@ -28,6 +28,8 @@ async function handler(request: NextRequest, { params }: Context) {
     const { db } = await import("@/db/client")
     const publicCompany = and(eq(companies.id, id), eq(companies.reviewStatus, "reviewable"), isNull(companies.deletedAt))
     if (request.method === "GET") {
+      // A second tab may have changed the cookie after the form resolved its viewer.
+      if (!matchesFormOwner(request, user?.userId ?? "")) return fail(ownerChanged, 409)
       const [company] = await db.select({ id: companies.id }).from(companies).where(publicCompany)
       if (!company) return fail("该公司尚未开放评分", 404)
       const [summary, own] = await Promise.all([

@@ -343,3 +343,34 @@ test("legacy averages have no invented counts and the receipt clears on account 
   await expect(page.getByRole("button", { name: "总体评分 4 星" })).toHaveAttribute("aria-pressed", "false")
   expect(writes).toBe(1)
 })
+
+test("personal rating lookup checks the viewer and an account change requires a fresh form", async ({ page }) => {
+  const fixture = await ratingFixture(page)
+  fixture.login("initial-owner")
+  const owners: (string | undefined)[] = []
+  await page.route("**/api/companies/*/ratings", route => {
+    const owner = route.request().headers()["x-sinan-form-owner"]
+    owners.push(owner)
+    if (owner !== "replacement") return route.fulfill({ status: 409, json: { error: "请重新核验" } })
+    return route.fulfill({ json: { summary: { stars: 4, count: 2 }, mine: null } })
+  })
+  await page.goto(fixture.path)
+  const recheck = page.getByRole("button", { name: "重新核验账号" })
+  await expect(recheck).toBeVisible()
+  await expect(page.getByRole("button", { name: "前员工", exact: true })).toHaveCount(0)
+  fixture.login("replacement")
+  await recheck.click()
+  await expect(page.getByRole("button", { name: "提交打分" })).toBeVisible()
+  expect(owners[0]).toBe("initial-owner")
+  expect(owners.at(-1)).toBe("replacement")
+})
+
+test("a guest rating screen never renders a personal response", async ({ page }) => {
+  const fixture = await ratingFixture(page)
+  const mine = { role: "intern", stars: 4, dimensions: { pay_worth: 3, growth: 2, leader: 3, overtime_truth: 4, promise_delivery: 5 } }
+  await page.route("**/api/companies/*/ratings", route => route.fulfill({ json: { mine, summary: { count: 2, stars: 4 } } }))
+  await page.goto(fixture.path)
+  await expect(page.getByRole("button", { name: "重新核验账号" })).toBeVisible()
+  await expect(page.getByRole("button", { name: "实习生" })).toHaveCount(0)
+  await expect(page.getByText("修改我的打分")).toHaveCount(0)
+})

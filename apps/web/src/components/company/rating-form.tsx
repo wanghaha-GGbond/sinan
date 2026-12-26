@@ -15,7 +15,7 @@ import { REVIEW_RATING_LABELS } from "@/lib/review-ratings"
 import { CompanyPicker } from "./company-picker"
 import { RatingResult } from "./rating-result"
 import { CompanyRating } from "./star-rating"
-import { dimensions, RatingBreakdown, useCompanyRating, type Rating } from "./rating-summary"
+import { dimensions, RatingBreakdown, RatingSessionChanged, useCompanyRating, type Rating } from "./rating-summary"
 
 export function RatingPicker() {
   const router = useRouter()
@@ -105,6 +105,14 @@ function RatingEditor({ id, companyName, viewer, onSwitch }: { id: string; compa
     }
     wasSaved.current = Boolean(saved)
   }, [saved])
+  // A failed background refetch can still contain the old viewer's cached data.
+  if (query.error instanceof RatingSessionChanged) return <p role="alert" className="py-6">
+    登录状态有变化，已隐藏个人打分。
+    <button className="min-h-11 px-2 underline" onClick={() => {
+      client.removeQueries({ queryKey: key, exact: true })
+      void refresh()
+    }}>重新核验账号</button>
+  </p>
   if (query.isPending) return <p role="status" className="py-8">正在读取评分…</p>
   if (!query.data) return <button className="py-6 text-primary" onClick={() => void query.refetch()}>暂时无法读取评分，点击重试</button>
   const { mine, summary } = query.data

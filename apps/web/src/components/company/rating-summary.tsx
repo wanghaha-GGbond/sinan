@@ -2,10 +2,13 @@
 
 import { useQuery } from "@tanstack/react-query"
 import { isCompanyRatingResult, type CompanyRatingResult, type RatingBreakdown as PublicBreakdown } from "@sinan/shared"
+import { formHeaders } from "@/lib/form-owner"
 import { REVIEW_RATING_LABELS, type ReviewRatingDimensions } from "@/lib/review-ratings"
 
 export const dimensions = Object.keys(REVIEW_RATING_LABELS) as (keyof ReviewRatingDimensions)[]
 export type Rating = { role: string; stars: number; dimensions: ReviewRatingDimensions }
+
+export class RatingSessionChanged extends Error {}
 
 export function useCompanyRating(id: string, viewer: string | undefined) {
   const key = ["company-rating", id, viewer]
@@ -13,10 +16,16 @@ export function useCompanyRating(id: string, viewer: string | undefined) {
   const query = useQuery<CompanyRatingResult>({
     queryKey: key, staleTime: 0, retry: false,
     queryFn: async ({ signal }) => {
-      const response = await fetch(endpoint, { cache: "no-store", signal })
+      const response = await fetch(endpoint, {
+        cache: "no-store", signal,
+        credentials: viewer ? "same-origin" : "omit",
+        headers: viewer ? formHeaders(viewer) : undefined,
+      })
+      if (response.status === 401 || response.status === 409) throw new RatingSessionChanged()
       if (!response.ok) throw new Error("评分暂时无法加载")
       const data = await response.json()
       if (!isCompanyRatingResult(data)) throw new Error("评分数据格式有误")
+      if (!viewer && data.mine) throw new RatingSessionChanged()
       return data
     },
   })
