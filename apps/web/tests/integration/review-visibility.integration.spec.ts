@@ -50,7 +50,18 @@ test("personal review pages keep microsecond and UUID boundaries and exclude oth
     expect(typeof first.myReviewsNextCursor).toBe("string")
     await db.insert(reviews).values(common)
     const next = `/api/me/reviews?cursor=${first.myReviewsNextCursor}`
-    const second = await personalReviews(req(next))
+    // The other tab changed the shared login after this profile was opened.
+    for (const [path, handler] of [["/api/me", dashboard], [next, personalReviews]] as const) {
+      const switched = req(path, tokens[1])
+      switched.headers.set("X-Sinan-Form-Owner", accounts[0].id)
+      const conflict = await handler(switched)
+      expect(conflict.status).toBe(409)
+      expect(conflict.headers.get("cache-control")).toContain("no-store")
+      expect(Object.keys(await conflict.json())).toEqual(["error"])
+    }
+    const current = req(next)
+    current.headers.set("X-Sinan-Form-Owner", accounts[0].id)
+    const second = await personalReviews(current)
     expect(second.status).toBe(200)
     expect(second.headers.get("cache-control")).toContain("no-store")
     const tail = await second.json()

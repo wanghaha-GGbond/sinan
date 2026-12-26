@@ -33,6 +33,7 @@ import { Progress } from "@/components/ui/progress"
 import { Badge } from "@/components/ui/badge"
 import { useAuth } from "@/lib/auth-context"
 import { getFavoritedCompanyIds } from "@/lib/favorites-storage"
+import { formHeaders } from "@/lib/form-owner"
 import { getMeDashboard } from "@/lib/api/me"
 import type { MyReview, MyReviewPage } from "@/lib/my-reviews"
 import { IdentityCard, type IdentityCardData } from "@/components/identity/identity-card"
@@ -167,10 +168,11 @@ export default function MePage() {
     setDashboardError(null)
 
     async function load() {
-      const result = await getMeDashboard()
+      const result = await getMeDashboard(owner)
       if (cancelled) return
 
       if (result.loading || result.error) {
+        setSnapshot(null)
         setDashboardError(result.error ?? "加载失败")
         setDashboardLoading(false)
         return
@@ -376,7 +378,7 @@ function MeContent({
   invites = { total: 0, used: 0, unused: [] },
   identity,
 }: MeContentProps) {
-  const { logout, loggingOut } = useAuth()
+  const { user, logout, loggingOut, refresh } = useAuth()
   const [favoritesOpen, setFavoritesOpen] = useState(false)
   const [badgesOpen, setBadgesOpen] = useState(false)
   const [copiedCode, setCopiedCode] = useState<string | null>(null)
@@ -388,12 +390,19 @@ function MeContent({
   const olderRequest = useRef(false)
 
   async function loadOlderReviews() {
-    if (!nextCursor || olderRequest.current) return
+    if (!user || !nextCursor || olderRequest.current) return
     olderRequest.current = true
     setLoadingOlder(true)
     setOlderError(false)
     try {
-      const response = await fetch(`/api/me/reviews?cursor=${encodeURIComponent(nextCursor)}`, { cache: "no-store" })
+      const response = await fetch(`/api/me/reviews?cursor=${encodeURIComponent(nextCursor)}`, {
+        cache: "no-store",
+        headers: formHeaders(user.id),
+      })
+      if (response.status === 401 || response.status === 409) {
+        await refresh()
+        return
+      }
       if (!response.ok) throw new Error("Page unavailable")
       const page = await response.json() as MyReviewPage
       if (!Array.isArray(page.reviews) || (page.nextCursor !== null && typeof page.nextCursor !== "string") || page.nextCursor === nextCursor) {

@@ -1,7 +1,8 @@
 import type { ApiResponse } from './types'
+import { formHeaders } from '@/lib/form-owner'
 import type { MyReview } from '@/lib/my-reviews'
 
-export async function getMeDashboard(): Promise<ApiResponse<{
+export async function getMeDashboard(owner: string): Promise<ApiResponse<{
   user: {
     id: string;
     displayName: string;
@@ -26,11 +27,12 @@ export async function getMeDashboard(): Promise<ApiResponse<{
   invites: { total: number; used: number; unused: Array<{ id: string; code: string; status: string; createdAt: string }> };
 }>> {
   try {
-    const res = await fetch('/api/me', { credentials: 'include', cache: 'no-store' })
+    const res = await fetch('/api/me', { credentials: 'include', cache: 'no-store', headers: formHeaders(owner) })
     if (!res.ok) {
       return { data: null, loading: false, error: `HTTP ${res.status}` }
     }
     const json = await res.json()
+    if (json?.user?.id !== owner) return { data: null, loading: false, error: 'Account changed' }
     return { data: json, loading: false, error: null }
   } catch (e: unknown) {
     return { data: null, loading: false, error: e instanceof Error ? e.message : String(e) }

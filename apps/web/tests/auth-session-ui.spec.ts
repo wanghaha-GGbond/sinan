@@ -46,6 +46,35 @@ test("only a confirmed account deletion clears mobile navigation without reloadi
   await expect(page.getByRole("banner").getByRole("link", { name: "个人主页" })).toHaveCount(0)
 })
 
+test("a mismatched dashboard cannot appear under the current login", async ({ page }) => {
+  await page.route("**/api/auth/me", route => route.fulfill({ json: { user } }))
+  await page.route("**/api/me", route => route.fulfill({ json: {
+    user: { ...user, id: "different", displayName: "另一位用户" },
+    myReviews: [], dailyTasks: [], badges: [],
+  } }))
+  const request = page.waitForRequest(req => new URL(req.url()).pathname === "/api/me")
+  await page.goto("/me")
+  expect((await request).headers()["x-sinan-form-owner"]).toBe(user.id)
+  await expect(page.getByText("账户信息暂时无法加载")).toBeVisible()
+  await expect(page.getByText("另一位用户")).toHaveCount(0)
+})
+
+test("an account change while paging reviews rechecks the session and drops the old profile", async ({ page }) => {
+  let switched = false
+  await page.route("**/api/auth/me", route => route.fulfill({ json: { user: switched ? null : user } }))
+  await dashboard(page, 1, "fixture-cursor")
+  await page.route("**/api/me/reviews?cursor=fixture-cursor", route => {
+    switched = true
+    return route.fulfill({ status: 409, json: { error: "account changed" } })
+  })
+  await page.goto("/me")
+  const request = page.waitForRequest(req => new URL(req.url()).pathname === "/api/me/reviews")
+  await page.getByRole("button", { name: "加载更早评价" }).click()
+  expect((await request).headers()["x-sinan-form-owner"]).toBe(user.id)
+  await expect(page.getByRole("link", { name: "登录 / 注册", exact: true })).toBeVisible()
+  await expect(page.getByTestId("me-my-reviews")).toHaveCount(0)
+})
+
 test("older personal reviews are appended once, and a failed page can be retried", async ({ page }) => {
   await page.route("**/api/auth/me", route => route.fulfill({ json: { user } }))
   await dashboard(page, 1, "fixture-cursor")
