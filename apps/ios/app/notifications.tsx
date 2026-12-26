@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react"
 import { ActivityIndicator, Pressable, RefreshControl, ScrollView, Text, View } from "react-native"
-import { router, useFocusEffect } from "expo-router"
+import { Link, router, useFocusEffect } from "expo-router"
 import { Bell, MailOpen, MessageCircle, ShieldCheck } from "lucide-react-native"
 import { useColors } from "../components/Appearance"
 import { createHistoryReturn } from "../lib/historyReturn"
@@ -27,7 +27,7 @@ function timeLabel(value: string) {
 }
 
 function NoticeRow({ item, disabled, pending, onOpen, onRead }: {
-  item: ForumNotice; disabled: boolean; pending: boolean; onOpen: () => void; onRead: () => void
+  item: ForumNotice; disabled: boolean; pending: boolean; onOpen: () => boolean; onRead: () => void
 }) {
   const colors = useColors()
   const S = useDirectoryStyles()
@@ -35,11 +35,17 @@ function NoticeRow({ item, disabled, pending, onOpen, onRead }: {
   const feedback = item.kind === "moderation" && item.status !== "visible" && item.feedback ? feedbackLabels[item.feedback] : ""
   const time = timeLabel(item.createdAt)
   const title = summary(item)
-  return <View style={{ flexDirection: "row", borderBottomColor: colors.borderSoft, borderBottomWidth: 1 }}>
-    <Pressable accessibilityRole="link" disabled={disabled} onPress={onOpen}
-      accessibilityLabel={[item.readAt ? "已读" : "未读", title, item.title, feedback, time].filter(Boolean).join("，")}
-      accessibilityHint={item.replyId ? "查看这条回复" : "查看原帖"}
-      style={({ pressed }) => ({ flex: 1, flexDirection: "row", gap: 12, paddingVertical: 16, opacity: pressed ? 0.6 : 1 })}>
+  const row = <Pressable accessibilityRole="link" disabled={disabled} style={{ flex: 1 }}
+    accessibilityLabel={[item.readAt ? "已读" : "未读", title, item.title, feedback, time].filter(Boolean).join("，")}
+    accessibilityHint={item.replyId ? "查看这条回复" : "查看原帖"}
+    onPress={event => {
+      // Leave modified clicks to the browser without locking the inbox or marking this row read.
+      const click = event as typeof event & Partial<Pick<React.MouseEvent, "altKey" | "ctrlKey" | "metaKey" | "shiftKey" | "button">>
+      if (click.defaultPrevented || click.altKey || click.ctrlKey || click.metaKey || click.shiftKey ||
+          (click.button != null && click.button !== 0)) return
+      if (!onOpen()) event.preventDefault()
+    }}>
+    {({ pressed }) => <View style={{ flexDirection: "row", gap: 12, paddingVertical: 16, opacity: pressed ? 0.6 : 1 }}>
       <View style={{ width: 36, height: 36, borderRadius: 18, backgroundColor: colors.surfaceHover, alignItems: "center", justifyContent: "center" }}>
         <Icon size={18} color={item.readAt ? colors.muted : colors.ink} />
         {!item.readAt && <View style={{ position: "absolute", right: -1, top: -1, width: 12, height: 12,
@@ -51,7 +57,12 @@ function NoticeRow({ item, disabled, pending, onOpen, onRead }: {
         {!!feedback && <Text style={[S.text, { color: colors.riskForeground, fontSize: 14, lineHeight: 21 }]}>{feedback}</Text>}
         <Text style={S.meta}>{time}</Text>
       </View>
-    </Pressable>
+    </View>}
+  </Pressable>
+  return <View style={{ flexDirection: "row", borderBottomColor: colors.borderSoft, borderBottomWidth: 1 }}>
+    {disabled ? row : <Link push asChild href={{ pathname: "/community", params: {
+      replyTo: item.postId, ...(item.replyId ? { replyId: item.replyId } : {}),
+    } }}>{row}</Link>}
     {!item.readAt && <Pressable accessibilityRole="button" accessibilityLabel={"标为已读，" + item.title} disabled={disabled || pending} onPress={onRead}
       style={({ pressed }) => ({ width: 44, height: 44, marginTop: 6, alignItems: "center", justifyContent: "center", borderRadius: 22,
         backgroundColor: pressed ? colors.surfaceHover : "transparent" })}>
@@ -230,7 +241,7 @@ export default function NotificationsScreen() {
 
   function open(item: ForumNotice) {
     const saved = position.current
-    if (!saved || locked.current) return
+    if (!saved || locked.current) return false
     // Lock until the next focus. The receipt belongs to this account's
     // reading position, not to the lifetime of the currently focused screen.
     locked.current = true
@@ -243,9 +254,7 @@ export default function NotificationsScreen() {
       setReceipts(new Map(reads))
     }
     inboxReturn.save({ ...saved, depth: Math.min(5, saved.depth) })
-    router.push({ pathname: "/community", params: {
-      replyTo: item.postId, ...(item.replyId ? { replyId: item.replyId } : {}),
-    } })
+    return true
   }
 
   async function read(id?: string) {

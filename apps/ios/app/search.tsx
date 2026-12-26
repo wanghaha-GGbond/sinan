@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react"
 import { ActivityIndicator, FlatList, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native"
-import { router, useFocusEffect, useLocalSearchParams } from "expo-router"
+import { Link, router, useFocusEffect, useLocalSearchParams } from "expo-router"
 import { Check, ChevronDown, Search, Star, X } from "lucide-react-native"
 import { themed, useColors } from "../components/Appearance"
 import { SolidTopbar } from "../components/SinanPrimitives"
@@ -73,22 +73,25 @@ function Ranking({ visible, board, setBoard, beforeOpen, onReady, onCollapse }: 
       !selected ? <ActivityIndicator accessibilityLabel="正在加载榜单" color={colors.muted} style={styles.loader} /> : <>
         <Text style={[S.meta, { paddingBottom: 8 }]}>{selected.label} · 至少 3 人打分{demo ? " · 示例数据" : ""}</Text>
         {!rows.length && <Text style={[S.text, { paddingVertical: 12 }]}>本期还没有达到上榜条件的公司。</Text>}
-        {rows.map((item, index) => <Pressable key={item.id} accessibilityRole="link" onPress={() => { beforeOpen(); router.push(`/company/${item.id}`) }}
-          accessibilityLabel={`第 ${index + 1} 名，${item.name}，${item.industry}，${item.city}，${item.score.toFixed(1)} 分，${item.reviewCount} 份评分`}
-          style={({ pressed }) => [S.row, styles.leader, pressed && styles.pressed]}>
-          <Text style={[S.meta, styles.rank, medals[index]]}>{index + 1}</Text>
-          <View style={styles.grow}>
-            <Text numberOfLines={2} style={[S.name, styles.leaderName]}>{item.name}</Text>
-            <Text style={S.meta} numberOfLines={2}>{[item.industry, item.city].filter(Boolean).join(" · ")}</Text>
-          </View>
-          <View style={{ alignItems: "flex-end", maxWidth: "39%" }}>
-            <View style={styles.stars}>
-              <Star size={14} color={colors.gold} fill={colors.gold} />
-              <Text style={S.emphasis}>{item.score.toFixed(1)}</Text>
-            </View>
-            <Text style={S.meta}>{item.reviewCount} 份评分</Text>
-          </View>
-        </Pressable>)}
+        {rows.map((item, index) => <Link key={item.id} push asChild href={`/company/${item.id}`}>
+          <Pressable accessibilityRole="link" onPress={beforeOpen}
+            accessibilityLabel={`第 ${index + 1} 名，${item.name}，${item.industry}，${item.city}，${item.score.toFixed(1)} 分，${item.reviewCount} 份评分`}>
+            {({ pressed }) => <View style={[S.row, styles.leader, pressed && styles.pressed]}>
+              <Text style={[S.meta, styles.rank, medals[index]]}>{index + 1}</Text>
+              <View style={styles.grow}>
+                <Text numberOfLines={2} style={[S.name, styles.leaderName]}>{item.name}</Text>
+                <Text style={S.meta} numberOfLines={2}>{[item.industry, item.city].filter(Boolean).join(" · ")}</Text>
+              </View>
+              <View style={{ alignItems: "flex-end", maxWidth: "39%" }}>
+                <View style={styles.stars}>
+                  <Star size={14} color={colors.gold} fill={colors.gold} />
+                  <Text style={S.emphasis}>{item.score.toFixed(1)}</Text>
+                </View>
+                <Text style={S.meta}>{item.reviewCount} 份评分</Text>
+              </View>
+            </View>}
+          </Pressable>
+        </Link>)}
         {leaders.length > 5 && <Pressable accessibilityRole="button" accessibilityState={{ expanded }} aria-expanded={expanded}
           style={styles.expand} onPress={() => {
             if (expanded) onCollapse(top.current)
@@ -115,44 +118,43 @@ function CompanyCard({ company, intent, beforeOpen }: {
   const rated = count > 0 && company.employeeStars != null && Number.isFinite(company.employeeStars)
   const posting = intent === "post"
   const rating = intent === "rate"
-  const community = () => {
-    beforeOpen()
-    router.push({ pathname: "/community", params: { companyId: company.id, name, compose: posting ? "1" : "0" } })
-  }
-  const rate = () => { beforeOpen(); router.push(`/company/${company.id}/ratings`) }
-  const detail = () => { beforeOpen(); router.push(`/company/${company.id}`) }
+  const community = { pathname: "/community", params: { companyId: company.id, name, compose: posting ? "1" : "0" } } as const
+  const rate = `/company/${company.id}/ratings` as const
   return <View style={S.card}>
-    <Pressable accessibilityRole="link" onPress={posting ? community : rating ? rate : detail}
-      style={({ pressed }) => [styles.identity, pressed && styles.pressed]}>
-      <View style={S.row}>
-        <View style={styles.monogram} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" aria-hidden>
-          <Text style={S.name}>{Array.from(name)[0]?.toUpperCase()}</Text>
-        </View>
-        <View style={styles.grow}>
-          <Text style={S.name}>{name}</Text>
+    <Link push asChild href={posting ? community : rating ? rate : `/company/${company.id}`}>
+      <Pressable accessibilityRole="link" onPress={beforeOpen}>
+        {({ pressed }) => <View style={[styles.identity, pressed && styles.pressed]}>
+          <View style={S.row}>
+            <View style={styles.monogram} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" aria-hidden>
+              <Text style={S.name}>{Array.from(name)[0]?.toUpperCase()}</Text>
+            </View>
+            <View style={styles.grow}>
+              <Text style={S.name}>{name}</Text>
+              <View style={styles.metadata}>
+                {!!company.industry && <Text style={S.meta}>{company.industry}</Text>}
+                {!!company.city && <Text style={S.meta}>{company.city}</Text>}
+              </View>
+            </View>
+          </View>
+          {fullName !== name && <Text style={S.text}>{fullName}</Text>}
           <View style={styles.metadata}>
-            {!!company.industry && <Text style={S.meta}>{company.industry}</Text>}
-            {!!company.city && <Text style={S.meta}>{company.city}</Text>}
+            {rated ? <>
+              <View style={styles.stars}>
+                <Star size={16} color={colors.gold} fill={colors.gold} />
+                <Text style={S.name}>{company.employeeStars?.toFixed(1)}</Text>
+                <Text style={S.meta}>/ 5</Text>
+              </View>
+              <Text style={S.meta}>{count} 份评分{demo ? "（含示例）" : ""}</Text>
+            </> : <Text style={S.meta}>暂无评分</Text>}
+            {!!company.reviewCount && <Text style={S.meta}>{company.reviewCount} 条长评价</Text>}
           </View>
-        </View>
-      </View>
-      {fullName !== name && <Text style={S.text}>{fullName}</Text>}
-      <View style={styles.metadata}>
-        {rated ? <>
-          <View style={styles.stars}>
-            <Star size={16} color={colors.gold} fill={colors.gold} />
-            <Text style={S.name}>{company.employeeStars?.toFixed(1)}</Text>
-            <Text style={S.meta}>/ 5</Text>
-          </View>
-          <Text style={S.meta}>{count} 份评分{demo ? "（含示例）" : ""}</Text>
-        </> : <Text style={S.meta}>暂无评分</Text>}
-        {!!company.reviewCount && <Text style={S.meta}>{company.reviewCount} 条长评价</Text>}
-      </View>
-    </Pressable>
+        </View>}
+      </Pressable>
+    </Link>
     <View style={[S.row, styles.wrap]}>
       {!rating && <Action wide active={posting} label={posting ? "在这里发帖" : "公司社区"}
-        accessibilityLabel={name + (posting ? "发帖" : "社区")} onPress={community} />}
-      {!posting && <Action wide active={rating} label="给公司打分" accessibilityLabel={`给${name}打分`} onPress={rate} />}
+        accessibilityLabel={name + (posting ? "发帖" : "社区")} onPress={() => { beforeOpen(); router.push(community) }} />}
+      {!posting && <Action wide active={rating} label="给公司打分" accessibilityLabel={`给${name}打分`} onPress={() => { beforeOpen(); router.push(rate) }} />}
     </View>
   </View>
 }

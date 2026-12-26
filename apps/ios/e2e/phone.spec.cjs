@@ -156,7 +156,9 @@ test("the inbox distinguishes malformed data from empty results and confirms rea
   expect(errors).toEqual([])
 })
 
-test("a pending read receipt never blocks the exact reply and a failed receipt retries only on request", async ({ page }) => {
+for (const keyboard of [false, true])
+test("a pending read receipt never blocks the exact reply and a failed receipt retries only on request" +
+  (keyboard ? " (keyboard)" : ""), async ({ page }) => {
   const notice = {
     id: "notice", title: "跨团队如何协作？", postId: "original", replyId: "target", feedback: null,
     status: "visible", kind: "reply", readAt: null, createdAt: "2026-01-01T00:00:00Z",
@@ -197,7 +199,20 @@ test("a pending read receipt never blocks the exact reply and a failed receipt r
   expect(writes).toEqual([])
   expect(detailRequests).toBe(0)
   try {
-    await unread.click()
+    if (keyboard) {
+      // Prevent the browser's separate Ctrl+click tab from reaching any server.
+      await page.context().route("**/*", route => route.abort())
+      page.context().on("page", popup => { void popup.close().catch(() => {}) })
+      await unread.click({ modifiers: ["Control"] })
+      await unread.click({ button: "right" })
+      await page.keyboard.press("Escape")
+      await expect(page).toHaveURL(/\/notifications$/)
+      await button(page, "全部标为已读").focus()
+      await page.keyboard.press("Tab")
+      await expect(unread).toBeFocused()
+      expect(writes).toEqual([])
+      await page.keyboard.press("Enter")
+    } else await unread.click()
     await expect(target).toBeVisible()
     await expect(target).toHaveCount(1)
     expect(detailRequests).toBeGreaterThan(0)
@@ -217,7 +232,8 @@ test("a pending read receipt never blocks the exact reply and a failed receipt r
   const read = page.getByRole("link", { name: /^已读，.*跨团队如何协作/ })
   await expect(read).toBeVisible()
   await expect(page).toHaveURL(/\/notifications$/)
-  await read.click()
+  if (keyboard) await read.press("Enter")
+  else await read.click()
   await expect(target).toBeVisible()
   expect(writes).toEqual([{ id: notice.id }, { id: notice.id }])
   expect(errors).toEqual([])
@@ -348,11 +364,17 @@ function directoryHistory(url, request) {
   if (url.pathname.endsWith("/reviews")) return { json: { reviews: [] } }
 }
 
-async function openScrolledItem(item) {
+async function openScrolledItem(item, previous) {
+  if (previous) {
+    await previous.focus()
+    await item.page().keyboard.press("Tab")
+    await expect(item).toBeFocused()
+  }
   await item.scrollIntoViewIfNeeded()
   await expect(item).toBeInViewport({ ratio: 0.9 })
   const { y } = await item.boundingBox()
-  await item.click()
+  if (previous) await item.page().keyboard.press("Enter")
+  else await item.click()
   return y
 }
 
@@ -387,13 +409,16 @@ test("browser back restores the ninth company on the second filtered page after 
   expect(errors).toEqual([])
 })
 
-test("browser back restores the ninth company in the expanded monthly leaderboard", async ({ page }) => {
+for (const keyboard of [false, true])
+test("browser back restores the ninth company in the expanded monthly leaderboard" +
+  (keyboard ? " (keyboard)" : ""), async ({ page }) => {
   const errors = await phone(page, directoryHistory)
   await page.goto("/search")
   await button(page, "本月").click()
   await button(page, "查看前 20 名").click()
   const ninth = page.getByRole("link", { name: /^第 9 名，样本公司9，/ })
-  const y = await openScrolledItem(ninth)
+  const eighth = page.getByRole("link", { name: /^第 8 名，样本公司8，/ })
+  const y = await openScrolledItem(ninth, keyboard ? eighth : undefined)
   await expect(page).toHaveURL(/\/company\/sample-9$/)
   await expect(button(page, "公司社区")).toBeVisible()
   await page.goBack({ waitUntil: "domcontentloaded" })
@@ -401,6 +426,31 @@ test("browser back restores the ninth company in the expanded monthly leaderboar
   await expect(button(page, "本月")).toHaveAttribute("aria-pressed", "true")
   await expect(page.getByRole("link", { name: /^第 [0-9]+ 名/ })).toHaveCount(20)
   await expectRestoredPosition(ninth, y)
+  expect(errors).toEqual([])
+})
+
+for (const intent of ["detail", "rate", "post"]) test("company card keyboard navigation restores the picker and page two: " + intent, async ({ page }) => {
+  const errors = await phone(page, directoryHistory)
+  const path = intent === "detail" ? "/search" : "/search?intent=" + intent
+  await page.goto(path)
+  await button(page, "下一页").click()
+  await expect(page.getByText("第 2 页", { exact: true })).toBeVisible()
+  const card = page.getByRole("link", { name: /样本公司33/ })
+  const previous = button(page, intent === "post" ? "样本公司32发帖" : "给样本公司32打分")
+  const y = await openScrolledItem(card, previous)
+  if (intent === "post") {
+    await expect(button(page, "登录后发帖")).toBeEnabled()
+    const url = new URL(page.url())
+    expect(url.pathname).toBe("/community")
+    expect(Object.fromEntries(url.searchParams)).toMatchObject({ companyId: "sample-33", name: "样本公司33", compose: "1" })
+  } else {
+    await expect(page).toHaveURL("/company/sample-33" + (intent === "rate" ? "/ratings" : ""))
+    await expect(button(page, intent === "rate" ? "登录后打分" : "公司社区")).toBeVisible()
+  }
+  await page.goBack({ waitUntil: "domcontentloaded" })
+  await expect(page).toHaveURL(path)
+  await expect(page.getByText("第 2 页", { exact: true })).toBeVisible()
+  await expectRestoredPosition(card, y)
   expect(errors).toEqual([])
 })
 
