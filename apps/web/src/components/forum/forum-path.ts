@@ -5,7 +5,10 @@ const filters = ["category", "feed", "sort", "companyId", "q"]
 export function threadHref(postId: string, feed: string) {
   const { pathname, searchParams } = new URL(feed, "https://sinan.local")
   const query = new URLSearchParams()
-  if (pathname.startsWith("/company/")) query.set("forum", pathname.split("/")[2])
+  if (pathname.startsWith("/company/")) {
+    query.set("forum", pathname.split("/")[2])
+    if (/^\/company\/[^/]+$/.test(pathname)) query.set("from", "company")
+  }
   for (const key of filters) {
     const value = searchParams.get(key)
     if (value) query.set(key, value)
@@ -15,7 +18,9 @@ export function threadHref(postId: string, feed: string) {
 
 export function feedHref(params: URLSearchParams) {
   const company = params.get("forum")
-  const path = company && /^[a-z0-9_-]+$/i.test(company) ? `/company/${company}/community` : "/community"
+  const validCompany = company && /^[a-z0-9_-]+$/i.test(company)
+  if (validCompany && params.get("from") === "company") return `/company/${company}`
+  const path = validCompany ? `/company/${company}/community` : "/community"
   const query = new URLSearchParams()
   for (const key of filters) {
     const value = params.get(key)

@@ -135,7 +135,7 @@ test("company detail keeps both actions and the CBTI questionnaire reachable at 
   const directory = await page.request.get("/api/companies/search?page=1")
   const id = (await directory.json()).companies[0].id as string
   await page.route("**/api/forum/posts?preview=company**", route => route.fulfill({ json: {
-    posts: [{ id: "company-question", category: "question", title: "工作时间和入职沟通的情况一致吗？".repeat(3) }],
+    posts: [{ id: "20000000-0000-4000-8000-000000000012", category: "question", title: "工作时间和入职沟通的情况一致吗？".repeat(3) }],
   } }))
   await page.goto(`/company/${id}`)
   const header = page.getByTestId("company-page-header")
@@ -165,7 +165,7 @@ test("a mismatched success response keeps choices and never claims a vote was sa
   await page.goto(fixture.path)
   await page.getByRole("button", { name: "总体评分 4 星" }).click()
   await page.getByRole("button", { name: "更新打分" }).click()
-  await expect(page.getByRole("alert")).toContainText("未能确认打分结果")
+  await expect(page.getByRole("main").getByRole("alert")).toHaveText("未能确认打分结果，请先核对我的打分。")
   await expect(page.getByRole("button", { name: "总体评分 4 星" })).toHaveAttribute("aria-pressed", "true")
   await expect(page.getByRole("heading", { name: "你的打分已计入" })).toHaveCount(0)
   expect(writes).toBe(1)

@@ -27,8 +27,10 @@ export function ForumThread({ postId, inline = false, originHref, onOpenParent }
   const [error, setError] = useState(""), [deleting, setDeleting] = useState(false), lock = useRef(false)
   const params = useSearchParams()
   const back = feedHref(params)
-  const returnToFeed = useThreadReturn(postId, back, inline)
   const fromInbox = !inline && params.get("from") === "inbox"
+  const returnToFeed = useThreadReturn(postId, back, inline || fromInbox)
+  const backLabel = fromInbox ? "返回消息" : !back.startsWith("/company/") ? "返回社区"
+    : params.get("from") === "company" ? "返回公司概览" : "返回公司论坛"
   const returnToInbox = useInboxReturn(postId, fromInbox)
   const discussion = originHref ?? (fromInbox ? `/community/${postId}?from=inbox` : threadHref(postId, back))
   const focus = inline ? undefined : z.uuid().safeParse(params.get("replyId")).data
@@ -68,7 +70,7 @@ export function ForumThread({ postId, inline = false, originHref, onOpenParent }
     finally { lock.current = false; setDeleting(false) }
   }
   return <section data-water="thread" className={inline ? "planet-inline" : "break-normal bg-background sm:px-6"}><div className={inline ? "" : "mx-auto max-w-3xl sm:border-x sm:border-border"}>
-    {!inline && <Link href={fromInbox ? "/me/notifications" : back} onNavigate={fromInbox ? returnToInbox : returnToFeed} className="inline-flex min-h-14 items-center gap-2 px-4 text-sm text-muted-foreground hover:text-foreground sm:px-6">← {fromInbox ? "返回消息" : back.startsWith("/company/") ? "返回公司论坛" : "返回社区"}</Link>}
+    {!inline && <Link href={fromInbox ? "/me/notifications" : back} onNavigate={fromInbox ? returnToInbox : returnToFeed} className="inline-flex min-h-14 items-center gap-2 px-4 text-sm text-muted-foreground hover:text-foreground sm:px-6">← {backLabel}</Link>}
     {detail.isPending ? <p role="status" className="p-5">正在加载帖子…</p> : (detail.isError && !detail.isFetchNextPageError) || !post ? <div role="alert" className="rounded-xl border border-border bg-card p-6"><h1 className="text-xl font-semibold">帖子暂不可用</h1><p className="mt-2 text-sm text-muted-foreground">{detail.error?.message ?? "内容不存在或暂不可见"}</p><WebButton className="mt-4" variant="secondary" onClick={() => void detail.refetch()}>重试帖子</WebButton></div> : <>
       {!inline && <article className="forum-article border-y border-border bg-card px-4 pb-2 pt-4 sm:px-6">
         <ForumByline post={post} topicHref={`/community?category=${post.category}`} />

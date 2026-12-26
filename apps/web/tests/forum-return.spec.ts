@@ -169,3 +169,35 @@ for (const viaLink of [false, true]) {
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
   })
 }
+
+for (const browserBack of [false, true]) {
+  test("a discussion preview returns to the company overview by " + (browserBack ? "browser Back" : "the thread link"), async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 568 })
+    await page.route("**/api/auth/me", r => r.fulfill({ json: { user: null } }))
+    let calls = 0
+    await page.route("**/api/forum/posts?preview=company**", route => route.fulfill({ json: {
+      posts: ++calls === 1 ? [{ id: target.id, title: "未知分类", category: "invalid" }] : [target],
+    } }))
+    await page.route(`**/api/forum/posts/${target.id}**`, r => r.fulfill({
+      json: { post: target, replies: [], myReplies: [], nextCursor: null },
+    }))
+    await page.goto("/company/" + companyId)
+    const block = page.getByRole("region", { name: "公司讨论" })
+    await expect(block.getByText("讨论暂时无法加载。")).toBeVisible()
+    await block.getByRole("button", { name: "重试" }).click()
+    const link = block.getByRole("link", { name: /第 11 篇团队讨论/ })
+    await expect(link).toHaveAttribute("href", `/community/${target.id}?forum=${companyId}&from=company`)
+    await link.evaluate(el => el.scrollIntoView({ block: "center", behavior: "instant" }))
+    const before = await link.evaluate(el => el.getBoundingClientRect().top)
+    await link.press("Enter")
+    await expect(page.getByRole("heading", { level: 1, name: target.title })).toBeVisible()
+    const back = page.getByRole("link", { name: /返回公司概览/ })
+    await expect(back).toHaveAttribute("href", "/company/" + companyId)
+    if (browserBack) await page.goBack()
+    else await back.click()
+    await expect(link).toBeFocused()
+    await expect.poll(async () => Math.abs((await link.evaluate(el => el.getBoundingClientRect().top)) - before)).toBeLessThan(16)
+    await expect(block.getByRole("link", { name: "发起讨论" })).toHaveAttribute("href", `/company/${companyId}/community?compose=1#forum-composer`)
+    expect(calls).toBeGreaterThan(2)
+  })
+}

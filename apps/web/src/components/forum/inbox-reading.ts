@@ -2,14 +2,14 @@
 
 import { useEffect } from "react"
 import { useQueryClient } from "@tanstack/react-query"
-import { historyEntry, useRestorePosition, type PageState, type ReadingPosition } from "@/components/common/reading-position"
+import { historyEntry, useRestorePosition, type PagedState, type ReadingPosition } from "@/components/common/reading-position"
 
 const key = ["inbox-reading-position"]
 type Position = ReadingPosition & { postId: string }
 
 // Store one anchor in the current session's QueryClient. Both the list and
 // the unread count come from a fresh, permission-checked request on return.
-export function useInboxPosition(owner: string | undefined, inbox: PageState) {
+export function useInboxPosition(owner: string | undefined, inbox: PagedState) {
   const client = useQueryClient()
   const saved = client.getQueryData<Position>(key)
   const matches = owner && saved?.returning && saved.owner === owner &&
