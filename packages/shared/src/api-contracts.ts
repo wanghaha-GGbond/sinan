@@ -349,8 +349,43 @@ export function isReviewDetailApiResponse(value: unknown): value is ReviewDetail
   return isRecord(value) && isReviewApiItem(value.review)
 }
 
+export const REPORT_REASONS = [
+  { id: "personal_attack", label: "人身攻击 / 辱骂" },
+  { id: "privacy", label: "泄露个人隐私或商业秘密" },
+  { id: "rumor", label: "恶意造谣 / 与事实明显不符" },
+  { id: "mob", label: "煽动网暴 / 群体对立" },
+  { id: "leader_dox", label: "公开领导姓名 / 联系方式" },
+  { id: "ai_spam", label: "AI 批量垃圾内容" },
+  { id: "competitor", label: "竞品恶意刷评" },
+  { id: "company_astro", label: "公司控评 / 水军" },
+  { id: "duplicate", label: "重复内容" },
+  { id: "other", label: "其他原因" },
+] as const
+
+export type ReportReasonId = (typeof REPORT_REASONS)[number]["id"]
+
+// A transport success is not proof that the current report was accepted.
+// Legacy servers may omit reviewId. A shared device is not proof of the
+// first reporter's identity, so a duplicate guest receipt may omit reason.
+export function reviewReportOutcome(
+  data: unknown, status: number, expected: { reviewId: string; reason: ReportReasonId; anonymous: boolean },
+): "submitted" | "duplicate" | null {
+  if (!isRecord(data) || "error" in data ||
+      typeof data.id !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(data.id) ||
+      (data.reviewId !== undefined && data.reviewId !== expected.reviewId) ||
+      typeof data.createdAt !== "string" || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z$/.test(data.createdAt) ||
+      !Number.isFinite(Date.parse(data.createdAt)) ||
+      new Date(data.createdAt).toISOString().slice(0, 19) !== data.createdAt.slice(0, 19)) return null
+  if (status === 201 && (data.alreadyReported === undefined || data.alreadyReported === false) &&
+      data.status === "open" && data.reason === expected.reason) return "submitted"
+  if (status === 200 && data.alreadyReported === true &&
+      typeof data.status === "string" && ["open", "reviewing", "actioned", "dismissed"].includes(data.status) &&
+      ((expected.anonymous && data.reason === undefined) || REPORT_REASONS.some(item => item.id === data.reason))) return "duplicate"
+  return null
+}
+
 export function isReviewUsefulApiResponse(value: unknown): value is ReviewUsefulApiResponse {
-  return isRecord(value) && isNumber(value.usefulCount) && isBoolean(value.isUsefulByCurrentUser)
+  return isRecord(value) && !("error" in value) && isNumber(value.usefulCount) && Number.isSafeInteger(value.usefulCount) && value.usefulCount >= 0 && isBoolean(value.isUsefulByCurrentUser)
 }
 
 export function isReviewMutationApiResponse(value: unknown): value is ReviewMutationApiResponse {

@@ -285,6 +285,9 @@ test("reports and helpful votes require the original viewer, and shared devices 
       },
       body: JSON.stringify({ reason, note: "仅隔离测试使用", useful: true }),
     })
+    const expiredApp = request("guest", false)
+    expiredApp.headers.set("X-Sinan-Client", "ios")
+    expect((await reportReview(expiredApp, params)).status).toBe(401)
     expect((await reportReview(request("guest", true), params)).status).toBe(409)
     expect((await reportReview(request(user.id, false), params)).status).toBe(409)
     expect((await markReview(request(randomUUID(), true), params)).status).toBe(409)

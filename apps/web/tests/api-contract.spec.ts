@@ -11,6 +11,7 @@ import {
   isReviewListApiResponse,
   isReviewMutationApiResponse,
   isReviewUsefulApiResponse,
+  reviewReportOutcome,
 } from "../../../packages/shared/src/api-contracts"
 
 const company = {
@@ -147,4 +148,26 @@ test("contract guards reject partial or incompatible responses", () => {
   expect(isReviewListApiResponse({ reviews: [malformedReview] })).toBe(false)
   expect(isResearchListApiResponse(malformedResearch)).toBe(false)
   expect(isDeleteAccountApiResponse({ success: "true" })).toBe(false)
+})
+
+test("both clients accept only a matching report receipt, including anonymous duplicate acknowledgements", () => {
+  const request = { reviewId: "public-review", reason: "privacy" as const, anonymous: false }
+  const receipt = {
+    id: "72000000-0000-4000-8000-000000000001", reviewId: request.reviewId, status: "open",
+    reason: "privacy", createdAt: "2026-12-26T18:54:21.973Z",
+  }
+  expect(reviewReportOutcome(receipt, 201, request)).toBe("submitted")
+  expect(reviewReportOutcome({ ...receipt, reviewId: undefined }, 201, request)).toBe("submitted")
+  expect(reviewReportOutcome(receipt, 200, request)).toBeNull()
+  expect(reviewReportOutcome({ ...receipt, alreadyReported: true, reason: "other" }, 200, request)).toBe("duplicate")
+  const anonymous = { ...receipt, alreadyReported: true, reason: undefined }
+  expect(reviewReportOutcome(anonymous, 200, request)).toBeNull()
+  expect(reviewReportOutcome(anonymous, 200, { ...request, anonymous: true })).toBe("duplicate")
+  for (const invalid of [
+    { reason: "other" }, { reviewId: "another" }, { reason: undefined }, { status: "dismissed" },
+    { id: "" }, { error: "failed" }, { createdAt: "2026-02-30T00:00:00Z" }, { alreadyReported: true },
+  ]) expect(reviewReportOutcome({ ...receipt, ...invalid }, 201, request)).toBeNull()
+  for (const usefulCount of [-1, 1.5, "10", NaN, Infinity]) {
+    expect(isReviewUsefulApiResponse({ usefulCount, isUsefulByCurrentUser: true })).toBe(false)
+  }
 })

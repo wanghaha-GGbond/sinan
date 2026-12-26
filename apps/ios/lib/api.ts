@@ -19,6 +19,8 @@ import {
   isReviewListApiResponse,
   isReviewMutationApiResponse,
   isReviewUsefulApiResponse,
+  reviewReportOutcome,
+  type ReportReasonId,
   type ApiUser,
   type AuthApiResponse,
   type CompanyApiItem,
@@ -128,11 +130,11 @@ async function getFingerprint() {
 async function request<T>(
   path: string,
   init: RequestInit = {},
-  validate?: (value: unknown) => value is T,
+  validate?: (value: unknown, status: number) => value is T,
   sessionToken?: string | null,
 ): Promise<T> {
   const token = sessionToken === undefined ? await getToken() : sessionToken
-  const fingerprint = path.includes("/reports") ? await getFingerprint() : null
+  const fingerprint = !token && path.endsWith("/reports") ? await getFingerprint() : null
   const controller = !init.signal ? new AbortController() : null
   const writing = !!init.method && init.method !== "GET"
   const timer = controller ? setTimeout(() => controller.abort(), writing ? 30000 : 15000) : undefined
@@ -161,7 +163,7 @@ async function request<T>(
       if (path === "/api/auth/login" && /credentials/i.test(message)) throw new ApiError("账号或密码不正确，请重新输入", response.status)
       throw new ApiError(message || `请求失败 (${response.status})`, response.status)
     }
-    if (!data || (validate && !validate(data))) throw new ApiError("服务响应格式错误", 502)
+    if (!data || (validate && !validate(data, response.status))) throw new ApiError("服务响应格式错误", 502)
     return data as T
   } catch (error) {
     if (controller?.signal.aborted) throw new ApiError(writing ? "请求超时，请先确认是否已保存" : "请求超时，请稍后重试", 408)
@@ -264,59 +266,82 @@ export async function getCompany(companyId: string) {
   return result.company
 }
 
+// Bind each response object to the exact session that read it. Weak keys
+// keep credentials out of serializable data, navigation params and storage.
+// No additional identity lookup is needed per visible card.
+const reviewReaders = new WeakMap<ReviewListItem, string | null>()
+
+async function reviewWrite<T>(review: ReviewListItem, write: (token: string | null) => Promise<T>): Promise<T> {
+  const token = reviewReaders.get(review)
+  if (token === undefined || token !== await getToken()) throw new SessionChangedError("changed")
+  const result = await write(token).catch(async error => {
+    if (token !== await getToken()) throw new SessionChangedError("changed")
+    throw error
+  })
+  if (token !== await getToken()) throw new SessionChangedError("changed")
+  return result
+}
+
 export type CompanyReviewsPage = { reviews: ReviewListItem[]; nextCursor: string | null }
 
 export async function getCompanyReviews(companyId: string, cursor?: string): Promise<CompanyReviewsPage> {
   const query = cursor ? "?cursor=" + encodeURIComponent(cursor) : ""
-  const result = await request(`/api/companies/${encodeURIComponent(companyId)}/reviews${query}`, {}, isReviewListApiResponse)
-  // Older responses omit the cursor. Never guess one from the last visible
-  // review: the server filters blocked authors after it chooses the page.
+  const token = await getToken()
+  const result = await request(`/api/companies/${encodeURIComponent(companyId)}/reviews${query}`, {}, isReviewListApiResponse, token)
+  if (token !== await getToken()) throw new SessionChangedError("changed")
+  // Use the server cursor: only the server knows the reader's visible rows.
   const nextCursor = "nextCursor" in result ? result.nextCursor : null
   if (nextCursor !== null && (typeof nextCursor !== "string" || !nextCursor.trim() || nextCursor === cursor)) {
     throw new ApiError("评价分页信息无效", 502)
   }
-  return { reviews: result.reviews.filter(review => review.companyId === companyId), nextCursor }
+  const reviews = result.reviews.filter(review => review.companyId === companyId)
+  for (const item of reviews) reviewReaders.set(item, token)
+  return { reviews, nextCursor }
 }
 
 export async function getReview(reviewId: string) {
+  const token = await getToken()
   const result = await request(
-    `/api/reviews/${encodeURIComponent(reviewId)}`,
-    {},
-    isReviewDetailApiResponse,
+    `/api/reviews/${encodeURIComponent(reviewId)}`, {}, isReviewDetailApiResponse, token,
   )
+  if (result.review.id !== reviewId) throw new ApiError("评价不匹配", 502)
+  if (token !== await getToken()) throw new SessionChangedError("changed")
+  reviewReaders.set(result.review, token)
   return result.review
 }
 
-export async function setReviewUseful(reviewId: string, useful: boolean) {
-  return request(
-    `/api/reviews/${encodeURIComponent(reviewId)}/useful`,
-    { method: "POST", body: JSON.stringify({ useful }) },
-    isReviewUsefulApiResponse,
-  )
-}
-
-export async function submitReviewReport(input: {
-  reviewId: string
-  reason: string
-  note?: string
-}) {
-  return request<{
-    id: string
-    status: string
-    reason: string
-    createdAt: string
-    alreadyReported?: boolean
-  }>(`/api/reviews/${encodeURIComponent(input.reviewId)}/reports`, {
-    method: "POST",
-    body: JSON.stringify({ reason: input.reason, note: input.note }),
+export async function setReviewUseful(review: ReviewListItem, useful: boolean) {
+  return reviewWrite(review, async token => {
+    const data = await request(
+      `/api/reviews/${encodeURIComponent(review.id)}/useful`,
+      { method: "POST", body: JSON.stringify({ useful }) }, isReviewUsefulApiResponse, token,
+    )
+    if (data.isUsefulByCurrentUser !== useful) throw new ApiError("未能确认标记结果", 502)
+    return data
   })
 }
 
-export async function blockReviewAuthor(reviewId: string) {
-  return request<{ blocked: true; created: boolean; blockId: string | null }>(
-    `/api/reviews/${encodeURIComponent(reviewId)}/block-author`,
-    { method: "POST" },
-  )
+export async function submitReviewReport(input: {
+  review: ReviewListItem
+  reason: ReportReasonId
+  note: string
+}) {
+  const { review, reason } = input
+  await reviewWrite(review, token => request(
+    `/api/reviews/${encodeURIComponent(review.id)}/reports`, {
+      method: "POST",
+      body: JSON.stringify({ reason, note: input.note.trim() || undefined }),
+    }, (value, status): value is object =>
+      reviewReportOutcome(value, status, { reviewId: review.id, reason, anonymous: !token }) !== null, token,
+  ))
+}
+
+export async function blockReviewAuthor(review: ReviewListItem) {
+  return reviewWrite(review, token => request(
+    `/api/reviews/${encodeURIComponent(review.id)}/block-author`,
+    { method: "POST" }, (data): data is { blocked: true } => !!data && typeof data === "object"
+      && !("error" in data) && "blocked" in data && data.blocked === true, token,
+  ))
 }
 
 export async function unblockReviewAuthor(reviewId: string) {

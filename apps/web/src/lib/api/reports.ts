@@ -1,20 +1,7 @@
-import { z } from "zod"
+import { reviewReportOutcome, type ReportReasonId } from "@sinan/shared"
 import { formHeaders, ownerChanged } from "@/lib/form-owner"
 
-export const REPORT_REASONS = [
-  { id: "personal_attack", label: "人身攻击 / 辱骂" },
-  { id: "privacy", label: "泄露个人隐私或商业秘密" },
-  { id: "rumor", label: "恶意造谣 / 与事实明显不符" },
-  { id: "mob", label: "煽动网暴 / 群体对立" },
-  { id: "leader_dox", label: "公开领导姓名 / 联系方式" },
-  { id: "ai_spam", label: "AI 批量垃圾内容" },
-  { id: "competitor", label: "竞品恶意刷评" },
-  { id: "company_astro", label: "公司控评 / 水军" },
-  { id: "duplicate", label: "重复内容" },
-  { id: "other", label: "其它(自由填写)" },
-] as const
-
-export type ReportReasonId = (typeof REPORT_REASONS)[number]["id"]
+export { REPORT_REASONS, type ReportReasonId } from "@sinan/shared"
 
 // Reports were previously cached by review alone, including the reason.
 // This key must never be read or migrated into a visitor's current session.
@@ -43,16 +30,6 @@ function getFingerprint(): string | null {
     return null
   }
 }
-
-const receipt = z.object({
-  id: z.uuid(),
-  reviewId: z.string().optional(),
-  reason: z.enum(REPORT_REASONS.map(option => option.id)).optional(),
-  status: z.enum(["open", "reviewing", "actioned", "dismissed"]),
-  createdAt: z.iso.datetime(),
-  alreadyReported: z.boolean().optional(),
-  error: z.never().optional(),
-})
 
 export type ReportResult = "submitted" | "duplicate"
 export class ReportAccountChanged extends Error {}
@@ -84,16 +61,9 @@ export async function submitReport(input: {
   if (res.status === 404) throw new Error("这条评价已不可用。")
   if (!res.ok) throw new Error("举报暂时无法提交，请稍后重试。")
 
-  const parsed = receipt.safeParse(await res.json().catch(() => null))
-  if (parsed.success) {
-    const report = parsed.data
-    // Earlier versions omitted reviewId. A duplicate reports the original
-    // reason, which may differ or be omitted to protect anonymous visitors.
-    if (report.reviewId === undefined || report.reviewId === input.reviewId) {
-      if (res.status === 201 && !report.alreadyReported && report.status === "open" &&
-          report.reason === input.reason) return "submitted"
-      if (res.status === 200 && report.alreadyReported && (report.reason || !input.owner)) return "duplicate"
-    }
-  }
+  const outcome = reviewReportOutcome(await res.json().catch(() => null), res.status, {
+    reviewId: input.reviewId, reason: input.reason, anonymous: !input.owner,
+  })
+  if (outcome) return outcome
   throw new Error("未能确认举报结果，请重试。")
 }

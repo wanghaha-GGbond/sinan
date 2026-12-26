@@ -118,7 +118,9 @@ function CompanyReviews({ company, reading, list }: {
   useFocusEffect(useCallback(() => {
     void load()
     const unsubscribe = onExternalSessionChange(refresh)
+    const account = onAccountChange(refresh)
     return () => {
+      account()
       unsubscribe()
       pending.current = null
       reading.reset()
@@ -150,7 +152,7 @@ function CompanyReviews({ company, reading, list }: {
     {page?.reviews.map(review =>
       <View key={review.id} onLayout={event => reading.row(review.id, event.nativeEvent.layout)}>
         <MobileReviewCard review={review} companyId={company.id} showDetailLink={false}
-          showDiscussionAction={false} onBlocked={refresh} />
+          showDiscussionAction={false} onBlocked={refresh} onSessionChanged={refresh} />
       </View>
     )}
     {page && !loaded && !more && <SolidCard variant="subtle" style={S.card}>

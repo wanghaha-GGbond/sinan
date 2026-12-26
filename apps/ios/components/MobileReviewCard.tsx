@@ -1,10 +1,10 @@
 import { reviewRelation } from "@sinan/shared"
-import { useEffect, useMemo, useState } from "react"
-import { Alert, View, Text, StyleSheet, TouchableOpacity } from "react-native"
+import { useEffect, useMemo, useRef, useState } from "react"
+import { View, Text, StyleSheet, TouchableOpacity } from "react-native"
 import { Link, router } from "expo-router"
 
 import { MobileReview } from "../data"
-import { ApiError, ReviewListItem, setReviewUseful } from "../lib/api"
+import { ApiError, SessionChangedError, ReviewListItem, setReviewUseful } from "../lib/api"
 import { themed } from "./Appearance"
 import { isReviewUsefulAsync, toggleReviewUsefulAsync } from "../lib/storage"
 import { SolidButton } from "./SolidButton"
@@ -37,6 +37,7 @@ export function MobileReviewCard({
   showDetailLink = true,
   showDiscussionAction = true,
   onBlocked,
+  onSessionChanged,
   onAuthRequired,
 }: {
   review: ReviewCardReview
@@ -45,6 +46,7 @@ export function MobileReviewCard({
   showDetailLink?: boolean
   showDiscussionAction?: boolean
   onBlocked?: () => void
+  onSessionChanged?: () => void
   onAuthRequired?: () => void
 }) {
   const S = useStyles()
@@ -53,6 +55,13 @@ export function MobileReviewCard({
   const [likeCount, setLikeCount] = useState(review.usefulCount)
   const [isExpanded, setIsExpanded] = useState(expanded)
   const [busy, setBusy] = useState(false)
+  const [failure, setFailure] = useState("")
+  const pending = useRef<symbol | null>(null)
+  useEffect(() => () => { pending.current = null }, [review])
+  const recheck = () => {
+    if (onSessionChanged) onSessionChanged()
+    else router.replace(`/company/${companyId}`)
+  }
   const normalized = useMemo(() => {
     const content = review.content ?? ""
     if (remote) {
@@ -106,11 +115,15 @@ export function MobileReviewCard({
   }
 
   async function handleToggleUseful() {
-    if (busy) return
+    if (pending.current) return
+    const id = Symbol()
+    pending.current = id
+    setFailure("")
     setBusy(true)
     try {
       if (remote) {
-        const result = await setReviewUseful(review.id, !liked)
+        const result = await setReviewUseful(review, !liked)
+        if (pending.current !== id) return
         setLiked(result.isUsefulByCurrentUser)
         setLikeCount(result.usefulCount)
       } else {
@@ -119,10 +132,15 @@ export function MobileReviewCard({
         setLikeCount((current) => Math.max(0, current + (next ? 1 : -1)))
       }
     } catch (error) {
-      if (error instanceof ApiError && error.status === 401) requireAuth()
-      else Alert.alert("暂时无法操作", "请检查网络后重试。")
+      if (pending.current !== id) return
+      if (error instanceof SessionChangedError && error.reason === "changed") recheck()
+      else if (error instanceof ApiError && error.status === 401) requireAuth()
+      else setFailure("未能确认标记结果，请稍后重试。")
     } finally {
-      setBusy(false)
+      if (pending.current === id) {
+        pending.current = null
+        setBusy(false)
+      }
     }
   }
 
@@ -173,6 +191,7 @@ export function MobileReviewCard({
             variant={liked ? "primary" : "secondary"}
             size="sm"
             disabled={busy}
+            selected={liked}
             onPress={() => void handleToggleUseful()}
             testID={`useful-review-${review.id}`}
           />
@@ -189,11 +208,12 @@ export function MobileReviewCard({
               </TouchableOpacity>
             </Link>
           ) : null}
-          <MobileReportButton reviewId={review.id} mode={remote ? "remote" : "local"} onAuthRequired={requireAuth} />
+          {remote && <MobileReportButton review={review} onSessionChanged={recheck} />}
           {remote ? (
-            <MobileBlockAuthorButton reviewId={review.id} onBlocked={onBlocked} onAuthRequired={requireAuth} />
+            <MobileBlockAuthorButton review={review} onSessionChanged={recheck} onBlocked={onBlocked} onAuthRequired={requireAuth} />
           ) : null}
         </View>
+        {!!failure && <Text accessibilityRole="alert" style={S.failure}>{failure}</Text>}
       </View>
     </SolidCard>
   )
@@ -209,5 +229,6 @@ const useStyles = themed(COLORS => StyleSheet.create({
   linkText: { fontSize: 13, fontWeight: "800", color: COLORS.primaryDark },
   tags: { flexDirection: "row", flexWrap: "wrap", gap: 7 },
   footMeta: { fontSize: 12, color: COLORS.muted },
-  actions: { flexDirection: "row", flexWrap: "wrap", gap: 10 },
+  actions: { flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 4 },
+  failure: { color: COLORS.riskForeground, fontSize: 14, lineHeight: 20 },
 }))

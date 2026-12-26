@@ -1,4 +1,5 @@
-import { useContext, useRef } from "react"
+import { clearLegacyReviewReports } from "../lib/storage"
+import { useContext, useEffect, useRef } from "react"
 import { TabNavigationGuard, type TabGuard } from "../lib/tabNavigation"
 import { Redirect, router, Tabs, useSegments } from "expo-router"
 import { StatusBar } from "expo-status-bar"
@@ -42,6 +43,7 @@ function MainTabs() {
 }
 
 export default function RootLayout() {
+  useEffect(() => { void clearLegacyReviewReports() }, [])
   return <AppearanceProvider><Navigation /></AppearanceProvider>
 }
 

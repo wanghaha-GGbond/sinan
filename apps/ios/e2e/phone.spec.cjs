@@ -23,7 +23,7 @@ async function phone(page, respond = () => undefined) {
   let user = null
   const headers = {
     "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Methods": "GET, PUT, POST, PATCH",
-    "Access-Control-Allow-Headers": "authorization, content-type, x-sinan-client",
+    "Access-Control-Allow-Headers": "authorization, content-type, x-sinan-client, x-sinan-fingerprint",
   }
   await page.route("**/*", async route => {
     const request = route.request()
@@ -1585,5 +1585,125 @@ test("a late discussion result cannot dismiss the next account's editor or descr
   await expect(title).toHaveValue("新账号的讨论")
   await expect(page.getByRole("status")).toHaveCount(0)
   expect(writes).toBe(1)
+  expect(errors).toEqual([])
+})
+
+const reportReceipt = {
+  id: "72000000-0000-4000-8000-000000000001", reviewId: "entry-1", reason: "privacy",
+  status: "open", createdAt: "2026-10-01T12:00:00.000Z",
+}
+const entryRoute = "/company/" + id + "/reviews/entry-1"
+
+async function openReport(page, note) {
+  await button(page, "举报").click()
+  await page.getByTestId("report-reason-entry-1-privacy").click()
+  await page.getByLabel("补充说明", { exact: true }).fill(note)
+}
+
+test("review report retries preserve text privately and require a matching acknowledgement", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 })
+  const writes = []
+  const note = "这段说明只有举报人才可以查看"
+  await page.addInitScript(() => localStorage.setItem("sinan_review_reports", "legacy-report-private"))
+  const errors = await phone(page, (url, request) => {
+    if (url.pathname === "/api/reviews/entry-1") return { json: { review: publicCompanyReview(1) } }
+    if (url.pathname === "/api/reviews/entry-1/reports") {
+      writes.push(request)
+      if (writes.length === 1) return { status: 503, json: { error: "离线" } }
+      if (writes.length === 2) return { status: 201, json: { ...reportReceipt, reviewId: "other" } }
+      return { status: 200, json: { ...reportReceipt, alreadyReported: true, reason: undefined } }
+    }
+  })
+  await page.goto(entryRoute)
+  await openReport(page, note)
+  const submit = button(page, "提交举报")
+  for (const i of [1, 2]) {
+    await submit.click()
+    await expect.poll(() => writes.length).toBe(i)
+    await expect(page.getByText(/未能确认举报结果/)).toBeVisible()
+    await expect(page.getByLabel("补充说明", { exact: true })).toHaveValue(note)
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  }
+  await submit.click()
+  await expect(page.getByTestId("report-submitted-entry-1")).toHaveText("已收到举报")
+  expect(writes).toHaveLength(3)
+  for (const write of writes) {
+    expect(write.postDataJSON()).toEqual({ reason: "privacy", note })
+    expect(write.headers()["x-sinan-fingerprint"]).toBeTruthy()
+    expect(write.headers().authorization).toBeUndefined()
+  }
+  const stored = await page.evaluate(() => JSON.stringify([history.state, location.href, localStorage, sessionStorage]))
+  for (const value of [note, reportReceipt.id, "legacy-report-private"]) expect(stored).not.toContain(value)
+  expect(errors).toEqual([])
+})
+
+test("review report rejects a silent account change and ignores an earlier reader's late receipt", async ({ page }) => {
+  const writes = []
+  let release
+  const pending = new Promise(resolve => { release = resolve })
+  await page.addInitScript(() => localStorage.setItem("sinan.auth.token", "reader-a"))
+  const errors = await phone(page, async (url, request) => {
+    if (url.pathname === "/api/reviews/entry-1") {
+      const viewer = request.headers().authorization
+      return { json: { review: { ...publicCompanyReview(1), title: "可见评价 " + viewer } } }
+    }
+    if (url.pathname === "/api/reviews/entry-1/reports") {
+      writes.push(request.headers())
+      await pending
+      return { status: 201, json: reportReceipt }
+    }
+  })
+  try {
+    await page.goto(entryRoute)
+    await openReport(page, "上一账号的原因")
+    await page.evaluate(() => localStorage.setItem("sinan.auth.token", "reader-b"))
+    await button(page, "提交举报").click()
+    await expect(page.getByText("可见评价 Bearer reader-b", { exact: true })).toBeVisible()
+    expect(writes).toHaveLength(0)
+    await openReport(page, "第二位读者的说明")
+    await button(page, "提交举报").click()
+    await expect.poll(() => writes.length).toBe(1)
+    expect(writes[0].authorization).toBe("Bearer reader-b")
+    expect(writes[0]["x-sinan-fingerprint"]).toBeUndefined()
+    await page.evaluate(() => {
+      localStorage.setItem("sinan.auth.token", "reader-c")
+      window.dispatchEvent(new StorageEvent("storage", { key: "sinan.auth.token", newValue: "reader-c", storageArea: localStorage }))
+    })
+    await expect(page.getByText("可见评价 Bearer reader-c", { exact: true })).toBeVisible()
+    await openReport(page, "当前账号的说明")
+    const response = page.waitForResponse(r => new URL(r.url()).pathname.endsWith("/reports"))
+    release()
+    await (await response).finished()
+    await expect(page.getByLabel("补充说明", { exact: true })).toHaveValue("当前账号的说明")
+    await expect(page.getByTestId("report-submitted-entry-1")).toHaveCount(0)
+    expect(errors).toEqual([])
+  } finally { release() }
+})
+
+test("review author blocking asks for confirmation and validates results before leaving", async ({ page }) => {
+  let blocks = 0
+  await page.addInitScript(() => localStorage.setItem("sinan.auth.token", "test-reader"))
+  const errors = await phone(page, (url, request) => {
+    if (url.pathname === "/api/reviews/entry-1") return { json: { review: publicCompanyReview(1) } }
+    if (url.pathname === "/api/reviews/entry-1/useful") return { json: { usefulCount: 9, isUsefulByCurrentUser: false } }
+    if (url.pathname === "/api/reviews/entry-1/block-author") {
+      blocks++
+      return { json: { blocked: blocks > 1 } }
+    }
+    if (url.pathname === "/api/companies/" + id + "/reviews") return { json: { reviews: [], nextCursor: null } }
+  })
+  await page.goto(entryRoute)
+  await button(page, "有用 1").click()
+  await expect(page.getByText("未能确认标记结果，请稍后重试。")).toBeVisible()
+  await expect(button(page, "有用 1")).toBeVisible()
+  await button(page, "屏蔽评价者").click()
+  await button(page, "取消").click()
+  expect(blocks).toBe(0)
+  await button(page, "屏蔽评价者").click()
+  await button(page, "确认屏蔽").click()
+  await expect(page.getByText("未能确认屏蔽结果，请稍后重试。")).toBeVisible()
+  await button(page, "确认屏蔽").click()
+  await expect(page).toHaveURL(new RegExp("/company/" + id + "$"))
+  expect(blocks).toBe(2)
   expect(errors).toEqual([])
 })

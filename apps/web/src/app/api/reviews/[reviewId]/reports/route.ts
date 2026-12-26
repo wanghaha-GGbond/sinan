@@ -1,3 +1,4 @@
+import { REPORT_REASONS } from "@sinan/shared"
 import { NextRequest, NextResponse } from "next/server"
 import { and, eq, inArray, isNull } from "drizzle-orm"
 import { matchesFormOwner, ownerChanged } from "@/lib/form-owner"
@@ -13,18 +14,7 @@ import {
   normalizeClientFingerprint,
 } from "@/lib/server/fingerprint"
 
-const VALID_REASONS = [
-  "personal_attack",
-  "privacy",
-  "rumor",
-  "mob",
-  "leader_dox",
-  "ai_spam",
-  "competitor",
-  "company_astro",
-  "duplicate",
-  "other",
-] as const
+const VALID_REASONS = REPORT_REASONS.map(option => option.id)
 
 type ReportReason = (typeof VALID_REASONS)[number]
 
@@ -76,6 +66,12 @@ export async function POST(
   try {
     const authUser = await getAuthUserFromRequest(request)
     const reporterUserId = authUser?.userId ?? null
+    // An expired native bearer must not silently turn a member report into
+    // an anonymous write, even with a legacy device fingerprint attached.
+    if (!reporterUserId && request.headers.get("authorization")?.startsWith("Bearer ") &&
+        request.headers.get("x-sinan-client") === "ios") {
+      return NextResponse.json({ error: "登录已过期，请重新登录" }, { status: 401 })
+    }
     if (!matchesFormOwner(request, reporterUserId ?? "guest")) {
       return NextResponse.json({ error: ownerChanged }, { status: 409 })
     }

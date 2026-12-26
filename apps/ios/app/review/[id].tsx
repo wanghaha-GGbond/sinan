@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useRef, useState } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { ActivityIndicator, View, Text, StyleSheet, ScrollView, TouchableOpacity } from "react-native"
-import { Link, router, useLocalSearchParams } from "expo-router"
+import { Link, router, useFocusEffect, useLocalSearchParams } from "expo-router"
 
 import { communityInsights, getCompany as getLocalCompany, getCompanyReviews as getLocalCompanyReviews, getReview as getLocalReview, type MobileReview } from "../../data"
 import { RADIUS } from "../../theme"
@@ -11,7 +11,7 @@ import { MobileReviewCard } from "../../components/MobileReviewCard"
 import { SolidButton } from "../../components/SolidButton"
 import { SolidCard } from "../../components/SolidCard"
 import { SolidTopbar } from "../../components/SinanPrimitives"
-import { ApiError, getCompany as getRemoteCompany, getReview as getRemoteReview, type CompanyListItem, type ReviewListItem } from "../../lib/api"
+import { ApiError, onAccountChange, onExternalSessionChange, getCompany as getRemoteCompany, getReview as getRemoteReview, type CompanyListItem, type ReviewListItem } from "../../lib/api"
 import type { ReviewDiscussion } from "../../lib/storage"
 
 type ReviewCardData = MobileReview | ReviewListItem
@@ -28,33 +28,54 @@ export default function ReviewScreen() {
   const actualReviewId = reviewId ?? id
   const localReview = getLocalReview(actualReviewId ?? "")
   const localCompany = getLocalCompany(companyId ?? (reviewId ? id : localReview.companyId))
-  const isLocalFixture = actualReviewId?.startsWith("review-") ?? false
+  const expectedCompany = reviewId ? id : companyId
+  const isLocalFixture = process.env.EXPO_PUBLIC_LAUNCH_SCOPE_ONLY !== "true" && localReview.id === actualReviewId &&
+    (!expectedCompany || expectedCompany === localReview.companyId)
   const [remoteReview, setRemoteReview] = useState<ReviewListItem | null>(null)
   const [remoteCompany, setRemoteCompany] = useState<CompanyListItem | null>(null)
   const [loading, setLoading] = useState(!isLocalFixture)
   const [error, setError] = useState("")
 
-  useEffect(() => {
-    if (isLocalFixture || !actualReviewId) return
-    let active = true
-    setLoading(true)
-    setError("")
-    getRemoteReview(actualReviewId)
-      .then(async (nextReview) => {
-        const nextCompany = await getRemoteCompany(nextReview.companyId)
-        if (!active) return
-        setRemoteReview(nextReview)
-        setRemoteCompany(nextCompany)
-      })
-      .catch((cause: unknown) => {
-        if (!active) return
-        setError(cause instanceof ApiError && cause.status === 404 ? "这条评价不存在或已下架。" : "评价加载失败，请检查网络后重试。")
-      })
-      .finally(() => {
-        if (active) setLoading(false)
-      })
-    return () => { active = false }
-  }, [actualReviewId, isLocalFixture])
+  const [retry, setRetry] = useState(0)
+  const reload = useCallback(() => setRetry(n => n + 1), [])
+
+  useFocusEffect(useCallback(() => {
+    if (isLocalFixture) return
+    let revision = 0
+    async function read() {
+      const turn = ++revision
+      setLoading(true)
+      setError("")
+      setRemoteReview(null)
+      setRemoteCompany(null)
+      try {
+        const item = await getRemoteReview(actualReviewId)
+        if (turn !== revision) return
+        if (expectedCompany && item.companyId !== expectedCompany) throw new ApiError("评价不属于这家公司", 404)
+        const company = await getRemoteCompany(item.companyId)
+        if (turn !== revision) return
+        if (company.id !== item.companyId) throw new ApiError("公司信息不匹配", 502)
+        setRemoteReview(item)
+        setRemoteCompany(company)
+      } catch (cause) {
+        if (turn === revision) setError(cause instanceof ApiError && cause.status === 404
+          ? "这条评价不存在或已下架。" : "评价加载失败，请检查网络后重试。")
+      } finally {
+        if (turn === revision) setLoading(false)
+      }
+    }
+    void read()
+    const external = onExternalSessionChange(read)
+    const account = onAccountChange(read)
+    return () => {
+      ++revision
+      external()
+      account()
+      setLoading(true)
+      setRemoteReview(null)
+      setRemoteCompany(null)
+    }
+  }, [actualReviewId, expectedCompany, isLocalFixture, retry]))
 
   const review: ReviewCardData = remoteReview ?? localReview
   const company = remoteCompany ?? localCompany
@@ -99,7 +120,7 @@ export default function ReviewScreen() {
     return () => clearTimeout(timer)
   }, [focus, isRemote])
 
-  if (loading) {
+  if (!isLocalFixture && (loading || (!error && (!remoteCompany || remoteReview?.id !== actualReviewId)))) {
     return (
       <View style={S.container}>
         <SolidTopbar back title="评价详情" subtitle="加载中" />
@@ -115,7 +136,7 @@ export default function ReviewScreen() {
         <View style={S.errorWrap}>
           <SolidCard variant="subtle" style={S.errorCard}>
             <Text style={S.errorTitle}>{error}</Text>
-            <SolidButton title="重新加载" variant="secondary" onPress={() => router.replace(`/review/${actualReviewId}`)} />
+            <SolidButton title="重新加载" variant="secondary" onPress={reload} />
           </SolidCard>
         </View>
       </View>
@@ -130,7 +151,7 @@ export default function ReviewScreen() {
     <View style={S.container}>
       <SolidTopbar back title="评价详情" subtitle={`${companyName} · ${companyMeta}`} />
       <IntelNav />
-      <ScrollView ref={scrollViewRef} contentContainerStyle={S.content}>
+      <ScrollView ref={scrollViewRef} contentContainerStyle={S.content} keyboardShouldPersistTaps="handled">
         <View style={S.returnBar}>
           <Link href={`/company/${company.id}`} asChild>
             <TouchableOpacity accessibilityRole="link">
@@ -140,12 +161,15 @@ export default function ReviewScreen() {
           <Text style={S.returnMeta}>{companyName} · {"city" in company ? company.city : ""}</Text>
         </View>
 
-        <SolidCard variant="subtle" style={S.vibeCard}>
+        {!isRemote && <SolidCard variant="subtle" style={S.vibeCard}>
           <Text style={S.vibeText}>这家公司当前体感标签:<Text style={S.vibeStrong}>{vibe}</Text></Text>
-        </SolidCard>
+        </SolidCard>}
 
         <MobileReviewCard
+          key={review.id}
           review={review}
+          onSessionChanged={reload}
+          onAuthRequired={() => router.push({ pathname: "/login", params: { next: `/company/${company.id}/reviews/${review.id}` } })}
           companyId={company.id}
           expanded
           showDetailLink={false}
@@ -153,9 +177,11 @@ export default function ReviewScreen() {
           onBlocked={() => router.replace(`/company/${company.id}`)}
         />
 
-        <SolidCard variant="subtle" style={S.helpCard}>
+        {isRemote ? <SolidButton title="去公司社区讨论" variant="secondary"
+          onPress={() => router.push({ pathname: "/community", params: { companyId: company.id } })} />
+        : <SolidCard variant="subtle" style={S.helpCard}>
           <Text style={S.helpText}>这条评价已帮助 <Text style={S.helpStrong}>{review.usefulCount}</Text> 位后来者</Text>
-        </SolidCard>
+        </SolidCard>}
 
         {!isRemote ? (
           <View ref={discussionAnchorRef} collapsable={false}>
