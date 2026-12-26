@@ -3,7 +3,8 @@ import { and, eq, isNull } from "drizzle-orm"
 import { companies } from "@/db/schema/companies"
 import { toPublicReviewView } from "@/lib/server/review-view"
 import { getAuthUserFromRequest } from "@/lib/server/auth"
-import { companyReviewPage, parseReviewCursor, type ReviewSort } from "@/lib/server/company-review-page"
+import type { ReviewFilter, ReviewSort } from "@/lib/review-filters"
+import { companyReviewPage, parseReviewCursor } from "@/lib/server/company-review-page"
 
 export async function GET(
   request: NextRequest,
@@ -12,6 +13,12 @@ export async function GET(
   const { id: companyId } = await params
   const { searchParams } = new URL(request.url)
   const sort = (searchParams.get("sort") ?? "useful") as ReviewSort
+  const filter = searchParams.get("filter") ?? "all"
+  const tag = searchParams.get("tag")?.trim() ?? ""
+  if ((filter !== "low" && filter !== "salary" && filter !== "all") || tag.length > 40 || tag.includes("\0")) {
+    return NextResponse.json({ error: "Invalid review filter" }, { status: 400 })
+  }
+  const filters: ReviewFilter = { filter, tag }
   const requestedLimit = Number(searchParams.get("limit") ?? "20")
   const limit = Math.trunc(requestedLimit)
   const rawCursor = searchParams.get("cursor") ?? null
@@ -47,10 +54,10 @@ export async function GET(
       )
     }
 
-    const cursor = rawCursor ? parseReviewCursor(sort, rawCursor) : null
+    const cursor = rawCursor ? parseReviewCursor(sort, rawCursor, companyId, filters) : null
     if (rawCursor && !cursor) return NextResponse.json({ error: "Invalid cursor" }, { status: 400 })
     const { visibleRows, metadata, nextCursor } = await companyReviewPage(
-      companyId, sort, limit, getAuthUserFromRequest(request), cursor
+      companyId, sort, limit, getAuthUserFromRequest(request), cursor, filters
     )
 
     return NextResponse.json({

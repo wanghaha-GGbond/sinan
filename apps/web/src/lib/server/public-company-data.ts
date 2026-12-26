@@ -1,6 +1,8 @@
 import { and, eq, isNull, sql } from "drizzle-orm"
+import { z } from "zod"
 
-import { companyReviewPage } from "./company-review-page"
+import { companyReviewNeighbors, companyReviewPage, neighborLinks } from "./company-review-page"
+import { salaryWords, type ReviewSelection } from "@/lib/review-filters"
 import { companies } from "@/db/schema/companies"
 import { reviews } from "@/db/schema/reviews"
 import { companyReviewHistoryCount, independentCompanyRatingCondition } from "./review-visibility"
@@ -129,30 +131,30 @@ function toReviewListItem(
   }
 }
 
-export async function getPublicCompanyDetail(
-  companyId: string,
-): Promise<CompanyListItem | null> {
+// The forum and review routes only render the identity header. Avoid
+// loading every questionnaire and computing company-wide statistics there.
+export async function getPublicCompanyHeader(companyId: string, options?: { countReviews: boolean }): Promise<CompanyListItem | null> {
   if (!process.env.DATABASE_URL && process.env.NEXT_PUBLIC_APP_ENV !== "production") {
     const company = getMockCompany(companyId)
     return company ? mockCompanyToPublicView(company) : null
   }
-
+  if (!z.guid().safeParse(companyId).success) return null
   const { db } = await import("@/db/client")
+  const [record] = await db.select({
+    company: companies,
+    ...(options?.countReviews ? { total: companyReviewHistoryCount(companyId) } : {}),
+  }).from(companies).where(and(
+    eq(companies.id, companyId), eq(companies.reviewStatus, "reviewable"), isNull(companies.deletedAt),
+  )).limit(1)
+  if (!record) return null
+  const identity = toPublicCompanyView(record.company)
+  return record.total == null ? identity : { ...identity, reviewCount: Number(record.total) }
+}
 
-  const [companyRow] = await db
-    .select()
-    .from(companies)
-    .where(
-      and(
-        eq(companies.id, companyId),
-        eq(companies.reviewStatus, "reviewable"),
-        isNull(companies.deletedAt),
-      ),
-    )
-    .limit(1)
-
-  if (!companyRow) return null
-
+export async function getPublicCompanyDetail(companyId: string): Promise<CompanyListItem | null> {
+  const company = await getPublicCompanyHeader(companyId)
+  if (!company || !process.env.DATABASE_URL) return company
+  const { db } = await import("@/db/client")
   const [summary, aggregateRows, signalRows] = await Promise.all([
     ratingSummary(companyId),
     db
@@ -190,7 +192,7 @@ export async function getPublicCompanyDetail(
   const ratingSampleCount = Number(aggregate?.ratingCount ?? 0)
 
   return {
-    ...toPublicCompanyView(companyRow),
+    ...company,
     directionScore: ratingSampleCount > 0 ? Number(aggregate?.avgDirection ?? 0) : 0,
     recommendationRate:
       ratingSampleCount > 0
@@ -206,7 +208,6 @@ export async function getPublicCompanyDetail(
       overtime_truth: summary.overtime_truth, promise_delivery: summary.promise_delivery,
     } : undefined,
     salaryRange: null,
-    riskLevel: "低",
     riskTags: [],
     highlights: [],
     scoreDistribution: [
@@ -225,9 +226,12 @@ export async function getPublicCompanyReviewPage(companyId: string, limit = 12) 
   const size = Math.min(Math.max(limit, 1), 50)
   if (!process.env.DATABASE_URL && process.env.NEXT_PUBLIC_APP_ENV !== "production") {
     const company = getMockCompany(companyId)
-    return { reviews: company ? company.reviews.slice(0, size).map(mockReviewToListItem) : [], nextCursor: null }
+    // Offline fixtures have no next-page endpoint. Never call a partial
+    // batch a complete set when applying filters in the browser.
+    return { reviews: company ? company.reviews.map(mockReviewToListItem) : [], nextCursor: null }
   }
 
+  if (!z.guid().safeParse(companyId).success) return { reviews: [], nextCursor: null }
   const { visibleRows, metadata, nextCursor } = await companyReviewPage(companyId, "useful", size, getAuthUser())
   return {
     reviews: visibleRows.map(row => toReviewListItem(row, toPublicReviewView(row, metadata.get(row.id)))),
@@ -235,29 +239,29 @@ export async function getPublicCompanyReviewPage(companyId: string, limit = 12) 
   }
 }
 
-export async function getPublicCompanyReviews(companyId: string, limit = 50): Promise<ReviewListItem[]> {
-  return (await getPublicCompanyReviewPage(companyId, limit)).reviews
-}
-
-export async function getPublicReviewDetail(
-  companyId: string,
-  reviewId: string
-): Promise<ReviewListItem | null> {
+export async function getPublicReviewContext(companyId: string, reviewId: string, selection: ReviewSelection) {
   if (!process.env.DATABASE_URL && process.env.NEXT_PUBLIC_APP_ENV !== "production") {
     const company = getMockCompany(companyId)
-    const review = company?.reviews.find((item) => item.id === reviewId)
-    return review ? mockReviewToListItem(review) : null
+    const review = company?.reviews.find(item => item.id === reviewId)
+    if (!company || !review) return null
+    const visible = company.reviews.filter(row => {
+      if (selection.tag && !row.tags.includes(selection.tag)) return false
+      if (selection.filter === "low") return row.score <= 6.5
+      return selection.filter !== "salary" || salaryWords.test(row.title + " " + row.content)
+    }).sort((a, b) => (selection.sort === "useful" ? b.helpful - a.helpful : 0) || b.createdAt.localeCompare(a.createdAt))
+    const index = visible.findIndex(item => item.id === reviewId)
+    const links = index < 0 ? neighborLinks([], []) : neighborLinks(visible.slice(0, index).reverse(), visible.slice(index + 1))
+    return { item: mockReviewToListItem(review), ...links }
   }
 
-  const row = await findPublicReview(reviewId, companyId)
+  if (!z.guid().safeParse(companyId).success || !z.guid().safeParse(reviewId).success) return null
+  const [row, authUser] = await Promise.all([findPublicReview(reviewId, companyId), getAuthUser()])
   if (!row) return null
-
-  const authUser = await getAuthUser()
   const blockedAuthors = await getBlockedReviewAuthorKeys(authUser?.userId)
   if (isReviewAuthorBlocked(row, blockedAuthors)) return null
-  const metadata = await getPublicReviewMetadata([row], authUser?.userId)
-  return toReviewListItem(
-    row,
-    toPublicReviewView(row, metadata.get(row.id))
-  )
+  const [metadata, links] = await Promise.all([
+    getPublicReviewMetadata([row], authUser?.userId),
+    companyReviewNeighbors(companyId, reviewId, selection, authUser?.userId),
+  ])
+  return { item: toReviewListItem(row, toPublicReviewView(row, metadata.get(row.id))), ...links }
 }

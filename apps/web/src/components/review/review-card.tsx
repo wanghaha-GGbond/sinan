@@ -44,6 +44,7 @@ export function ReviewCard({
   companyId,
   expanded = false,
   showDetailLink = true,
+  detailQuery,
   showDiscussionLink = false,
   onRead,
   compact = false,
@@ -54,6 +55,7 @@ export function ReviewCard({
   companyId?: string
   expanded?: boolean
   showDetailLink?: boolean
+  detailQuery?: string
   showDiscussionLink?: boolean
   onRead?: () => void
   compact?: boolean
@@ -65,7 +67,7 @@ export function ReviewCard({
   const [isVoting, setIsVoting] = useState(false)
   const [isExpanded, setIsExpanded] = useState(expanded)
   const isLong = useMemo(() => review.content.replace(/\s/g, "").length > 180, [review.content])
-  const detailHref = companyId && showDetailLink ? `/company/${companyId}/reviews/${review.id}` : undefined
+  const detailHref = companyId && showDetailLink ? `/company/${companyId}/reviews/${review.id}${detailQuery ? "?" + detailQuery : ""}` : undefined
   const discussionHref = companyId ? `/company/${encodeURIComponent(companyId)}/community?compose=1#forum-composer` : undefined
   const date = review.createdAt.includes("T") && Number.isFinite(Date.parse(review.createdAt))
     ? new Date(review.createdAt).toLocaleDateString("zh-CN", { timeZone: "Asia/Shanghai" }) : review.createdAt
@@ -122,7 +124,7 @@ export function ReviewCard({
           {!compact ? <ScoreChip score={review.score} compact className="shrink-0 lg:mt-0.5" /> : null}
         </div>
 
-        {dimensions.length > 0 && (
+        {!preview && dimensions.length > 0 && (
           <div className="grid gap-x-3 gap-y-2 border-y border-border py-3 [grid-template-columns:repeat(auto-fit,minmax(7.5rem,1fr))]">
             {dimensions.map(([label, score]) => (
               <div key={label}>

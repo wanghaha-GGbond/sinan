@@ -7,7 +7,7 @@ import { companies } from "../../src/db/schema/companies"
 import { reviews } from "../../src/db/schema/reviews"
 import { GET } from "../../src/app/api/companies/search/route"
 import { GET as detail } from "../../src/app/api/companies/[id]/route"
-import { getPublicCompanyDetail } from "../../src/lib/server/public-company-data"
+import { getPublicCompanyDetail, getPublicCompanyHeader } from "../../src/lib/server/public-company-data"
 import { POST as submitCompany } from "../../src/app/api/companies/community-submissions/route"
 import { users } from "../../src/db/schema/users"
 import { signToken } from "../../src/lib/server/auth"
@@ -124,12 +124,17 @@ test("single-query catalog preserves public ratings, CBTI threshold and empty sa
   expect(responseDetail.status).toBe(200)
   const publicDetail = (await responseDetail.json()).company
   expect(publicDetail).toEqual(await getPublicCompanyDetail(companyId))
+  const header = await getPublicCompanyHeader(companyId, { countReviews: true })
+  expect(header).toMatchObject({ id: companyId, reviewCount: 5 })
+  for (const key of ["cbti", "ratingBreakdown", "dimensionSummary", "submittedByUserId"]) expect(header).not.toHaveProperty(key)
+  expect(publicDetail).not.toHaveProperty("riskLevel")
   expect(publicDetail.dimensionSummary).toContainEqual({ key: "salaryScore", score: 0, count: 5 })
   expect(publicDetail.dimensionSummary).toContainEqual({ key: "stabilityScore", score: null, count: 0 })
   expect(JSON.stringify(publicDetail)).not.toContain("PRIVATE_REVIEW_TEXT")
   for (const author of authors) expect(JSON.stringify(publicDetail)).not.toContain(author.id)
   await db.update(companies).set({ reviewStatus: "rejected" }).where(eq(companies.id, companyId))
   expect((await (await request()).json()).companies).toEqual([])
+  expect(await getPublicCompanyHeader(companyId)).toBeNull()
 })
 
 test("company ratings use the latest public review per account and never count anonymous history as independent people", async () => {

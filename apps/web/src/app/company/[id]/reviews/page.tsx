@@ -5,16 +5,21 @@ import { CompanyReviewFeed } from "@/components/company/company-review-feed"
 import { CompanyPageHeader } from "@/components/company/company-page-header"
 import { ErrorState } from "@/components/common/error-state"
 import { WebButton } from "@/components/ui/web-button"
+import { reviewSelection, type ReviewQuery } from "@/lib/review-filters"
 import { mapPublicReview } from "@/lib/review-mappers"
-import { getPublicCompanyDetail, getPublicCompanyReviewPage } from "@/lib/server/public-company-data"
+import { getPublicCompanyHeader, getPublicCompanyReviewPage } from "@/lib/server/public-company-data"
 
-export default async function CompanyReviewsPage({ params }: { params: Promise<{ id: string }> }) {
-  const { id } = await params
-  let company: Awaited<ReturnType<typeof getPublicCompanyDetail>>
+export default async function CompanyReviewsPage({ params, searchParams }: {
+  params: Promise<{ id: string }>
+  searchParams: Promise<ReviewQuery>
+}) {
+  const [{ id }, query] = await Promise.all([params, searchParams])
+  const { sort, filter, tag } = reviewSelection(query)
+  let company: Awaited<ReturnType<typeof getPublicCompanyHeader>>
   let reviews: Awaited<ReturnType<typeof getPublicCompanyReviewPage>>
   try {
     ;[company, reviews] = await Promise.all([
-      getPublicCompanyDetail(id),
+      getPublicCompanyHeader(id, { countReviews: true }),
       getPublicCompanyReviewPage(id),
     ])
   } catch {
@@ -22,15 +27,18 @@ export default async function CompanyReviewsPage({ params }: { params: Promise<{
   }
   if (!company) notFound()
   const mappedReviews = reviews.reviews.map(mapPublicReview)
+  const hasReviews = (company.reviewCount ?? 0) > 0
 
   return (
     <section className="min-h-[calc(100vh-160px)] bg-background px-4 pb-6 pt-3 sm:px-8 sm:pt-2"><div className="mx-auto w-full max-w-page">
       <CompanyPageHeader company={company} active="评价" />
       <div className="mt-4 sm:mt-6">
       {mappedReviews.length === 0 && !reviews.nextCursor ? (
-        <div className="rounded-xl border border-border bg-card px-4 py-10 text-center"><h2 className="text-lg font-semibold">还没有公开评价</h2><p className="mt-2 text-sm text-muted-foreground">分享你在{company.name}的工作经历。</p><WebButton asChild className="mt-5"><Link href={`/submit/review?companyId=${encodeURIComponent(company.id)}`}>写第一条评价</Link></WebButton></div>
+        <div className="rounded-xl border border-border bg-card px-4 py-10 text-center"><h2 className="text-lg font-semibold">{hasReviews ? "暂无可查看的评价" : "还没有公开评价"}</h2><p className="mt-2 text-sm text-muted-foreground">分享你在{company.name}的工作经历。</p><WebButton asChild className="mt-5"><Link href={`/submit/review?companyId=${encodeURIComponent(company.id)}`}>{hasReviews ? "写评价" : "写第一条评价"}</Link></WebButton></div>
       ) : (
-        <CompanyReviewFeed key={company.id} companyId={company.id} reviews={mappedReviews} initialCursor={reviews.nextCursor} />
+        <CompanyReviewFeed key={JSON.stringify([company.id, sort, filter, tag])} companyId={company.id}
+          reviews={mappedReviews} initialCursor={reviews.nextCursor}
+          initialFilter={filter} initialSort={sort} initialTag={tag} />
       )}
       </div></div></section>
   )

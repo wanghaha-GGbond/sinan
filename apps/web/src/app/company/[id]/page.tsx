@@ -17,19 +17,19 @@ import { WebButton } from "@/components/ui/web-button"
 import { WebSurface } from "@/components/ui/web-surface"
 import type { CompanyListItem } from "@/lib/types"
 import { getDepartmentInsights, type DepartmentInsight } from "@/lib/server/department-insights"
-import { getPublicCompanyDetail, getPublicCompanyReviews } from "@/lib/server/public-company-data"
+import { getPublicCompanyDetail, getPublicCompanyReviewPage } from "@/lib/server/public-company-data"
 import { mapPublicReview } from "@/lib/review-mappers"
 
 export default async function CompanyPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params
   let company: CompanyListItem | null
-  let reviewItems: Awaited<ReturnType<typeof getPublicCompanyReviews>>
+  let reviewItems: Awaited<ReturnType<typeof getPublicCompanyReviewPage>>
   let departmentInsights: DepartmentInsight[]
 
   try {
     ;[company, reviewItems, departmentInsights] = await Promise.all([
       getPublicCompanyDetail(id),
-      getPublicCompanyReviews(id),
+      getPublicCompanyReviewPage(id),
       getDepartmentInsights(id),
     ])
   } catch {
@@ -37,7 +37,7 @@ export default async function CompanyPage({ params }: { params: Promise<{ id: st
   }
 
   if (!company) notFound()
-  const mappedReviews = reviewItems.map(mapPublicReview)
+  const mappedReviews = reviewItems.reviews.map(mapPublicReview)
   const reviewCount = company.reviewCount ?? 0
 
   if (company.reviewStatus === "pending_review") {
@@ -62,12 +62,12 @@ export default async function CompanyPage({ params }: { params: Promise<{ id: st
         <div className="min-w-0 rounded-xl border border-border bg-card px-4 py-3 sm:p-6">
           <CompanyDiscussionPreview companyId={company.id} />
           <h2 className="mb-3 mt-4 text-lg font-bold">评价概览</h2>
-          {mappedReviews.length === 0 ? (
+          {mappedReviews.length === 0 && !reviewItems.nextCursor ? (
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h3 className="text-sm text-muted-foreground">暂无评价</h3>
+              <h3 className="text-sm text-muted-foreground">{reviewCount > 0 ? "暂无可查看的评价" : "暂无评价"}</h3>
               <Link href={`/submit/review?companyId=${encodeURIComponent(company.id)}`} className="inline-flex min-h-11 items-center gap-2 text-sm font-semibold text-primary-deep hover:underline">分享你的经历<ArrowUpRight className="size-4" aria-hidden="true" /></Link>
             </div>
-          ) : <div data-testid="company-review-feed" className="min-w-0"><CompanyReviewFeed companyId={company.id} reviews={mappedReviews} reviewCount={company.reviewCount ?? mappedReviews.length} previewLimit={1} /></div>}
+          ) : <div data-testid="company-review-feed" className="min-w-0"><CompanyReviewFeed companyId={company.id} reviews={mappedReviews} reviewCount={company.reviewCount ?? mappedReviews.length} initialCursor={reviewItems.nextCursor} previewLimit={1} /></div>}
           {(company.ratingCount ?? 0) > 0 && <CompanyRatingOverview summary={company.ratingBreakdown} />}
           {reviewCount > 0 ? <div className="mt-6"><CompanyDecisionInsights company={company} /></div> : null}
           {company.dimensionSummary?.some(item => item.count > 0) && <div className="mt-6"><CompanyDimensionSummaryPanel dimensions={company.dimensionSummary} /></div>}
