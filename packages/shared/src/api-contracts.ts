@@ -26,7 +26,7 @@ export type EmployeeRating = {
 }
 export type CompanyRatingResult = {
   mine: EmployeeRating | null
-  summary: { count: number; stars: number | null } & RatingBreakdown
+  summary: { count: number; stars: number | null; dimensionCounts?: Partial<Record<RatingKey, number>> } & RatingBreakdown
 }
 
 export type CompanyApiItem = {
@@ -230,6 +230,12 @@ export function isCompanyRatingResult(value: unknown): value is CompanyRatingRes
   const { summary, mine } = value
   const { count, stars } = summary
   if (!isNumber(count) || !Number.isSafeInteger(count) || count < 0 || !validBreakdown(summary)) return false
+  const counts = summary.dimensionCounts
+  if (counts !== undefined && (!isRecord(counts) || !ratingDimensionKeys.every(key => {
+    const size = counts[key]
+    return size === undefined || (isNumber(size) && Number.isSafeInteger(size) && size >= 0 &&
+      size <= count && (size === 0) === (summary[key] == null))
+  }))) return false
   if (!count) return stars === null && mine === null && ratingDimensionKeys.every(key => summary[key] == null)
   // A zero direction score from a long review contributes a legitimate zero.
   if (!isNumber(stars) || stars < 0 || stars > 5) return false
@@ -238,6 +244,17 @@ export function isCompanyRatingResult(value: unknown): value is CompanyRatingRes
       !isString(mine.role) || !["current_employee", "former_employee", "intern"].includes(mine.role)) return false
   const answers = mine.dimensions
   return isRecord(answers) && ratingDimensionKeys.every(key => isStar(answers[key]))
+}
+
+// Long reviews may omit dimensions. Never label the overall number of
+// voters as the number who answered an individual question.
+export function ratingComparison({ mine, summary }: CompanyRatingResult) {
+  if (!mine) return []
+  return ratingDimensionKeys.map(key => {
+    const count = summary.dimensionCounts?.[key] ?? null
+    const average = summary.count < 2 || (count !== null && count < 2) ? null : summary[key] ?? null
+    return { key, mine: mine.dimensions[key], average, count }
+  })
 }
 
 export function confirmsRating(value: unknown, input: { role: string; stars: number; dimensions: Partial<EmployeeRating["dimensions"]> }): value is CompanyRatingResult {

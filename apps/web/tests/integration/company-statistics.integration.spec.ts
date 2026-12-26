@@ -189,10 +189,10 @@ test("employee stars are private per account, override reviews and need three pe
   expect((await submit(0, { ...payload, stars: 6 })).status).toBe(400)
   await db.insert(reviews).values({ companyId, authorUserId: authors[0].id, authorLabel: "匿名同事",
     directionScore: "6", title: "已有长评价", content: "隔离测试评价正文", status: "visible" })
-  expect(await summary()).toMatchObject({ summary: { count: 1, stars: 3 }, mine: null })
+  expect(await summary()).toMatchObject({ summary: { count: 1, stars: 3, growth: null, dimensionCounts: { growth: 0 } }, mine: null })
   expect((await submit(0, { ...payload, stars: 4 })).status).toBe(200)
   expect((await submit(0)).status).toBe(200)
-  expect(await summary(0)).toMatchObject({ summary: { count: 1, stars: 5 }, mine: payload })
+  expect(await summary(0)).toMatchObject({ summary: { count: 1, stars: 5, dimensionCounts: { growth: 1 } }, mine: payload })
   expect((await summary(1)).mine).toBeNull()
   const ratings = (index: number, query = "") => history(new NextRequest("https://example.test/api/me/ratings" + query, { headers: auth(index) }))
   expect((await ratings(-1)).status).toBe(401)
@@ -204,7 +204,18 @@ test("employee stars are private per account, override reviews and need three pe
     nextCursor: null,
   })
   expect(await (await ratings(1, "?userId=" + authors[0].id)).json()).toEqual({ ratings: [], nextCursor: null })
+  // Long reviews can contribute to only some dimensions. A standalone vote
+  // supersedes them even when the number of unique readers remains unchanged.
+  const [partial] = await db.insert(reviews).values({ companyId, authorUserId: authors[1].id, authorLabel: "匿名",
+    directionScore: "4", title: "只填成长机会", content: "本地隔离数据", status: "visible",
+    ratingDimensions: { growth: 2 } }).returning({ id: reviews.id })
+  expect((await summary(0)).summary).toMatchObject({
+    count: 2, stars: 3.5, growth: 3, leader: 3,
+    dimensionCounts: { growth: 2, leader: 1, pay_worth: 1, overtime_truth: 1, promise_delivery: 1 },
+  })
   expect((await submit(1)).status).toBe(200)
+  expect((await summary()).summary).toMatchObject({ count: 2, stars: 5, growth: 4, dimensionCounts: { growth: 2, leader: 2 } })
+  await db.delete(reviews).where(eq(reviews.id, partial.id))
   expect((await getCompanyLeaderboard()).year.leaders.find(row => row.id === companyId)).toBeUndefined()
   expect((await submit(2)).status).toBe(200)
   const leaders = await getCompanyLeaderboard()
@@ -212,7 +223,7 @@ test("employee stars are private per account, override reviews and need three pe
     expect(board.leaders.find(row => row.id === companyId)).toMatchObject({ score: 5, reviewCount: 3 })
   }
   const guest = await summary()
-  expect(guest).toMatchObject({ mine: null, summary: { count: 3, stars: 5, growth: 4 } })
+  expect(guest).toMatchObject({ mine: null, summary: { count: 3, stars: 5, growth: 4, dimensionCounts: { growth: 3 } } })
   for (const author of authors) expect(JSON.stringify(guest)).not.toContain(author.id)
   const overview = await getPublicCompanyDetail(companyId)
   expect(overview).toMatchObject({ employeeStars: 5, ratingCount: 3, reviewCount: 1 })
