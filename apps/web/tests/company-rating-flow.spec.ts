@@ -118,6 +118,10 @@ test("missing rating fields receive focus and the submitted values survive retry
   await submit.click()
   await expect(page.getByRole("heading", { name: "你的打分已计入" })).toBeVisible()
   await expect(page.getByRole("link", { name: "去公司社区" })).toHaveAttribute("href", `/company/${fixture.id}/community`)
+  const table = page.getByRole("table", { name: "我的打分与公司均分" })
+  await expect(table.getByText("暂无", { exact: true })).toHaveCount(6)
+  await expect(table.locator("tbody tr td:first-of-type")).toHaveText(["4", "1", "2", "3", "4", "5"])
+  await expect(page.getByText("评分不足 2 份，暂不显示均分。")).toBeVisible()
   expect(fixture.writes).toHaveLength(2)
   expect(fixture.writes[0]).toEqual({ role: "former_employee", stars: 4, dimensions: { pay_worth: 1, growth: 2, leader: 3, overtime_truth: 4, promise_delivery: 5 } })
   expect(fixture.writes[1]).toEqual(fixture.writes[0])
@@ -178,6 +182,7 @@ test("a mismatched success response keeps choices and never claims a vote was sa
   await expect(page.getByRole("main").getByRole("alert")).toHaveText("未能确认打分结果，请先核对我的打分。")
   await expect(page.getByRole("button", { name: "总体评分 4 星" })).toHaveAttribute("aria-pressed", "true")
   await expect(page.getByRole("heading", { name: "你的打分已计入" })).toHaveCount(0)
+  await expect(page.getByRole("table", { name: "我的打分与公司均分" })).toHaveCount(0)
   expect(writes).toBe(1)
 })
 
@@ -251,4 +256,90 @@ test("a late 401 from a previous account cannot interrupt the new session", asyn
   await expect(page.getByRole("button", { name: "在职员工" })).toHaveAttribute("aria-pressed", "true")
   await expect(page).toHaveURL(url => url.pathname === fixture.path)
   await expect(page.getByRole("button", { name: "恢复草稿" })).toHaveCount(0)
+})
+
+test("confirmed rating compares actual samples and keeps community navigation private at 320px", async ({ page }, info) => {
+  const fixture = await ratingFixture(page)
+  fixture.login()
+  await page.setViewportSize({ width: 320, height: 518 })
+  let mine = { role: "former_employee", stars: 3, dimensions: { pay_worth: 1, growth: 2, leader: 3, overtime_truth: 4, promise_delivery: 5 } }
+  const summary = {
+    count: 9, stars: 3.8, pay_worth: 3.4, growth: 4, leader: 3, overtime_truth: 3.3, promise_delivery: 2.7,
+    dimensionCounts: { pay_worth: 8, leader: 1, overtime_truth: 6, promise_delivery: 3 },
+  }
+  let writes = 0
+  await page.route("**/api/companies/*/ratings", route => {
+    if (route.request().method() === "PUT") {
+      writes++
+      mine = route.request().postDataJSON()
+    }
+    return route.fulfill({ json: { mine, summary } })
+  })
+  await page.route("**/api/forum/posts?**", route => route.fulfill({ json: { posts: [], nextCursor: null } }))
+  await page.goto(fixture.path)
+  const table = page.getByRole("table", { name: "我的打分与公司均分" })
+  const update = page.getByRole("button", { name: "更新打分" })
+  await page.getByRole("button", { name: "总体评分 4 星" }).click()
+  await expect(table).toHaveCount(0)
+  await update.click()
+  const confirmed = page.getByRole("heading", { name: "你的打分已计入" })
+  await expect(confirmed).toBeFocused()
+  await expect(confirmed).toHaveAccessibleDescription(/\S+/)
+  await expect(page.getByText(/共 9 份评分（含你的 1 份）/)).toBeVisible()
+  await expect(page.getByText("前员工", { exact: true })).toHaveCount(0)
+  await expect(table.getByRole("columnheader")).toHaveText(["满分 5 分", "我的打分", "公司均分"])
+  await expect(table.getByRole("rowheader")).toHaveText(["总体评分", "薪酬值得", "成长空间", "直属领导", "加班真实度", "承诺兑现"])
+  await expect(table.locator("tbody tr td:first-of-type")).toHaveText(["4", "1", "2", "3", "4", "5"])
+  const averages = table.locator("tbody tr td:last-of-type")
+  await expect(averages).toHaveText([/3\.8\s*9 份/, /3\.4\s*8 份/, "4.0", /暂无\s*1 份/, /3\.3\s*6 份/, /2\.7\s*3 份/])
+  const edit = page.getByRole("button", { name: "修改打分" })
+  const community = page.getByRole("link", { name: "去公司社区" })
+  for (const target of [community, edit]) {
+    const box = await target.boundingBox()
+    expect(box!.height).toBeGreaterThanOrEqual(44)
+    expect(box!.y).toBeGreaterThanOrEqual(56)
+    expect(box!.y + box!.height).toBeLessThanOrEqual(518 - 64)
+  }
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  await page.screenshot({ path: info.outputPath("comparison-320.png") })
+  await edit.click()
+  await expect(page.getByRole("heading", { name: "修改我的打分" })).toBeFocused()
+  await expect(table).toHaveCount(0)
+  await expect(page.getByRole("button", { name: "总体评分 4 星" })).toHaveAttribute("aria-pressed", "true")
+  expect(writes).toBe(1)
+  await page.getByRole("button", { name: "薪酬值得 2 星" }).click()
+  await update.click()
+  await expect(table.locator("tbody tr td:first-of-type")).toHaveText(["4", "2", "2", "3", "4", "5"])
+  await expect(community).toHaveAttribute("href", `/company/${fixture.id}/community`)
+  await community.click()
+  await expect(page).toHaveURL(`/company/${fixture.id}/community`)
+  expect(writes).toBe(2)
+})
+
+test("legacy averages have no invented counts and the receipt clears on account change", async ({ page }, info) => {
+  const fixture = await ratingFixture(page)
+  fixture.login()
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.addInitScript(() => localStorage.setItem("sinan:theme", "light"))
+  const mine = { role: "intern", stars: 4, dimensions: { pay_worth: 3, growth: 2, leader: 3, overtime_truth: 4, promise_delivery: 5 } }
+  const summary = { stars: 4, count: 10, pay_worth: 3.4, growth: 2.6, leader: 3, overtime_truth: 4.5, promise_delivery: 3.8 }
+  let changed = false
+  let writes = 0
+  await page.route("**/api/companies/*/ratings", route => {
+    if (route.request().method() === "PUT") writes++
+    return route.fulfill({ json: { mine: changed ? null : mine, summary } })
+  })
+  await page.goto(fixture.path)
+  await page.getByRole("button", { name: "更新打分" }).click()
+  const table = page.getByRole("table", { name: "我的打分与公司均分" })
+  await expect(table.locator("tbody tr td:last-of-type")).toHaveText(["4.0", "3.4", "2.6", "3.0", "4.5", "3.8"])
+  await page.screenshot({ path: info.outputPath("legacy-390.png") })
+  changed = true
+  fixture.login("replacement")
+  await page.evaluate(() => window.dispatchEvent(new StorageEvent("storage", { key: "sinan.web.session-change", newValue: "refresh" })))
+  await expect(table).toHaveCount(0)
+  await expect(page.getByRole("button", { name: "提交打分" })).toBeVisible()
+  await expect(page.getByRole("button", { name: "实习生" })).toHaveAttribute("aria-pressed", "false")
+  await expect(page.getByRole("button", { name: "总体评分 4 星" })).toHaveAttribute("aria-pressed", "false")
+  expect(writes).toBe(1)
 })

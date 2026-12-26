@@ -5,6 +5,7 @@ import { Star } from "lucide-react-native"
 import { useColors } from "../../../components/Appearance"
 import { SolidTopbar } from "../../../components/SinanPrimitives"
 import { Action, useDirectoryStyles } from "../../../components/DirectoryUI"
+import { RatingReceipt, ratingMetrics as metrics } from "../../../components/RatingReceipt"
 import {
   ApiError, SessionChangedError, SessionVerificationError, companyRating, saveCompanyRating, getCompany, getSession,
   onAccountChange, onExternalSessionChange, type EmployeeRating, type RatingResult,
@@ -12,7 +13,6 @@ import {
 import { createHistoryReturn } from "../../../lib/historyReturn"
 
 const roles = [["current_employee","在职员工"], ["former_employee","前员工"], ["intern","实习生"]] as const
-const metrics = [["pay_worth","薪酬值得"], ["growth","成长空间"], ["leader","直属领导"], ["overtime_truth","加班真实度"], ["promise_delivery","承诺兑现"]] as const
 const empty = { pay_worth: 0, growth: 0, leader: 0, overtime_truth: 0, promise_delivery: 0 }
 
 type Draft = {
@@ -206,7 +206,6 @@ function Editor({ id }: { id: string }) {
       if (current !== epoch.current) return
       forget()
       setView({ ...view, data: result, stage: "saved" })
-      scroll.current?.scrollTo({ y: 0, animated: false })
     } catch (cause) {
       if (current !== epoch.current) return
       if (cause instanceof SessionChangedError && cause.reason === "changed") block("changed")
@@ -256,17 +255,18 @@ function Editor({ id }: { id: string }) {
   }
   return <View style={S.screen}>
     <SolidTopbar title="公司评分" back />
-    <ScrollView ref={scroll} contentContainerStyle={[S.body, { gap: 13 }]}
+    {/* Start each result and edit at the top, independent of the previous
+        screen's scroll offset or an in-progress drag on the submit button. */}
+    <ScrollView key={stage === "saved" ? "receipt" : "form"} ref={scroll} contentContainerStyle={[S.body, { gap: 13 }]}
       onContentSizeChange={() => { if (error) scroll.current?.scrollToEnd({ animated: false }) }}>
-        <Text style={S.title}>{name}</Text>
-        <Text style={S.emphasis}>{data.summary.stars == null ? "暂无评分" :
-          `★ ${data.summary.stars.toFixed(1)} / 5  ·  ${data.summary.count} 份评分${process.env.EXPO_PUBLIC_DEMO_RATINGS === "true" ? "（含示例）" : ""}`}</Text>
-        {stage === "saved" ? <View style={S.panel}>
-          <Text style={S.name}>你的打分已计入</Text>
-          <Text style={S.text}>你的总体评分为 {stars} 星。</Text>
-          <Action label="去公司社区" active onPress={() => router.push({ pathname: "/community", params: { companyId: id, name } })} />
-          <Action label="修改打分" onPress={() => setView({ ...view, stage: "edit" })} />
-        </View> : stage !== "edit" ? <View style={S.panel}>
+        {stage !== "saved" && <>
+          <Text style={S.title}>{name}</Text>
+          <Text style={S.emphasis}>{data.summary.stars == null ? "暂无评分" :
+            `★ ${data.summary.stars.toFixed(1)} / 5  ·  ${data.summary.count} 份评分${process.env.EXPO_PUBLIC_DEMO_RATINGS === "true" ? "（含示例）" : ""}`}</Text>
+        </>}
+        {stage === "saved" ? <RatingReceipt name={name} data={data}
+          community={() => router.push({ pathname: "/community", params: { companyId: id, name } })}
+          edit={() => setView({ ...view, stage: "edit" })} /> : stage !== "edit" ? <View style={S.panel}>
           <Text style={S.name}>{stage === "guest" ? "继续登录前的打分？" : "恢复未提交的打分？"}</Text>
           <Text style={S.text}>{data.mine ? `当前账号已有 ${data.mine.stars} 星打分。只有再次提交才会更新。` : "恢复后可以继续编辑，确认提交后才会计入评分。"}</Text>
           <Action label={busy ? "正在核验账号…" : "恢复草稿"} disabled={busy} active onPress={restore} />

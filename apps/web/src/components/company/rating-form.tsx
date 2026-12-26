@@ -1,18 +1,19 @@
 "use client"
 
-import { confirmsRating } from "@sinan/shared"
+import { confirmsRating, type CompanyRatingResult } from "@sinan/shared"
 import { formHeaders } from "@/lib/form-owner"
 import { useEffect, useRef, useState } from "react"
 import Link from "next/link"
 import { useRouter, useSearchParams } from "next/navigation"
 import { createDraftHandoff } from "@/components/forum/draft-handoff"
 import { useQueryClient } from "@tanstack/react-query"
-import { CircleCheck, Loader2, Star, ShieldCheck } from "lucide-react"
+import { Loader2, Star, ShieldCheck } from "lucide-react"
 import { WebButton } from "@/components/ui/web-button"
 import { useAuth } from "@/lib/auth-context"
 import { withNext } from "@/lib/navigation"
 import { REVIEW_RATING_LABELS } from "@/lib/review-ratings"
 import { CompanyPicker } from "./company-picker"
+import { RatingResult } from "./rating-result"
 import { CompanyRating } from "./star-rating"
 import { dimensions, RatingBreakdown, useCompanyRating, type Rating } from "./rating-summary"
 
@@ -58,7 +59,7 @@ function Stars({ label, value, change, large }: { label: string; value: number; 
 
 const handoff = createDraftHandoff<{ input: Rating; viewer?: string }>("rating")
 
-export function RatingForm({ id }: { id: string }) {
+export function RatingForm({ id, companyName }: { id: string; companyName: string }) {
   const { user, loading, refresh, sessionUnavailable } = useAuth()
   const [switched, setSwitched] = useState(false)
   if (loading) return <p role="status" className="py-8">正在核验账号…</p>
@@ -67,11 +68,11 @@ export function RatingForm({ id }: { id: string }) {
   </p>
   return <>
     {switched && <p className="mb-3 text-sm" role="alert">登录账号已切换，旧账号的选择未提交。请重新确认打分。</p>}
-    <RatingEditor key={id + (user?.id ?? "guest")} id={id} viewer={user?.id} onSwitch={setSwitched} />
+    <RatingEditor key={id + (user?.id ?? "guest")} id={id} companyName={companyName} viewer={user?.id} onSwitch={setSwitched} />
   </>
 }
 
-function RatingEditor({ id, viewer, onSwitch }: { id: string; viewer?: string; onSwitch: (changed: boolean) => void }) {
+function RatingEditor({ id, companyName, viewer, onSwitch }: { id: string; companyName: string; viewer?: string; onSwitch: (changed: boolean) => void }) {
   const path = "/company/" + id
   const client = useQueryClient()
   const { clearSession, refresh } = useAuth()
@@ -91,11 +92,18 @@ function RatingEditor({ id, viewer, onSwitch }: { id: string; viewer?: string; o
   }, [id, initial, nonce, viewer])
   const editor = useRef<HTMLElement>(null)
   const [busy, setBusy] = useState(false)
-  const [saved, setSaved] = useState(false)
+  // Only a verified PUT receipt can show the result. A background GET may
+  // update the public summary but must not replace this user's confirmation.
+  const [saved, setSaved] = useState<CompanyRatingResult | null>(null)
+  const wasSaved = useRef(false)
   const [error, setError] = useState("")
   const router = useRouter()
   useEffect(() => {
-    if (saved) editor.current?.scrollIntoView({ block: "start" })
+    if (saved || wasSaved.current) {
+      editor.current?.scrollIntoView({ block: "start", behavior: "instant" })
+      editor.current?.querySelector("h2")?.focus({ preventScroll: true })
+    }
+    wasSaved.current = Boolean(saved)
   }, [saved])
   if (query.isPending) return <p role="status" className="py-8">正在读取评分…</p>
   if (!query.data) return <button className="py-6 text-primary" onClick={() => void query.refetch()}>暂时无法读取评分，点击重试</button>
@@ -151,23 +159,18 @@ function RatingEditor({ id, viewer, onSwitch }: { id: string; viewer?: string; o
       for (const name of ["company-directory", "companies", "company-leaderboard"]) void client.invalidateQueries({ queryKey: [name] })
       setPendingDraft(false)
       setRestored(false)
-      setSaved(true)
+      setSaved(result)
       setInput(null)
       router.refresh()
     } catch { setError("提交失败，请检查网络后重试") } finally { setBusy(false) }
   }
   return <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_310px]">
-    <section ref={editor} className="min-w-0 scroll-mt-20 rounded-xl border border-border bg-card p-4 sm:p-6">
-      {saved ? <div role="status" className="py-8 text-center">
-        <CircleCheck className="mx-auto size-12 text-primary" />
-        <h2 className="mt-4 text-2xl font-bold">你的打分已计入</h2>
-        <p className="my-4 text-sm text-muted-foreground">你的总体评分为 {mine?.stars} 星，不会公开你的账号和任职身份。</p>
-        <div className="flex flex-wrap justify-center gap-3">
-          <WebButton asChild><Link href={path + "/community"}>去公司社区</Link></WebButton>
-          <WebButton variant="secondary" onClick={() => setSaved(false)}>修改打分</WebButton>
-        </div>
-      </div> : <fieldset disabled={busy} className="min-w-0">
-        <h2 className="text-lg font-bold sm:text-xl">{mine ? "修改我的打分" : "给我的公司打分"}</h2>
+    <section ref={editor} className="min-w-0 scroll-mt-16 rounded-xl border border-border bg-card p-4 max-[360px]:py-3 sm:scroll-mt-20 sm:p-6">
+      {saved ? <RatingResult data={saved} id={id} companyName={companyName} onEdit={() => {
+        setInput(saved.mine)
+        setSaved(null)
+      }} /> : <fieldset disabled={busy} className="min-w-0">
+        <h2 tabIndex={-1} className="text-lg font-bold outline-none sm:text-xl">{mine ? "修改我的打分" : "给我的公司打分"}</h2>
         <p className="mt-1.5 flex items-start gap-1.5 text-xs leading-5 text-muted-foreground">
           <ShieldCheck className="mt-0.5 size-4 shrink-0" aria-hidden />只公开汇总分数，账号和任职身份不公开。
         </p>
@@ -229,11 +232,16 @@ function RatingEditor({ id, viewer, onSwitch }: { id: string; viewer?: string; o
       </fieldset>}
     </section>
     <aside className="rounded-xl border border-border bg-card p-4 sm:p-6">
-      <h2 className="mb-4 text-lg font-bold">公司评分{summary.count > 0 && process.env.NEXT_PUBLIC_DEMO_RATINGS === "true" ? " · 含示例" : ""}</h2>
-      <CompanyRating prominent score={summary.stars} />
-      <p className="mt-2 text-sm text-muted-foreground">{summary.count ? summary.count + " 份评分" : "还没有评分，欢迎第一个打分。"}</p>
-      {summary.count > 0 && <RatingBreakdown summary={summary} />}
-      <p className="mt-4 text-xs leading-5 text-muted-foreground">汇总独立打分和已公开的评价。同一账号两者都有时，优先使用独立打分。</p>
+      {saved ? <>
+        <h2 className="text-lg font-bold">均分怎么算？</h2>
+        <p className="mt-2 text-sm leading-6 text-muted-foreground">每个账号只计一份，优先采用独立打分，其次采用最近一篇公开评价。部分评价未填写全部分项，因此各项份数可能不同。</p>
+      </> : <>
+        <h2 className="mb-4 text-lg font-bold">公司评分{summary.count > 0 && process.env.NEXT_PUBLIC_DEMO_RATINGS === "true" ? " · 含示例" : ""}</h2>
+        <CompanyRating prominent score={summary.stars} />
+        <p className="mt-2 text-sm text-muted-foreground">{summary.count ? summary.count + " 份评分" : "还没有评分，欢迎第一个打分。"}</p>
+        {summary.count > 0 && <RatingBreakdown summary={summary} />}
+        <p className="mt-4 text-xs leading-5 text-muted-foreground">汇总独立打分和已公开的评价。同一账号两者都有时，优先使用独立打分。</p>
+      </>}
       <Link className="mt-4 flex min-h-11 items-center text-sm font-semibold text-primary-deep hover:underline" href={"/submit/review?companyId=" + id}>写下详细工作经历 →</Link>
     </aside>
   </div>
