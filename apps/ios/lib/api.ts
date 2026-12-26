@@ -12,11 +12,13 @@ import {
   isRegistrationCodeReceipt,
   registrationRetryAfter,
   isMyRatingsPage,
+  isMyReviewPage,
   isCompanyRatingResult,
   confirmsRating,
   type EmployeeRating,
   type CompanyRatingResult as RatingResult,
   type MyRatingsPage,
+  type MyReviewPage,
   isCompanyDetailApiResponse,
   isCompanySearchApiResponse,
   isDeleteAccountApiResponse,
@@ -220,6 +222,13 @@ export function getMyRatings(owner: string, cursor?: string) {
   return privateRead<MyRatingsPage>("/api/me/ratings" + (cursor ? "?cursor=" + encodeURIComponent(cursor) : ""), owner, isMyRatingsPage)
 }
 
+export async function getMyReviews(owner: string, cursor?: string) {
+  const path = "/api/me/reviews" + (cursor ? "?cursor=" + encodeURIComponent(cursor) : "")
+  const page = await privateRead<MyReviewPage>(path, owner, isMyReviewPage)
+  if (cursor && page.nextCursor === cursor) throw new ApiError("评价分页暂不可用，请重试", 502)
+  return page
+}
+
 export async function requestRegistrationCode(email: string, inviteCode?: string) {
   return request("/api/auth/register-code", {
     method: "POST", body: JSON.stringify({ email, inviteCode }),
@@ -234,9 +243,13 @@ export async function register(input: { email: string; verificationCode: string;
   ))
 }
 
-export async function getSession() {
+export function getSession() {
+  return readSession()
+}
+
+async function readSession(token?: string | null) {
   try {
-    const result = await request<AuthApiResponse>("/api/auth/me", {}, isAuthApiResponse)
+    const result = await request<AuthApiResponse>("/api/auth/me", {}, isAuthApiResponse, token)
     return result.user
   } catch (cause) {
     if (cause instanceof ApiError && cause.status === 401) return null
@@ -441,13 +454,24 @@ export function getDirectory(q: string, page: number, sort: string, city: string
 }
 
 export type { EmployeeRating, RatingResult }
-export function companyRating(id: string) {
-  return request("/api/companies/" + encodeURIComponent(id) + "/ratings", {}, isCompanyRatingResult)
+// The company overview needs only aggregate scores. Only the editor may request
+// personal answers, with the very same bearer used for its session lookup.
+export function companyRating(id: string, token: string | null = null) {
+  return request("/api/companies/" + encodeURIComponent(id) + "/ratings", {}, isCompanyRatingResult, token)
+}
+
+export async function loadRatingForViewer(id: string) {
+  const token = await getToken()
+  return inSession(token, async () => {
+    const [user, result] = await Promise.all([readSession(token), companyRating(id, token)])
+    return { user, result }
+  })
 }
 
 export async function saveCompanyRating(id: string, rating: EmployeeRating, owner: string) {
-  const result = await request<unknown>("/api/companies/" + encodeURIComponent(id) + "/ratings",
-    { method: "PUT", body: JSON.stringify(rating) }, undefined, await verifiedToken(owner))
+  const token = await verifiedToken(owner)
+  const result = await inSession(token, () => request<unknown>("/api/companies/" + encodeURIComponent(id) + "/ratings",
+    { method: "PUT", headers: { "X-Sinan-Form-Owner": encodeURIComponent(owner) }, body: JSON.stringify(rating) }, undefined, token))
   if (!confirmsRating(result, rating)) throw new ApiError("未能确认打分结果，请先核对我的打分。", 502)
   return result
 }

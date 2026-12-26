@@ -1,6 +1,6 @@
 import { useCallback, useState } from "react"
 import { Pressable, StyleSheet, Text, View } from "react-native"
-import { router, useFocusEffect } from "expo-router"
+import { Link, router, useFocusEffect } from "expo-router"
 import { ChevronRight } from "lucide-react-native"
 
 import {
@@ -51,29 +51,32 @@ export function CompanyDiscussionPreview({ companyId, name, beforeOpen, ready }:
     return () => { account(); external(); clear() }
   }, [companyId, retry]))
 
-  function open(post?: CompanyDiscussion) {
+  function compose() {
     beforeOpen()
-    const params = post ? { companyId, replyTo: post.id } : { companyId, name, compose: "1" }
-    router.push({ pathname: "/community", params })
+    router.push({ pathname: "/community", params: { companyId, name, compose: "1" } })
   }
 
   return <View style={S.section}>
     <View style={S.header}>
       <Text accessibilityRole="header" style={S.heading}>公司讨论</Text>
-      <SolidButton title="发起讨论" variant="secondary" size="sm" onPress={() => open()} />
+      <SolidButton title="发起讨论" variant="secondary" size="sm" onPress={compose} />
     </View>
     {result === "loading" ? <Text accessibilityLiveRegion="polite" style={S.note}>正在加载讨论…</Text>
       : <View onLayout={ready}>
         {Array.isArray(result) ? result.length === 0
           ? <Text style={S.note}>暂无可查看的公开讨论</Text>
-          : result.map(post => <Pressable key={post.id} accessibilityRole="link"
-            accessibilityLabel={categories[post.category] + "，" + post.title}
-            style={({ pressed }) => [S.item, pressed && S.pressed]} onPress={() => open(post)}>
-            <Text numberOfLines={2} style={S.title}>
-              <Text style={S.category}>{categories[post.category]}　</Text>{post.title}
-            </Text>
-            <ChevronRight color={colors.muted} size={17} />
-          </Pressable>) : <View style={S.header}>
+          : result.map(post => <Link key={post.id} push asChild
+            href={{ pathname: "/community", params: { companyId, replyTo: post.id } }}>
+            <Pressable accessibilityRole="link" accessibilityLabel={categories[post.category] + "，" + post.title}
+              onPress={() => beforeOpen()}>
+              {({ pressed }) => <View style={[S.item, pressed && S.pressed]}>
+                <Text numberOfLines={2} style={S.title}>
+                  <Text style={S.category}>{categories[post.category]}　</Text>{post.title}
+                </Text>
+                <ChevronRight color={colors.muted} size={17} accessible={false} />
+              </View>}
+            </Pressable>
+          </Link>) : <View style={S.header}>
             <Text accessibilityRole="alert" style={S.note}>
               {result === "denied" ? "当前无权查看讨论" : "讨论暂时无法加载"}
             </Text>

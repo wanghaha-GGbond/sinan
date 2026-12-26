@@ -1,6 +1,6 @@
 import { useCallback, useContext, useEffect, useRef, useState } from "react"
 import { ActivityIndicator, AppState, BackHandler, Keyboard, Modal, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native"
-import { router, useFocusEffect, useLocalSearchParams } from "expo-router"
+import { router, useFocusEffect, useIsFocused, useLocalSearchParams } from "expo-router"
 import { Check, CheckCircle2, ChevronDown, ShieldCheck } from "lucide-react-native"
 import { themed, useColors } from "../components/Appearance"
 import { Action, useDirectoryStyles } from "../components/DirectoryUI"
@@ -48,6 +48,7 @@ export default function SubmitScreen() {
   const next = companyId ? "/submit?companyId=" + encodeURIComponent(companyId) : "/submit"
   const [gate, setGate] = useState<"checking" | "ready" | "failed">("checking")
   const [owner, setOwner] = useState<string>()
+  const leaveReceipt = useCallback(() => setOwner(undefined), [])
   const lastOwner = useRef<string | undefined>(undefined)
   const [notice, setNotice] = useState("")
   const [notVerified, setNotVerified] = useState(false)
@@ -128,12 +129,13 @@ export default function SubmitScreen() {
       <Action label="知道了" onPress={() => setNotice("")} />
     </View>}
     {owner && <ReviewForm key={JSON.stringify([owner, companyId, initialQuery])} owner={owner}
-      companyId={companyId} initialQuery={initialQuery} active={gate === "ready"} recheck={recheck} />}
+      companyId={companyId} initialQuery={initialQuery} active={gate === "ready"} recheck={recheck} leaveReceipt={leaveReceipt} />}
   </View>
 }
 
-function ReviewForm({ owner, companyId, initialQuery, active, recheck }: {
+function ReviewForm({ owner, companyId, initialQuery, active, recheck, leaveReceipt }: {
   owner: string; companyId: string; initialQuery: string; active: boolean; recheck: (reason: GateReason) => void
+  leaveReceipt: () => void
 }) {
   const S = useDirectoryStyles()
   const styles = useStyles()
@@ -153,6 +155,12 @@ function ReviewForm({ owner, companyId, initialQuery, active, recheck }: {
   const [error, setError] = useState("")
   const [busy, setBusy] = useState(false)
   const [sent, setSent] = useState(false)
+  const focused = useIsFocused()
+  // Tabs retain the editor even after replace(). Discard a completed form on
+  // navigation only. Session checks and backgrounding must not drop a draft.
+  useEffect(() => {
+    if (sent && !focused) leaveReceipt()
+  }, [sent, focused, leaveReceipt])
   const guard = useContext(TabNavigationGuard)
   const [departure, setDeparture] = useState<{ navigate: () => void }>()
   const [restoring, setRestoring] = useState(false)
@@ -306,13 +314,14 @@ function ReviewForm({ owner, companyId, initialQuery, active, recheck }: {
   if (!active) return null
   if (sent && company) return <>
     <SolidTopbar back title="匿名评价" />
-    <View style={S.body}>
+    <ScrollView contentContainerStyle={S.body}>
       <CheckCircle2 color={colors.primary} size={38} />
       <Text accessibilityRole="header" style={S.title}>评价已提交，等待审核</Text>
       <Text style={S.text}>你对{company.name}的评价通过审核后才会公开。</Text>
       <Action label="查看公司" active onPress={() => router.replace(`/company/${company.id}`)} />
+      <Action label="查看我的长评价" onPress={() => router.replace("/me/reviews")} />
       <Action label="评价其他公司" onPress={changeCompany} />
-    </View>
+    </ScrollView>
   </>
   return <>
     <SolidTopbar title="写匿名评价" back onBack={() => requestExit(backFromReview)} right={<Text style={S.meta}>第 {step + 1} / {steps.length} 步</Text>} />

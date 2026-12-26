@@ -151,8 +151,9 @@ export function ForumDiscussion({ owner, item, login, interrupted, recovered, up
   return <View onLayout={event => measure(event.nativeEvent.layout.y)}
     style={{ gap: 4, paddingTop: 2, paddingBottom: 6, borderTopColor: colors.borderSoft, borderTopWidth: 1 }}>
     <View style={S.row}>
+      {/* Keep the source thread or personal feed in its own tab for Back. */}
       <Link push asChild href={inCompany ? `/company/${item.companyId}` :
-        { pathname: "/community", params: { companyId: item.companyId, name: item.companyName } }}>
+        { pathname: "/company/[id]/community", params: { id: item.companyId, name: item.companyName } }}>
         <Pressable accessibilityRole="link" accessibilityLabel={inCompany ? "公司档案 ›" : item.companyName + " ›"}
           accessibilityHint={inCompany ? "查看公司档案" : "打开公司社区"}
           style={{ flex: 1, minWidth: 44, minHeight: 44, justifyContent: "center" }} onPress={() => beforeOpen()}>

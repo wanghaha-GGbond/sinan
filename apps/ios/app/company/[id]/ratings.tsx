@@ -7,7 +7,7 @@ import { SolidTopbar } from "../../../components/SinanPrimitives"
 import { Action, useDirectoryStyles } from "../../../components/DirectoryUI"
 import { RatingReceipt, ratingMetrics as metrics } from "../../../components/RatingReceipt"
 import {
-  ApiError, SessionChangedError, SessionVerificationError, companyRating, saveCompanyRating, getCompany, getSession,
+  ApiError, SessionChangedError, SessionVerificationError, loadRatingForViewer, saveCompanyRating, getCompany, getSession,
   onAccountChange, onExternalSessionChange, type EmployeeRating, type RatingResult,
 } from "../../../lib/api"
 import { createHistoryReturn } from "../../../lib/historyReturn"
@@ -98,7 +98,7 @@ function Editor({ id }: { id: string }) {
     setBusy(false)
     setError("")
     try {
-      const [company, user, result] = await Promise.all([getCompany(id), getSession(), companyRating(id)])
+      const [company, { user, result }] = await Promise.all([getCompany(id), loadRatingForViewer(id)])
       if (current !== epoch.current) return
       setName(company.shortName || company.name)
       if (!user && result.mine) return block("changed")
@@ -125,7 +125,8 @@ function Editor({ id }: { id: string }) {
       setView(form)
     } catch (cause) {
       if (current !== epoch.current) return
-      if (cause instanceof ApiError && cause.status === 401 && draft.current?.owner) block("expired")
+      if (cause instanceof SessionChangedError && cause.reason === "changed") block("changed")
+      else if (cause instanceof ApiError && cause.status === 401 && draft.current?.owner) block("expired")
       else block("failed")
     }
   }, [id, block, forget])
@@ -208,7 +209,7 @@ function Editor({ id }: { id: string }) {
       setView({ ...view, data: result, stage: "saved" })
     } catch (cause) {
       if (current !== epoch.current) return
-      if (cause instanceof SessionChangedError && cause.reason === "changed") block("changed")
+      if ((cause instanceof SessionChangedError && cause.reason === "changed") || (cause instanceof ApiError && cause.status === 409)) block("changed")
       else if (cause instanceof SessionVerificationError || (cause instanceof ApiError && cause.status === 401)) {
         remember(view.value, view.account)
         block(cause instanceof SessionVerificationError ? "verify" : "expired")

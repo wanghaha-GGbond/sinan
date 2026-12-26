@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
-import { ActivityIndicator, View, Text, StyleSheet, ScrollView, TouchableOpacity } from "react-native"
+import { ActivityIndicator, Pressable, View, Text, StyleSheet, ScrollView, TouchableOpacity } from "react-native"
 import { Link, router, useFocusEffect, useLocalSearchParams } from "expo-router"
 
 import { communityInsights, getCompany as getLocalCompany, getCompanyReviews as getLocalCompanyReviews, getReview as getLocalReview, type MobileReview } from "../../data"
@@ -152,14 +152,14 @@ export default function ReviewScreen() {
       <SolidTopbar back title="评价详情" subtitle={`${companyName} · ${companyMeta}`} />
       <IntelNav />
       <ScrollView ref={scrollViewRef} contentContainerStyle={S.content} keyboardShouldPersistTaps="handled">
-        <View style={S.returnBar}>
-          <Link href={`/company/${company.id}`} asChild>
-            <TouchableOpacity accessibilityRole="link">
-              <Text style={S.returnText}>‹ 返回公司评价流</Text>
-            </TouchableOpacity>
-          </Link>
-          <Text style={S.returnMeta}>{companyName} · {"city" in company ? company.city : ""}</Text>
-        </View>
+        <Link push href={`/company/${company.id}`} asChild>
+          <Pressable accessibilityRole="link" accessibilityLabel={`查看公司，${companyName}`}>
+            {({ pressed }) => <View style={[S.returnBar, pressed && { opacity: 0.65 }]}>
+              <Text style={S.returnText}>查看公司 ›</Text>
+              <Text style={S.returnMeta}>{companyName} · {company.city}</Text>
+            </View>}
+          </Pressable>
+        </Link>
 
         {!isRemote && <SolidCard variant="subtle" style={S.vibeCard}>
           <Text style={S.vibeText}>这家公司当前体感标签:<Text style={S.vibeStrong}>{vibe}</Text></Text>

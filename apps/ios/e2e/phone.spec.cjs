@@ -899,6 +899,45 @@ async function openRatingForRenewal(page, existing = false) {
   return { state, errors }
 }
 
+test("a rating read never displays personal answers when the local account changes in flight", async ({ page }) => {
+  const credentials = []
+  let release
+  const waiting = new Promise(resolve => { release = resolve })
+  const mine = {
+    role: "intern", stars: 2,
+    dimensions: { pay_worth: 2, growth: 2, leader: 2, overtime_truth: 2, promise_delivery: 2 },
+  }
+  let changed = false
+  await page.addInitScript(() => localStorage.setItem("sinan.auth.token", "first-fixture"))
+  const errors = await phone(page, async (url, request) => {
+    if (url.pathname === "/api/auth/me") {
+      credentials.push(request.headers().authorization)
+      return { json: { user: changed ? { ...member, id: "next" } : member } }
+    }
+    if (!url.pathname.endsWith("/ratings")) return
+    credentials.push(request.headers().authorization)
+    const saved = changed ? null : mine
+    if (!changed) await waiting
+    return { json: { mine: saved, summary: { stars: 4, count: 4 } } }
+  })
+  try {
+    await page.goto("/company/" + id + "/ratings")
+    await expect.poll(() => credentials.length).toBe(2)
+    changed = true
+    // Same-document storage updates do not emit an external "storage" event.
+    await page.evaluate(() => localStorage.setItem("sinan.auth.token", "next-fixture"))
+  } finally {
+    release()
+  }
+  await expect(button(page, "查看当前账号的打分")).toBeVisible()
+  await expect(button(page, "实习生")).toHaveCount(0)
+  await button(page, "查看当前账号的打分").click()
+  await expect(button(page, "提交打分")).toBeVisible()
+  await expect(button(page, "总体评分 2 星")).toHaveAttribute("aria-pressed", "false")
+  expect(credentials).toEqual(["Bearer first-fixture", "Bearer first-fixture", "Bearer next-fixture", "Bearer next-fixture"])
+  expect(errors).toEqual([])
+})
+
 test("a stale rating receipt preserves all choices until the user explicitly retries", async ({ page }) => {
   const { state, errors } = await openRatingForRenewal(page, true)
   state.staleReceipt = true
@@ -1468,6 +1507,9 @@ test("company discussion preview links only visible posts for this company and r
   await page.goto("/company/" + id)
   const row = page.getByRole("link", { name: "职业发展，" + title })
   await expect(row).toBeVisible()
+  const targetUrl = new URL(await row.getAttribute("href"), page.url())
+  expect(targetUrl.pathname).toBe("/community")
+  expect(Object.fromEntries(targetUrl.searchParams)).toEqual({ companyId: id, replyTo: target.id })
   await expect(page.getByText(/隐藏的讨论|别家公司的讨论|不应在预览|不应泄露/)).toHaveCount(0)
   await expect(page.getByRole("link", { name: /^面试交流，/ })).toBeVisible()
   expect(queries).toEqual([{ preview: "company", companyId: id }])
@@ -1480,12 +1522,46 @@ test("company discussion preview links only visible posts for this company and r
   await expect(button(page, "登录后回复")).toBeVisible()
   await button(page, "返回").click()
   await expectRestoredPosition(row, y)
-  await row.click()
+  await row.press("Enter")
   await expect(page.getByText("帖子已删除或暂不可见。")).toBeVisible()
   await expect(page.getByText("不应加载的其他公司正文")).toHaveCount(0)
   await page.goBack()
   await expectRestoredPosition(row, y)
   expect(queries).toHaveLength(3)
+  expect(errors).toEqual([])
+})
+
+test("a thread opens its company community separately and one Back restores only the owner's draft", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 })
+  const post = {
+    id: "handoff", title: "异地办公的安排", companyId: id, companyName: company.name,
+    category: "career", status: "visible", authorLabel: "匿名成员", content: "团队如何跨城市协作？",
+    createdAt: company.createdAt, isMine: false, usefulCount: 1, replyCount: 0, isUseful: false,
+  }
+  let user = member
+  const errors = await phone(page, url => {
+    if (url.pathname === "/api/auth/me") return { json: { user } }
+    if (url.pathname === "/api/forum/posts/handoff") return { json: { post, replies: [], myReplies: [], nextCursor: null } }
+  })
+  const source = "/community?companyId=" + id + "&replyTo=handoff"
+  await page.goto(source)
+  const link = page.getByRole("link", { name: company.name + " ›" })
+  const input = page.getByLabel("回复内容", { exact: true })
+  const draft = "仅本人草稿，未公开"
+  await input.fill(draft)
+  await link.press("Enter")
+  await expect(page.getByText("公司社区", { exact: true })).toBeVisible()
+  expect(new URL(page.url()).pathname).toBe("/company/" + id + "/community")
+  await button(page, "返回").click()
+  await expect(page).toHaveURL(source)
+  await expect(input).toHaveValue(draft)
+  await link.click()
+  await expect(page.getByText("公司社区", { exact: true })).toBeVisible()
+  user = { ...member, id: "other" }
+  await page.goBack()
+  await expect(page).toHaveURL(source)
+  await expect(input).toHaveValue("")
+  expect(await page.evaluate(() => JSON.stringify([history.state, location.href, localStorage, sessionStorage]))).not.toContain(draft)
   expect(errors).toEqual([])
 })
 
@@ -1835,5 +1911,207 @@ test("profile shortcuts support keyboard activation and a single Back without lo
   await page.goBack({ waitUntil: "domcontentloaded" })
   await expect(page).toHaveURL(/\/me$/)
   await expect(rate).toBeVisible()
+  expect(errors).toEqual([])
+})
+
+function privateReview(number, changes = {}) {
+  return {
+    id: "entry-" + number, companyId: id, companyName: company.name, title: "个人记录" + number,
+    shortComment: "", status: "pending_review", canOpenPublicDetail: false, score: 8.2,
+    helpful: 0, commentCount: 0, createdAt: "2026-05-12T00:00:00Z", ...changes,
+  }
+}
+
+async function reviewReceiptFixture(page, signedIn = false) {
+  const writes = []
+  const owners = []
+  const title = "新同事会分到固定导师"
+  const errors = await phone(page, (url, request) => {
+    if (signedIn && url.pathname === "/api/auth/me") return { json: { user: member } }
+    if (url.pathname === "/api/companies/" + id + "/reviews") return { json: { reviews: [], nextCursor: null } }
+    if (url.pathname === "/api/companies/" + id + "/ratings" && request.method() === "GET") {
+      return { json: { mine: null, summary: { stars: company.employeeStars, count: company.ratingCount } } }
+    }
+    if (url.pathname === "/api/me/reviews") {
+      owners.push(request.headers()["x-sinan-form-owner"])
+      const reviews = writes.length ? [privateReview(1, { title, shortComment: title, score: 0 })] : []
+      return { json: { reviews, nextCursor: null } }
+    }
+    if (url.pathname === "/api/reviews" && request.method() === "POST") {
+      const input = request.postDataJSON()
+      writes.push(input)
+      return { status: 201, json: { message: "评价已提交，等待审核", review: {
+        ...publicCompanyReview(1), ...input, directionScore: String(input.directionScore),
+        status: "pending_review", authorLabel: "匿名实习生", usefulCount: 0,
+        publicAuthor: { label: "匿名实习生", role: "intern", verificationLevel: "none", verifiedForCompany: false },
+      } } }
+    }
+  })
+  return { writes, owners, title, errors }
+}
+
+async function submitFromFirstStep(page, title) {
+  await page.getByLabel("岗位", { exact: true }).fill("产品设计")
+  await button(page, "实习生").click()
+  await button(page, "下一步").click()
+  await button(page, "方向分 0 分").click()
+  await button(page, "下一步").click()
+  await page.getByLabel("一句话短评", { exact: true }).fill(title)
+  await page.getByLabel("真实体验", { exact: true }).fill("入职前两周有固定培训，导师会在每周五跟我一起整理遇到的难题。")
+  await button(page, "下一步").click()
+  for (let n = 0; n < 6; n++) await page.getByTestId("submit-safety-" + n).click()
+  await button(page, "提交评价").click()
+  await expect(button(page, "查看公司")).toBeVisible()
+}
+
+test("private long reviews survive auth switches and a submitted review opens a fresh same-company form", async ({ page }) => {
+  const { writes, owners, title, errors } = await reviewReceiptFixture(page)
+  await page.goto("/me/reviews")
+  await button(page, "登录").click()
+  await button(page, "注册").click()
+  await expect(page.getByText(/暂时无法发送邮箱验证码/)).toBeVisible()
+  await button(page, "登录已有账号").click()
+  expect(owners).toEqual([])
+  await signIn(page)
+  await expect(page).toHaveURL("/me/reviews")
+  await button(page, "写匿名评价").click()
+  const select = page.getByTestId("submit-company-option-" + id)
+  await select.click()
+  await submitFromFirstStep(page, title)
+  await button(page, "查看我的长评价").click()
+  await expect(page.getByText("待审核", { exact: true })).toBeVisible()
+  await expect(page.getByText(title, { exact: true })).toHaveCount(1)
+  await expect(page.getByText("方向分 0/10")).toBeVisible()
+  await expect(page.getByText("查看公开版")).toHaveCount(0)
+  expect(owners).toEqual([member.id, member.id])
+  await button(page, "写评价").click()
+  await select.click()
+  await expect(button(page, "下一步")).toBeDisabled()
+  await expect(page.getByText("评价已提交，等待审核")).toHaveCount(0)
+  await expect(page.getByLabel("岗位", { exact: true })).toHaveValue("")
+  expect(writes).toHaveLength(1)
+  expect(writes[0]).toMatchObject({ title, companyId: id, directionScore: 0 })
+  expect(errors).toEqual([])
+})
+
+for (const exit of ["查看公司", "返回"]) test("a completed review form resets after " + exit + " and preserves the company route", async ({ page }) => {
+  const { writes, title, errors } = await reviewReceiptFixture(page, true)
+  await page.goto("/company/" + id)
+  await button(page, "写匿名评价").click()
+  await expect(page).toHaveURL("/submit?companyId=" + id)
+  await submitFromFirstStep(page, title)
+  await button(page, exit).click()
+  await expect(page).toHaveURL("/company/" + id)
+  await button(page, "写匿名评价").click()
+  await expect(page).toHaveURL("/submit?companyId=" + id)
+  await expect(button(page, "实习生")).toHaveAttribute("aria-pressed", "false")
+  await expect(page.getByLabel("岗位", { exact: true })).toHaveValue("")
+  await expect(button(page, "下一步")).toBeDisabled()
+  await button(page, "实习生").click()
+  await button(page, "下一步").click()
+  await expect(button(page, "方向分 0 分")).toHaveAttribute("aria-pressed", "false")
+  await expect(button(page, "下一步")).toBeDisabled()
+  expect(writes).toHaveLength(1)
+  expect(errors).toEqual([])
+})
+
+test("private long reviews gate public links, retry a cursor and restore a refreshed second page on Back", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 518 })
+  const first = [
+    privateReview(1, { status: "visible", shortComment: "仅本人可读的摘要" }),
+    privateReview(2, { status: "hidden", canOpenPublicDetail: true }),
+    privateReview(3, { status: "rejected", canOpenPublicDetail: true }),
+    privateReview(4, { status: undefined, canOpenPublicDetail: undefined, title: "隐私".repeat(24) }),
+    ...Array.from({ length: 8 }, (_, i) => privateReview(5 + i)),
+  ]
+  const calls = []
+  let attempt = 0
+  const errors = await phone(page, (url, request) => {
+    if (url.pathname === "/api/auth/me") return { json: { user: member } }
+    if (url.pathname === "/api/reviews/entry-13") return { json: { review: publicCompanyReview(13) } }
+    if (url.pathname !== "/api/me/reviews") return
+    const cursor = url.searchParams.get("cursor")
+    calls.push([request.headers()["x-sinan-form-owner"], cursor])
+    if (!cursor) return { json: { reviews: first, nextCursor: "next_12" } }
+    if (++attempt === 1) return { status: 503, json: {} }
+    const target = privateReview(13, {
+      status: "limited_visible", canOpenPublicDetail: true, helpful: 6, title: attempt === 2 ? "准备查看公开版" : "重读后的新标题",
+    })
+    return { json: { reviews: [first.at(-1), target], nextCursor: null } }
+  })
+  await page.goto("/me")
+  await page.getByRole("link", { name: "我的长评价", exact: true }).press("Enter")
+  await expect(page.getByText("公开版暂不可查看")).toBeVisible()
+  await expect(page.getByText("状态未知")).toBeVisible()
+  await expect(page.getByRole("link", { name: /查看公开版/ })).toHaveCount(0)
+  await button(page, "加载更多评价").click()
+  await expect(page.getByText("仅本人可读的摘要")).toBeVisible()
+  await button(page, "重试加载更多").click()
+  await expect(page.getByText("个人记录12", { exact: true })).toHaveCount(1)
+  const card = page.getByRole("link", { name: /查看公开版/ })
+  await expect(card).toContainText("部分公开")
+  await expect(card).toContainText("有用 6")
+  await card.focus()
+  await expect(card).toBeInViewport({ ratio: 0.9 })
+  const { y } = await card.boundingBox()
+  await page.keyboard.press("Enter")
+  await expect(page).toHaveURL("/company/" + id + "/reviews/entry-13")
+  await expect(page.getByText("工作经历第 13 条", { exact: true }).first()).toBeVisible()
+  const profile = page.getByRole("link", { name: "查看公司，" + company.shortName })
+  await expect(profile).toHaveAttribute("href", "/company/" + id)
+  expect((await profile.boundingBox()).height).toBeGreaterThanOrEqual(44)
+  await page.goBack()
+  await expect(page).toHaveURL("/me/reviews")
+  await expect(card).toContainText("重读后的新标题")
+  await expectRestoredPosition(card, y)
+  expect(calls).toEqual([null, "next_12", "next_12", null, "next_12"].map(cursor => [member.id, cursor]))
+  const saved = await page.evaluate(() => JSON.stringify([history.state, localStorage, sessionStorage]))
+  expect(saved).not.toContain("仅本人可读的摘要")
+  expect(errors).toEqual([])
+})
+
+test("private long reviews drop a late page when the session changes and clear records on access errors", async ({ page }) => {
+  let user = member
+  let release
+  const delayed = new Promise(resolve => { release = resolve })
+  const calls = []
+  const errors = await phone(page, async (url, request) => {
+    if (url.pathname === "/api/auth/me") return { json: { user } }
+    if (url.pathname !== "/api/me/reviews") return
+    const owner = request.headers()["x-sinan-form-owner"]
+    const cursor = url.searchParams.get("cursor")
+    calls.push([owner, cursor])
+    if (!cursor) return { json: { reviews: [privateReview(1, { title: owner + "的私有记录" })], nextCursor: "next" } }
+    if (owner === member.id) {
+      await delayed
+      return { json: { reviews: [privateReview(2, { title: "上一账号的迟到记录" })], nextCursor: null } }
+    }
+    if (owner === "second") {
+      user = { ...member, id: "third" }
+      return { status: 409, json: {} }
+    }
+    user = null
+    return { status: 401, json: {} }
+  })
+  await page.goto("/me/reviews")
+  try {
+    await button(page, "加载更多评价").click()
+    await expect.poll(() => calls).toEqual([[member.id, null], [member.id, "next"]])
+    user = { ...member, id: "second" }
+    await page.evaluate(() => window.dispatchEvent(new StorageEvent("storage", {
+      key: "sinan.auth.token", newValue: "second", storageArea: localStorage,
+    })))
+    await expect(page.getByText("second的私有记录")).toBeVisible()
+    await expect(page.getByText(member.id + "的私有记录")).toHaveCount(0)
+    const late = page.waitForResponse(response => response.url().endsWith("/me/reviews?cursor=next") && response.status() === 200)
+    release()
+    await late
+  } finally { release() }
+  await button(page, "加载更多评价").click()
+  await expect(page.getByText("third的私有记录")).toBeVisible()
+  await expect(page.getByText(/上一账号的迟到记录|second的私有记录/)).toHaveCount(0)
+  await button(page, "加载更多评价").click()
+  await expect(button(page, "登录")).toBeVisible()
+  await expect(page.getByText(/的私有记录/)).toHaveCount(0)
   expect(errors).toEqual([])
 })
