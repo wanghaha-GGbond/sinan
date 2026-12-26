@@ -1,3 +1,4 @@
+import { signInWithGuestPost } from "./forum-login-fixture"
 import { fulfillCompanySearch } from "./directory-fixture"
 import { expect, test, type Page } from "@playwright/test"
 
@@ -297,8 +298,7 @@ test("mobile starters carry the right company across sign-in without publishing 
   await page.waitForURL(/\/login\?next=/)
   const next = new URL(page.url()).searchParams.get("next")!
   expect(decodeURIComponent(next)).not.toContain(content)
-  await page.route("**/api/auth/me", r => r.fulfill({ json: { user: { id: "signed-in", role: "user" } } }))
-  await page.goto(next)
+  await signInWithGuestPost(page, content)
   await expect(page.getByLabel("发帖公司")).toHaveValue(companies[1].id)
   await expect(page.getByLabel("标题", { exact: true })).toHaveValue(question)
   await expect(body).toHaveValue(content)

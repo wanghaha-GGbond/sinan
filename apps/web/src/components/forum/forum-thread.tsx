@@ -8,7 +8,7 @@ import { useInboxReturn } from "./inbox-reading"
 import { useRouter, useSearchParams } from "next/navigation"
 import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query"
 import { useAuth } from "@/lib/auth-context"
-import type { ForumDetail, ForumReply } from "@/lib/forum"
+import { forumReceipt, type ForumPublicationStatus, type ForumDetail, type ForumReply } from "@/lib/forum"
 import { withNext } from "@/lib/navigation"
 import { WebButton } from "@/components/ui/web-button"
 import { Textarea } from "@/components/ui/textarea"
@@ -122,7 +122,7 @@ function ReplyForm({ postId, owner, inline, discussion, replies, focus, ref, onS
   const signedIn = !!owner
   const { draft, resumed, update, sent, login } = useReplyDraft(postId, owner, params.get("draft"))
   const { content, parentReplyId } = draft
-  const [error, setError] = useState(""), [saving, setSaving] = useState(false), [saved, setSaved] = useState("")
+  const [error, setError] = useState(""), [saving, setSaving] = useState(false), [saved, setSaved] = useState<ForumPublicationStatus | "">("")
   const lock = useRef(false)
   const input = useReplyViewport()
   const parent = replies.find(reply => reply.id === parentReplyId)
@@ -159,10 +159,11 @@ function ReplyForm({ postId, owner, inline, discussion, replies, focus, ref, onS
     update({ ...draft, requestId })
     lock.current = true; setSaving(true); setSaved(""); setError("")
     try {
-      const result = await forumFetch<{ reply: { id: string; status: string } }>(`/api/forum/posts/${postId}/replies`,
+      const result = await forumFetch<{ reply: unknown }>(`/api/forum/posts/${postId}/replies`,
         forumBody("POST", { content, parentReplyId, requestId }, owner))
-      if (!result.reply?.id || !["pending_review", "visible", "hidden", "rejected"].includes(result.reply.status)) throw new Error("未能确认回复结果")
-      sent(requestId); setSaved(result.reply.status); onSaved()
+      const receipt = forumReceipt.safeParse(result.reply)
+      if (!receipt.success) throw new Error("未能确认回复结果，请重试")
+      sent(requestId); setSaved(receipt.data.status); onSaved()
     } catch (e) { setError(e instanceof Error ? e.message : "回复失败") }
     finally { lock.current = false; setSaving(false) }
   }
@@ -180,7 +181,12 @@ function ReplyForm({ postId, owner, inline, discussion, replies, focus, ref, onS
     </div>
     {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
     <div className="flex flex-wrap items-center justify-between gap-1 pl-1">
-      <span className="text-xs text-muted-foreground">{saved && <span role="status" className="flow-sent inline-block text-primary-deep">回复已提交</span>}{saved ? saved === "pending_review" ? " · 等待审核" : saved === "visible" ? " · 已公开" : " · 暂不公开" : "匿名展示，审核后公开"}</span>
+      <span className="text-xs text-muted-foreground">
+        {saved ? <span role="status" className="flow-sent inline-block text-primary-deep">
+          {saved === "pending_review" ? <><span>回复已提交</span> · 等待审核</> :
+            saved === "visible" ? "回复已公开" : saved === "rejected" ? "回复未通过审核" : "回复暂不公开"}
+        </span> : "匿名展示，审核后公开"}
+      </span>
       {!signedIn && !content && !parentReplyId ? <WebButton asChild size="sm" variant="secondary" className="rounded-full text-xs"><Link href={withNext("/login", discussion.includes("forum=") || discussion.includes("from=inbox") ? discussion : path)}>登录后回复</Link></WebButton> :
         <WebButton size="sm" type="submit" className="rounded-full text-xs" formNoValidate={!signedIn} disabled={saving || (!!parentReplyId && !parent)}>
           {!signedIn ? "登录并保留回复" : saving ? "正在提交…" : "提交回复"}

@@ -37,7 +37,7 @@ async function fixture(page: Page, guest = false) {
     })
     if (url.pathname.endsWith("/replies") && request.method() === "POST") {
       writes.push(request.postDataJSON())
-      return writes.length === 1 ? send({ error: "模拟网络故障" }, 503) : send({ reply: { id: "sent", status: "pending_review" } })
+      return writes.length === 1 ? send({ error: "模拟网络故障" }, 503) : send({ reply: { id: "30000000-0000-4000-8000-000000000123", status: "pending_review" } })
     }
     return route.abort()
   })

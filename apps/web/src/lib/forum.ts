@@ -13,6 +13,12 @@ export const forumPostInput = z.object({ requestId: z.uuid(), companyId: z.uuid(
   title: z.string().trim().min(4, "标题至少 4 个字").max(100), content: z.string().trim().min(10, "正文至少 10 个字").max(3000),
 }).strict()
 export const forumReplyInput = z.object({ requestId: z.uuid(), parentReplyId: z.uuid().optional(), content: z.string().trim().min(2, "回复至少 2 个字").max(1000) }).strict()
+// A repeated request can return the original post or reply after moderation.
+export const forumReceipt = z.object({
+  id: z.uuid(), status: z.enum(["pending_review", "visible", "hidden", "rejected"]),
+})
+export type ForumPublicationStatus = z.infer<typeof forumReceipt>["status"]
+
 export const forumFiltersSchema = z.object({ companyId: z.uuid().optional(), category: forumCategorySchema.optional(),
   feed: z.enum(["all", "following", "mine"]).default("all"), sort: z.enum(["latest", "useful"]).default("latest"),
   cursor: z.string().max(1024).optional(), q: z.string().trim().max(80).optional(),

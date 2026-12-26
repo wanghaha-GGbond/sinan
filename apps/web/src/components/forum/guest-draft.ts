@@ -1,42 +1,29 @@
 "use client"
+
 import { useEffect, useState } from "react"
 import { useSearchParams } from "next/navigation"
 import { useQueryClient } from "@tanstack/react-query"
-import { withNext } from "@/lib/navigation"
 import type { ZodType } from "zod"
+import { createDraftHandoff } from "./draft-handoff"
 
-// Only move a guest draft across an explicit sign-in in this tab. No user text in URLs.
-const slot = "zaichang:forum:sign-in"
+const posts = createDraftHandoff<unknown>("post")
 
-export function useGuestDraft<T>(scope: string, schema: ZodType<T>, signedIn: boolean) {
+export function useGuestDraft<T>(scope: string, schema: ZodType<T>, owner?: string) {
   const client = useQueryClient()
   const params = useSearchParams()
-  // Sign-in, registration and logout clear this cache. Only a guest returning
-  // to this same form without changing accounts can use the cancellation key.
-  const cancelKey = () => [slot, scope, location.pathname, location.search]
   const [draft] = useState<T | undefined>(() => {
-    if (typeof window === "undefined") return
-    try {
-      const nonce = signedIn ? params.get("draft") : client.getQueryData<string>(cancelKey())
-      if (!nonce) return
-      const stored = JSON.parse(sessionStorage.getItem(slot) ?? "null")
-      if (stored?.scope !== scope || stored.nonce !== nonce || stored.until <= Date.now()) return
-      return schema.parse(stored.value)
-    } catch { return }
+    const saved = posts.read(client, scope, owner, params.get("draft"))
+    return saved === undefined ? undefined : schema.safeParse(saved).data
   })
   useEffect(() => {
-    if (!draft) return
-    client.removeQueries({ queryKey: [slot] })
-    try { sessionStorage.removeItem(slot) } catch { /* Storage may be disabled. */ }
-  }, [client, draft])
+    posts.discard(scope)
+    // Erase the old plaintext slot, including after updating during sign-in.
+    // Never import it into the current session.
+    try { sessionStorage.removeItem("zaichang:forum:sign-in") } catch { /* Storage may be disabled. */ }
+  }, [scope])
 
   function continueAfterLogin(path: string, value: T) {
-    const nonce = crypto.randomUUID()
-    const params = new URL(path, location.origin)
-    params.searchParams.set("draft", nonce)
-    sessionStorage.setItem(slot, JSON.stringify({ nonce, scope, value, until: Date.now() + 30 * 60_000 }))
-    client.setQueryData(cancelKey(), nonce)
-    return withNext("/login", params.pathname + params.search)
+    return posts.login(client, scope, new URL(path, location.origin), value)
   }
   return { draft, continueAfterLogin }
 }

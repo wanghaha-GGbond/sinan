@@ -1,3 +1,4 @@
+import { signInWithGuestPost } from "./forum-login-fixture"
 import { expect, test, type Page } from "@playwright/test"
 const companyId = "10000000-0000-4000-8000-000000000001", postId = "20000000-0000-4000-8000-000000000001"
 const post = { id: postId, companyId, companyName: "测试公司", category: "question", title: "团队协作怎样进行？", content: "希望了解跨团队协作与工作节奏的真实情况。", status: "visible", authorLabel: "匿名成员", isMine: false, usefulCount: 0, replyCount: 0, isUseful: false, createdAt: "2026-11-07T12:00:00Z" }
@@ -104,13 +105,14 @@ test("post failures preserve fields and request id; success lands on own pending
   await expect(page.locator("form").getByRole("alert")).toContainText("提交暂时不可用")
   await expect(page.getByRole("textbox", { name: "正文", exact: true })).toHaveValue(post.content)
   fail = false; await page.getByRole("button", { name: "提交帖子" }).click()
-  await expect(page).toHaveURL(new RegExp(`/community/${postId}$`))
+  await expect(page).toHaveURL(url => url.pathname === "/community/" + postId && url.searchParams.get("companyId") === companyId)
+  await expect(page.getByRole("link", { name: /返回社区/ })).toHaveAttribute("href", "/community?companyId=" + companyId)
   await expect(page.getByText("已提交，等待审核", { exact: false })).toBeVisible()
   expect(bodies).toHaveLength(2); expect(bodies[0].requestId).toBe(bodies[1].requestId)
 })
 test("reply error keeps content, success waits for moderation; no fabricated public reply", async ({ page }) => {
   await fixture(page, true); let fail = true
-  await page.route(`**/api/forum/posts/${postId}/replies`, r => r.fulfill(fail ? { status: 503, json: { error: "回复暂时不可用" } } : { status: 201, json: { reply: { id: "reply-fixture", status: "pending_review" } } }))
+  await page.route(`**/api/forum/posts/${postId}/replies`, r => r.fulfill(fail ? { status: 503, json: { error: "回复暂时不可用" } } : { status: 201, json: { reply: { id: "30000000-0000-4000-8000-000000000123", status: "pending_review" } } }))
   await page.goto(`/community/${postId}`); await page.getByLabel("写回复").fill("我的回复内容")
   await page.getByRole("button", { name: "提交回复" }).click(); await expect(page.locator("form").getByRole("alert")).toContainText("回复暂时不可用")
   await expect(page.getByLabel("写回复")).toHaveValue("我的回复内容")
@@ -190,8 +192,7 @@ test("guest composer passes a single draft through sign-in, scoped to the compan
   expect(next).toContain(companyId)
   expect(decodeURIComponent(next)).not.toContain(title)
   expect(decodeURIComponent(next)).not.toContain(content)
-  await page.route("**/api/auth/me", r => r.fulfill({ json: { user: { id: "signed-in", role: "user" } } }))
-  await page.goto(next)
+  await signInWithGuestPost(page, content)
   await expect(page.getByLabel("标题", { exact: true })).toHaveValue(title)
   await expect(page.getByRole("textbox", { name: "正文", exact: true })).toHaveValue(content)
   await expect(page.getByLabel("发帖公司", { exact: true })).toHaveValue(companyId)
@@ -294,4 +295,69 @@ test("mobile notification preview stays on the feed, restores focus and opens a 
   await expect(page).toHaveURL("/community/" + postId + "?replyId=reply-1")
   await expect(preview).toBeHidden()
   expect(marked).toEqual(["1"])
+})
+
+test("reply receipts keep an unconfirmed draft, and announce actual moderation results on retry", async ({ page }) => {
+  await fixture(page, true)
+  const writes: { requestId: string; content: string }[] = []
+  const results = ["unverified", "rejected", "hidden", "visible"]
+  await page.route(`**/api/forum/posts/${postId}/replies`, route => {
+    const status = results[writes.length]
+    writes.push(route.request().postDataJSON())
+    return route.fulfill({ json: { reply: { id: "30000000-0000-4000-8000-000000000123", status } } })
+  })
+  await page.goto("/community/" + postId)
+  const form = page.locator("form.flow-reply")
+  const input = form.getByLabel("写回复")
+  const send = form.getByRole("button", { name: "提交回复" })
+  await input.fill("这条回复仍未确认")
+  await send.click()
+  await expect(form.getByRole("alert")).toHaveText("未能确认回复结果，请重试")
+  await expect(input).toHaveValue("这条回复仍未确认")
+  for (const [index, result] of ["回复未通过审核", "回复暂不公开", "回复已公开"].entries()) {
+    if (index) await input.fill("另一个讨论内容 " + index)
+    await send.click()
+    await expect(form.getByRole("status")).toHaveText(result)
+    await expect(input).toHaveValue("")
+  }
+  expect(writes).toHaveLength(4)
+  expect(writes[0]).toEqual(writes[1])
+  expect(new Set(writes.map(write => write.requestId)).size).toBe(3)
+})
+
+test("a late post receipt cannot navigate a different account away from its draft", async ({ page }) => {
+  await fixture(page, true)
+  let release!: () => void
+  const wait = new Promise<void>(resolve => { release = resolve })
+  let writes = 0
+  await page.route("**/api/forum/posts", async route => {
+    writes++
+    await wait
+    return route.fulfill({ json: { post: { id: postId, status: "pending_review" } } })
+  })
+  await page.goto("/community?companyId=" + companyId)
+  const open = page.getByRole("button", { name: "发帖", exact: true })
+  const title = page.getByLabel("标题", { exact: true })
+  await open.click()
+  await title.fill(post.title)
+  await page.getByLabel("正文", { exact: true }).fill(post.content)
+  const started = page.waitForRequest(request => request.method() === "POST" && request.url().endsWith("/api/forum/posts"))
+  await page.getByRole("button", { name: "提交帖子" }).click()
+  await started
+  await page.route("**/api/auth/me", route => route.fulfill({ json: { user: { id: "new-viewer", role: "user" } } }))
+  const verified = page.waitForResponse(res => res.url().endsWith("/api/auth/me"))
+  await page.evaluate(() => window.dispatchEvent(new StorageEvent("storage", { key: "sinan.web.session-change", newValue: "refresh" })))
+  await verified
+  await open.click()
+  await expect(title).toHaveValue("")
+  await title.fill("当前账号的草稿")
+  const received = page.waitForResponse(response => response.request().method() === "POST" && response.url().endsWith("/api/forum/posts"))
+  release()
+  await received
+  const content = page.getByLabel("正文", { exact: true })
+  await content.fill("切换账号后继续写")
+  await expect(content).toHaveValue("切换账号后继续写")
+  await expect(title).toHaveValue("当前账号的草稿")
+  await expect(page).toHaveURL(url => url.pathname === "/community" && url.searchParams.get("companyId") === companyId)
+  expect(writes).toBe(1)
 })

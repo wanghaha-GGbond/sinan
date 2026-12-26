@@ -9,7 +9,8 @@ import { useForumCompanies, type ForumCompany } from "./use-forum-companies"
 import { WebButton } from "@/components/ui/web-button"
 import { Textarea } from "@/components/ui/textarea"
 import { useAuth } from "@/lib/auth-context"
-import { forumCategories, forumCategorySchema, forumPostInput } from "@/lib/forum"
+import { forumCategories, forumCategorySchema, forumPostInput, forumReceipt } from "@/lib/forum"
+import { threadHref } from "./forum-path"
 import { forumFetch, forumBody } from "./forum-client"
 
 const draftSchema = z.object({ title: z.string().max(100), content: z.string().max(3000),
@@ -30,7 +31,7 @@ function ComposerForm({ composerRef, companyId: initialCompanyId, selected, retu
   // company overview. Read the incoming URL from the App Router instead.
   const params = useSearchParams()
   const scope = "post:" + initialCompanyId
-  const { draft, continueAfterLogin } = useGuestDraft(scope, draftSchema, signedIn)
+  const { draft, continueAfterLogin } = useGuestDraft(scope, draftSchema, owner)
   const requested = params.get("compose") === "1"
   const [open, setOpen] = useState(requested || !!draft)
   const openedBy = useRef<HTMLElement | null>(null)
@@ -109,9 +110,13 @@ function ComposerForm({ composerRef, companyId: initialCompanyId, selected, retu
     if (!parsed.success) { setError(parsed.error.issues[0].message); return }
     busy.current = true; setSaving(true); setError("")
     try {
-      const result = await forumFetch<{ post: { id: string; status: string } }>("/api/forum/posts", forumBody("POST", parsed.data, owner))
-      if (!result.post?.id || !["pending_review", "visible", "hidden", "rejected"].includes(result.post.status)) throw new Error("未能确认发帖结果，请重试")
-      router.push(`/community/${result.post.id}`)
+      const result = await forumFetch<{ post: unknown }>("/api/forum/posts", forumBody("POST", parsed.data, owner))
+      // The editor remounts on account or company changes. A late receipt
+      // belongs only to the form that submitted it.
+      if (!details.current) return
+      const receipt = forumReceipt.safeParse(result.post)
+      if (!receipt.success) throw new Error("未能确认发帖结果，请重试")
+      router.push(threadHref(receipt.data.id, returnTo))
     } catch (e) { setError(e instanceof Error ? e.message : "发帖失败，请重试") }
     finally { busy.current = false; setSaving(false) }
   }
@@ -179,12 +184,16 @@ function ComposerForm({ composerRef, companyId: initialCompanyId, selected, retu
         onKeyDown={submitWithShortcut} minLength={10} maxLength={3000} required
         className="max-h-[45dvh] min-h-28 resize-none border-none bg-transparent p-1 text-base leading-7 shadow-none dark:bg-transparent"
         placeholder="分享经历，或说说你正在面对的问题。" />
-      <div className="flex items-start justify-between gap-2 text-xs leading-5 text-muted-foreground">
-        <p>匿名发布，审核后公开。<br />请隐去姓名和联系方式。</p>
-        <span className="shrink-0 tabular-nums">{content.length < 10 ? "至少 10 字" : content.length + "/3000"}</span>
+      <div className="text-xs leading-5 text-muted-foreground">
+        <div className="flex items-start justify-between gap-2">
+          <p>匿名发布，审核后公开。<br />请隐去姓名和联系方式。</p>
+          <span className="shrink-0 tabular-nums">{content.length < 10 ? "至少 10 字" : content.length + "/3000"}</span>
+        </div>
+        {!signedIn && <p id="post-login-hint" className="mt-1">仅当前标签页暂存 15 分钟，刷新即清除。</p>}
       </div>
       {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
-      <WebButton type="submit" className="rounded-full" formNoValidate={!signedIn} disabled={!!pending || saving || (signedIn && !!companyId && !chosen)}>
+      <WebButton type="submit" className="scroll-mb-20 rounded-full" aria-describedby={signedIn ? undefined : "post-login-hint"}
+        formNoValidate={!signedIn} disabled={!!pending || saving || (signedIn && !!companyId && !chosen)}>
         {!signedIn ? "登录并保留草稿" : saving ? "正在提交…" : "提交帖子"}
       </WebButton>
     </form>
