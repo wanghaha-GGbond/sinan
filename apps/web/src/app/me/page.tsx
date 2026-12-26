@@ -1,7 +1,7 @@
 "use client"
 
 import Link from "next/link"
-import React, { useEffect, useRef, useState } from "react"
+import React, { useEffect, useRef, useState, useSyncExternalStore } from "react"
 import {
   Award,
   BadgeCheck,
@@ -35,7 +35,7 @@ import { useAuth } from "@/lib/auth-context"
 import { getFavoritedCompanyIds } from "@/lib/favorites-storage"
 import { formHeaders } from "@/lib/form-owner"
 import { getMeDashboard } from "@/lib/api/me"
-import type { MyReview, MyReviewPage } from "@/lib/my-reviews"
+import { isMyReviewPage, myReviewPresentation, type MyReview } from "@sinan/shared"
 import { IdentityCard, type IdentityCardData } from "@/components/identity/identity-card"
 import { MyWorkRecords, useWorkRecordsRequested } from "@/components/pulse/my-work-records"
 import { dialogueEnabled } from "@/lib/dialogue-feature"
@@ -135,8 +135,18 @@ function Shortcut({ href, label, icon: Icon }: { href: string; label: string; ic
   </Link>
 }
 
+function subscribeToFragment(notify: () => void) {
+  window.addEventListener("hashchange", notify)
+  return () => window.removeEventListener("hashchange", notify)
+}
+
+function useMyReviewsRequested() {
+  return useSyncExternalStore(subscribeToFragment, () => window.location.hash === "#my-reviews", () => false)
+}
+
 export default function MePage() {
   const workRecordsRequested = useWorkRecordsRequested()
+  const reviewsRequested = useMyReviewsRequested()
   const { user: authUser, loading: authLoading, sessionUnavailable } = useAuth()
   const [snapshot, setSnapshot] = useState<{ owner: string; data: DashboardData } | null>(null)
   const dashboard = snapshot && snapshot.owner === authUser?.id ? snapshot.data : null
@@ -192,7 +202,7 @@ export default function MePage() {
 
   // ── Not logged in ──────────────────────────────────────────────────────
   if (!authLoading && !authUser) {
-    const next = workRecordsRequested ? "/me#work-records" : "/me"
+    const next = workRecordsRequested ? "/me#work-records" : reviewsRequested ? "/me#my-reviews" : "/me"
     return (
       <section className="mx-auto flex w-full max-w-2xl flex-col gap-6 px-4 py-5 sm:px-8 sm:py-10">
         <h1 className="text-[26px] font-bold tracking-tight sm:text-3xl">我的</h1>
@@ -363,6 +373,46 @@ const PROOF_LABELS: Record<string, string> = {
   salary_proof: "薪资流水",
 }
 
+function MyReviewItem({ review }: { review: MyReview }) {
+  const { title, summary, label, approved, canOpen } = myReviewPresentation(review)
+  const content = (
+    <>
+      <div className="flex items-start justify-between gap-2">
+        <p className="min-w-0 text-sm leading-5 text-muted-foreground">{review.companyName}</p>
+        <span className="shrink-0 rounded-full bg-muted px-2 text-xs font-medium leading-5 text-foreground">
+          {label}
+        </span>
+      </div>
+      <h3 className="mt-1.5 text-base font-semibold leading-6 text-foreground">{title}</h3>
+      {summary && (
+        <p className="mt-1 line-clamp-2 text-sm leading-5 text-muted-foreground">{summary}</p>
+      )}
+      <div className="mt-2 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs leading-5 text-muted-foreground min-[360px]:gap-x-3">
+        <time dateTime={review.createdAt}>{new Date(review.createdAt).toLocaleDateString("zh-CN")}</time>
+        <span>方向分 {review.score}/10</span>
+        {review.helpful > 0 && <span>有用 {review.helpful}</span>}
+        {canOpen ? (
+          <span className="ml-auto inline-flex items-center gap-0.5 font-medium text-foreground">
+            查看公开版<ChevronRight className="hidden size-3.5 min-[360px]:block" aria-hidden />
+          </span>
+        ) : approved ? <span>公开版暂不可查看</span> : null}
+      </div>
+    </>
+  )
+
+  return (
+    <article className="min-w-0 rounded-2xl border border-border bg-card [overflow-wrap:anywhere]">
+      {canOpen ? (
+        <Link href={`/company/${encodeURIComponent(review.companyId)}/reviews/${encodeURIComponent(review.id)}`}
+          prefetch={false}
+          className="block rounded-2xl p-3.5 hover:bg-muted-hover focus-visible:outline-2 focus-visible:outline-offset-2 sm:p-4">
+          {content}
+        </Link>
+      ) : <div className="p-3.5 sm:p-4">{content}</div>}
+    </article>
+  )
+}
+
 function MeContent({
   displayName,
   trustLevel,
@@ -388,6 +438,14 @@ function MeContent({
   const [loadingOlder, setLoadingOlder] = useState(false)
   const [olderError, setOlderError] = useState(false)
   const olderRequest = useRef(false)
+  const reviewHeading = useRef<HTMLHeadingElement>(null)
+
+  // The dashboard arrives after navigation, when the browser has already tried the fragment.
+  useEffect(() => {
+    if (window.location.hash !== "#my-reviews") return
+    reviewHeading.current?.focus({ preventScroll: true })
+    reviewHeading.current?.scrollIntoView({ block: "start", behavior: "instant" })
+  }, [])
 
   async function loadOlderReviews() {
     if (!user || !nextCursor || olderRequest.current) return
@@ -404,13 +462,19 @@ function MeContent({
         return
       }
       if (!response.ok) throw new Error("Page unavailable")
-      const page = await response.json() as MyReviewPage
-      if (!Array.isArray(page.reviews) || (page.nextCursor !== null && typeof page.nextCursor !== "string") || page.nextCursor === nextCursor) {
+      const page: unknown = await response.json()
+      if (!isMyReviewPage(page) || page.nextCursor === nextCursor) {
         throw new Error("Invalid review page")
       }
       setOlderReviews(previous => {
         const seen = new Set([...myReviews, ...previous].map(review => review.id))
-        return [...previous, ...page.reviews.filter(review => !seen.has(review.id))]
+        const next = [...previous]
+        for (const review of page.reviews) {
+          if (seen.has(review.id)) continue
+          seen.add(review.id)
+          next.push(review)
+        }
+        return next
       })
       setNextCursor(page.nextCursor)
     } catch {
@@ -474,7 +538,7 @@ function MeContent({
       />
 
       <nav aria-label="个人功能" className="flex flex-wrap gap-2 border-b border-border pb-5">
-        <WebButton asChild variant="secondary"><Link href="#my-reviews">查看长评价</Link></WebButton>
+        <WebButton asChild variant="secondary"><a href="#my-reviews">查看长评价</a></WebButton>
         <WebButton asChild variant="secondary"><Link href="/me/skills">我的技能</Link></WebButton>
         <WebButton asChild variant="secondary"><Link href="/me/highlights">我的高光</Link></WebButton>
         <WebButton asChild variant="secondary"><Link href="/company-verification">身份认证</Link></WebButton>
@@ -637,7 +701,7 @@ function MeContent({
       {/* My reviews */}
       <section className="border-t border-border pt-6">
         <div className="mb-4 flex items-center justify-between">
-          <h2 id="my-reviews" className="scroll-mt-24 text-base font-semibold text-foreground">我的评价</h2>
+          <h2 id="my-reviews" ref={reviewHeading} tabIndex={-1} className="scroll-mt-24 text-base font-semibold text-foreground outline-none">我的评价</h2>
           {myReviews.length > 0 && <Link href="/submit/review" className="inline-flex min-h-11 items-center text-sm font-medium text-primary hover:underline">
             写新评价 →
           </Link>}
@@ -652,27 +716,9 @@ function MeContent({
             }
           />
         ) : (
-          <div className="grid gap-3" data-testid="me-my-reviews">
+          <div className="grid grid-cols-1 gap-3" data-testid="me-my-reviews">
             {[...myReviews, ...olderReviews].map((review) => (
-              <Link
-                key={review.id}
-                href={`/company/${review.companyId}`}
-                className="block rounded-2xl border border-border/60 bg-card p-4 transition hover:border-primary/50 hover:bg-muted-hover"
-              >
-                <div className="flex items-center justify-between gap-3">
-                  <p className="truncate text-sm font-semibold text-foreground">{review.companyName}</p>
-                  <div className="flex shrink-0 items-center gap-2 text-xs text-muted-foreground">
-                    <Star className="size-3.5 fill-current text-primary" />
-                    {review.score} 分
-                  </div>
-                </div>
-                <p className="mt-2 line-clamp-2 text-sm leading-6 text-foreground">{review.shortComment}</p>
-                <p className="mt-2 flex flex-wrap gap-x-2.5 gap-y-1 text-xs text-muted-foreground">
-                  <span>有用 {review.helpful}</span>
-                  <span>追问 {review.commentCount}</span>
-                  <span>{new Date(review.createdAt).toLocaleDateString("zh-CN")}</span>
-                </p>
-              </Link>
+              <MyReviewItem key={review.id} review={review} />
             ))}
             {olderError ? <p role="alert" className="text-sm text-destructive">更早的评价暂时无法加载。</p> : null}
             {nextCursor ? (

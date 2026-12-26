@@ -656,7 +656,7 @@ function SubmitReviewForm() {
             </CardDescription>
           </CardHeader>
           <CardContent className="flex flex-wrap gap-3">
-            <WebButton asChild><Link href="/me">我的评价</Link></WebButton>
+            <WebButton asChild><Link href="/me#my-reviews">我的评价</Link></WebButton>
             <WebButton asChild variant="secondary"><Link href="/companies">浏览公司</Link></WebButton>
           </CardContent>
         </Card>

@@ -573,6 +573,42 @@ export function isDeleteAccountApiResponse(value: unknown): value is DeleteAccou
   return isRecord(value) && value.success === true
 }
 
+// URL cursors are opaque, but an empty page with a next link cannot make progress.
+function validHistoryCursor(cursor: unknown, count: number) {
+  return cursor === null || (count > 0 && isString(cursor) && /^[a-zA-Z0-9_-]{1,240}$/.test(cursor))
+}
+
+export type MyReview = {
+  id: string
+  companyId: string
+  companyName: string
+  title: string
+  // Older dashboard responses include neither field. They cannot vouch for a public link.
+  status?: string
+  canOpenPublicDetail?: boolean
+  score: number
+  shortComment: string
+  helpful: number
+  commentCount: number
+  createdAt: string
+}
+
+export type MyReviewPage = { reviews: MyReview[]; nextCursor: string | null }
+
+export function isMyReviewPage(value: unknown): value is MyReviewPage {
+  return isRecord(value) && !("error" in value) && Array.isArray(value.reviews)
+    && validHistoryCursor(value.nextCursor, value.reviews.length) && value.reviews.every(item =>
+      isRecord(item) && isString(item.id) && !!item.id.trim()
+      && isString(item.companyId) && !!item.companyId.trim()
+      && isString(item.companyName) && isString(item.title) && isString(item.shortComment)
+      && (item.status === undefined || isString(item.status))
+      && (item.canOpenPublicDetail === undefined || isBoolean(item.canOpenPublicDetail))
+      && isNumber(item.score) && item.score >= 0 && item.score <= 10
+      && isNumber(item.helpful) && Number.isSafeInteger(item.helpful) && item.helpful >= 0
+      && isNumber(item.commentCount) && Number.isSafeInteger(item.commentCount) && item.commentCount >= 0
+      && isString(item.createdAt) && Number.isFinite(Date.parse(item.createdAt)))
+}
+
 // History is private. Do not include roles, employment details or author IDs.
 export type MyCompanyRating = {
   companyId: string
@@ -587,9 +623,9 @@ export type MyRatingsPage = {
 }
 
 export function isMyRatingsPage(value: unknown): value is MyRatingsPage {
-  return isRecord(value) && isNullableString(value.nextCursor)
-    && Array.isArray(value.ratings) && value.ratings.every(item =>
-      isRecord(item) && isString(item.companyId) && isString(item.companyName)
+  return isRecord(value) && !("error" in value) && Array.isArray(value.ratings)
+    && validHistoryCursor(value.nextCursor, value.ratings.length) && value.ratings.every(item =>
+      isRecord(item) && isString(item.companyId) && !!item.companyId.trim() && isString(item.companyName)
       && isNumber(item.stars) && Number.isInteger(item.stars) && item.stars >= 1 && item.stars <= 5
       && isString(item.updatedAt) && Number.isFinite(Date.parse(item.updatedAt)))
 }

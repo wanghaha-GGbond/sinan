@@ -2,6 +2,8 @@ import { expect, test } from "@playwright/test"
 
 import {
   isAuthApiResponse,
+  isMyRatingsPage,
+  isMyReviewPage,
   isFollowReceipt,
   isForumFollows,
   isForumBadge,
@@ -18,6 +20,8 @@ import {
   isReviewUsefulApiResponse,
   reviewReportOutcome,
 } from "../../../packages/shared/src/api-contracts"
+
+import { myReviewPresentation } from "../../../packages/shared/src/my-review-presentation"
 
 const company = {
   id: "company-1",
@@ -218,4 +222,33 @@ test("inbox counts, locations, feedback and read receipts are checked before dis
   expect(isForumReadReceipt({ ok: true, all: true }, item.id)).toBe(false)
   expect(isForumReadReceipt({ ok: true, all: true })).toBe(true)
   expect(isForumReadReceipt({ ok: true, error: "offline" })).toBe(false)
+})
+
+test("personal history keeps zero scores, distinguishes moderation and access, and rejects broken pages", () => {
+  const review = {
+    id: "review", companyId: "company", companyName: "公司", score: 0, title: "通勤体验", shortComment: " 通勤体验 ",
+    helpful: 0, commentCount: 0, createdAt: "2026-12-01T00:00:00Z",
+  }
+  const rating = { companyId: "company", companyName: "公司", stars: 1, updatedAt: review.createdAt }
+  const history = { reviews: [review], nextCursor: "older" }
+  expect(isMyReviewPage(history)).toBe(true)
+  expect(myReviewPresentation(review)).toMatchObject({ title: review.title, summary: "", label: "状态未知", canOpen: false })
+  expect(myReviewPresentation({ ...review, title: "" }).title).toBe(review.title)
+  for (const status of ["visible", "limited_visible"]) {
+    expect(myReviewPresentation({ ...review, status }).canOpen).toBe(false)
+    expect(myReviewPresentation({ ...review, status, canOpenPublicDetail: true }).canOpen).toBe(true)
+  }
+  for (const status of ["pending_review", "hidden", "rejected", "draft", "unknown", "deleted_by_author"]) {
+    expect(myReviewPresentation({ ...review, status, canOpenPublicDetail: true }).canOpen).toBe(false)
+  }
+  for (const patch of [{ score: 11 }, { companyId: "" }, { createdAt: "invalid" }, { canOpenPublicDetail: "yes" }, { helpful: -1 }]) {
+    expect(isMyReviewPage({ ...history, reviews: [{ ...review, ...patch }] })).toBe(false)
+  }
+  for (const nextCursor of ["", " ", "x".repeat(241), 1]) {
+    expect(isMyReviewPage({ ...history, nextCursor })).toBe(false)
+    expect(isMyRatingsPage({ ratings: [rating], nextCursor })).toBe(false)
+  }
+  expect(isMyRatingsPage({ ratings: [rating], nextCursor: null })).toBe(true)
+  expect(isMyReviewPage({ reviews: [], nextCursor: "more" })).toBe(false)
+  expect(isMyRatingsPage({ ratings: [], nextCursor: "more" })).toBe(false)
 })

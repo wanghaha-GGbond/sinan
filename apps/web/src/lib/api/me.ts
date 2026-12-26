@@ -1,6 +1,6 @@
 import type { ApiResponse } from './types'
 import { formHeaders } from '@/lib/form-owner'
-import type { MyReview } from '@/lib/my-reviews'
+import { isMyReviewPage, type MyReview } from '@sinan/shared'
 
 export async function getMeDashboard(owner: string): Promise<ApiResponse<{
   user: {
@@ -33,6 +33,9 @@ export async function getMeDashboard(owner: string): Promise<ApiResponse<{
     }
     const json = await res.json()
     if (json?.user?.id !== owner) return { data: null, loading: false, error: 'Account changed' }
+    if (!isMyReviewPage({ reviews: json.myReviews, nextCursor: json.myReviewsNextCursor ?? null })) {
+      return { data: null, loading: false, error: 'Invalid review history' }
+    }
     return { data: json, loading: false, error: null }
   } catch (e: unknown) {
     return { data: null, loading: false, error: e instanceof Error ? e.message : String(e) }
