@@ -1,8 +1,7 @@
-import { and, asc, desc, eq, getTableColumns, inArray, isNull, notExists, or, sql } from "drizzle-orm"
+import { and, asc, desc, eq, getTableColumns, sql } from "drizzle-orm"
 import { z } from "zod"
 import { reviews } from "@/db/schema/reviews"
-import { reviewAuthorBlocks as blocks } from "@/db/schema/review-author-blocks"
-import { publicReviewCompanyCondition } from "./review-visibility"
+import { readableReviewCondition } from "./review-visibility"
 import { getPublicReviewMetadata } from "./public-review-query"
 import { salaryWords, type ReviewSort, type ReviewFilter, type ReviewSelection } from "@/lib/review-filters"
 
@@ -57,20 +56,10 @@ function publicMatch({ filter, tag }: ReviewFilter) {
 }
 
 function pageScope(db: typeof import("@/db/client").db, companyId: string, filters: ReviewFilter, viewerId?: string) {
-  // Exclude blocked authors before LIMIT so neither empty pages nor cursors
-  // expose matches for their posts, even when an entire first batch is blocked.
-  const allowed = viewerId ? notExists(db.select({ id: blocks.id }).from(blocks).where(and(
-    eq(blocks.blockerUserId, viewerId), or(
-      eq(blocks.blockedAuthorUserId, reviews.authorUserId),
-      eq(blocks.blockedAnonymousProfileId, reviews.anonymousProfileId),
-      eq(blocks.blockedAuthorFingerprintHash, reviews.authorFingerprintHash),
-    ),
-  ))) : undefined
   return and(
     eq(reviews.companyId, companyId),
-    inArray(reviews.status, ["visible", "limited_visible"]),
-    isNull(reviews.deletedAt),
-    publicReviewCompanyCondition(), allowed, publicMatch(filters),
+    readableReviewCondition(db, viewerId),
+    publicMatch(filters),
   )
 }
 

@@ -1,4 +1,5 @@
 import { and, desc, eq, isNull, sql } from "drizzle-orm"
+import { readableReviewCondition } from "./review-visibility"
 import { timelineCursor, type TimelineCursor } from "./timeline-cursor"
 import { companies } from "@/db/schema/companies"
 import { reviews } from "@/db/schema/reviews"
@@ -13,6 +14,8 @@ export async function getMyReviewPage(userId: string, cursor?: TimelineCursor): 
     companyId: reviews.companyId,
     companyName: companies.name,
     title: reviews.title,
+    status: reviews.status,
+    canOpenPublicDetail: sql<boolean>`${readableReviewCondition(db, userId)}`,
     score: reviews.directionScore,
     shortComment: reviews.summary,
     helpful: reviews.usefulCount,
@@ -35,6 +38,7 @@ export async function getMyReviewPage(userId: string, cursor?: TimelineCursor): 
   return {
     reviews: page.map((row) => ({
       id: row.id, companyId: row.companyId, companyName: row.companyName, title: row.title,
+      status: row.status, canOpenPublicDetail: row.canOpenPublicDetail === true,
       score: Number(row.score), shortComment: row.shortComment ?? "", helpful: row.helpful,
       commentCount: row.commentCount, createdAt: new Date(row.createdAt).toISOString(),
     })),

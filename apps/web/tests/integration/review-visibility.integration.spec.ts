@@ -27,12 +27,13 @@ import { POST as vote } from "../../src/app/api/review-discussions/[discussionId
 import type { MyReview } from "../../src/lib/my-reviews"
 
 test("personal review pages keep microsecond and UUID boundaries and exclude other accounts", async () => {
-  const [company] = await db.insert(companies).values({ name: `Paging ${randomUUID()}`, city: "杭州", industry: "软件" }).returning()
+  const [company] = await db.insert(companies).values({ name: `Paging ${randomUUID()}`, city: "杭州", industry: "软件", reviewStatus: "reviewable" }).returning()
   const accounts = await db.insert(users).values([0, 1].map(() => ({ email: `${randomUUID()}@fixture.test` }))).returning()
   try {
     const common = { companyId: company.id, authorUserId: accounts[0].id, authorLabel: "匿名", title: "评价", content: "测试记录", directionScore: "8", usefulCount: 1 }
+    const statuses = ["pending_review", "visible", "limited_visible", "hidden", "rejected"] as const
     const ordered = Array.from({ length: 25 }, (_, i) => ({
-      ...common, id: randomUUID(),
+      ...common, id: randomUUID(), title: `我的评价 ${i}`, status: statuses[i % statuses.length],
       // First page ends in the middle of a same-microsecond pair.
       micros: Math.floor(i / 2),
     })).sort((a, b) => b.micros - a.micros || (a.id > b.id ? -1 : 1))
@@ -67,6 +68,11 @@ test("personal review pages keep microsecond and UUID boundaries and exclude oth
     const tail = await second.json()
     expect(tail.reviews.map((r: MyReview) => r.id)).toEqual(ordered.slice(20).map(r => r.id))
     expect(tail.nextCursor).toBeNull()
+    const history: MyReview[] = [...first.myReviews, ...tail.reviews]
+    expect(history.map(({ title, status, canOpenPublicDetail }) => ({ title, status, canOpenPublicDetail })))
+      .toEqual(ordered.map(({ title, status }) => ({
+        title, status, canOpenPublicDetail: status === "visible" || status === "limited_visible",
+      })))
     expect((await (await personalReviews(req(next, tokens[1]))).json()).reviews).toEqual([])
     expect((await personalReviews(req(next, "invalid-fixture"))).status).toBe(401)
     expect((await personalReviews(req("/api/me/reviews?cursor=invalid"))).status).toBe(400)
@@ -74,6 +80,53 @@ test("personal review pages keep microsecond and UUID boundaries and exclude oth
     await db.delete(reviews).where(eq(reviews.companyId, company.id))
     await db.delete(companies).where(eq(companies.id, company.id))
     await db.delete(users).where(inArray(users.id, accounts.map(a => a.id)))
+  }
+})
+
+test("private history retains records without linking inaccessible reviews or leaking author keys", async () => {
+  const [author] = await db.insert(users).values({ email: `${randomUUID()}@fixture.test` }).returning()
+  const [company] = await db.insert(companies).values({ name: randomUUID(), city: "杭州", industry: "软件", reviewStatus: "reviewable" }).returning()
+  try {
+    const [profile] = await db.insert(anonymousProfiles).values({
+      userId: author.id, scopeType: "company", scopeId: company.id, displayLabel: "匿名",
+    }).returning()
+    const hash = randomUUID()
+    await db.insert(reviews).values({
+      companyId: company.id, status: "limited_visible", authorLabel: "匿名", authorUserId: author.id,
+      anonymousProfileId: profile.id, authorFingerprintHash: hash, title: "可辨认的标题",
+      directionScore: "8", content: "私密正文", maskedContent: "公开正文",
+    })
+    const token = await signToken({ userId: author.id, role: "user" })
+    async function check(linked: boolean) {
+      const res = await personalReviews(new NextRequest("https://fixture.test/api/me/reviews", {
+        headers: { Authorization: `Bearer ${token}`, "X-Sinan-Form-Owner": author.id },
+      }))
+      expect(res.status).toBe(200)
+      const { reviews: rows } = await res.json()
+      expect(rows).toEqual([expect.objectContaining({
+        title: "可辨认的标题", status: "limited_visible", canOpenPublicDetail: linked,
+      })])
+      for (const key of ["content", "maskedContent", "moderationReason", "authorUserId", "anonymousProfileId", "authorFingerprintHash"]) {
+        expect(rows[0]).not.toHaveProperty(key)
+      }
+    }
+    await check(true)
+    for (const key of [{ blockedAnonymousProfileId: profile.id }, { blockedAuthorFingerprintHash: hash }, { blockedAuthorUserId: author.id }]) {
+      await db.insert(reviewAuthorBlocks).values({ blockerUserId: author.id, ...key })
+      await check(false)
+      await db.delete(reviewAuthorBlocks).where(eq(reviewAuthorBlocks.blockerUserId, author.id))
+    }
+    await check(true)
+    await db.update(companies).set({ reviewStatus: "pending_review" }).where(eq(companies.id, company.id))
+    await check(false)
+    await db.update(companies).set({ reviewStatus: "reviewable", deletedAt: new Date() }).where(eq(companies.id, company.id))
+    await check(false)
+  } finally {
+    await db.delete(reviewAuthorBlocks).where(eq(reviewAuthorBlocks.blockerUserId, author.id))
+    await db.delete(reviews).where(eq(reviews.authorUserId, author.id))
+    await db.delete(anonymousProfiles).where(eq(anonymousProfiles.userId, author.id))
+    await db.delete(companies).where(eq(companies.id, company.id))
+    await db.delete(users).where(eq(users.id, author.id))
   }
 })
 
