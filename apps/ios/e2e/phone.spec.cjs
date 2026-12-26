@@ -790,7 +790,7 @@ test("community verification outage preserves both drafts, changing accounts rem
 })
 
 async function openRatingForRenewal(page, existing = false) {
-  const state = { user: member, offline: false, rejectPut: false, writes: [] }
+  const state = { user: member, offline: false, rejectPut: false, staleReceipt: false, writes: [] }
   const mine = existing ? {
     role: "intern", stars: 2,
     dimensions: { pay_worth: 2, growth: 2, leader: 2, overtime_truth: 2, promise_delivery: 2 },
@@ -803,6 +803,7 @@ async function openRatingForRenewal(page, existing = false) {
     if (request.method() === "PUT") {
       state.writes.push(request.postDataJSON())
       if (state.rejectPut) return { status: 401, json: { error: "请重新登录" } }
+      if (!state.staleReceipt) return { json: { mine: state.writes.at(-1), summary: { stars: 4.2, count: 5 } } }
     }
     return { json: { mine: state.user?.id === member.id ? mine : null, summary: { stars: 4.6, count: 4 } } }
   })
@@ -814,6 +815,23 @@ async function openRatingForRenewal(page, existing = false) {
   }
   return { state, errors }
 }
+
+test("a stale rating receipt preserves all choices until the user explicitly retries", async ({ page }) => {
+  const { state, errors } = await openRatingForRenewal(page, true)
+  state.staleReceipt = true
+  await button(page, "更新打分").click()
+  await expect(page.getByRole("alert")).toContainText("未能确认打分结果")
+  await expect(page.getByText("你的打分已计入")).toHaveCount(0)
+  await expect(button(page, "总体评分 3 星")).toHaveAttribute("aria-pressed", "true")
+  await expect(button(page, "成长空间 4 星")).toHaveAttribute("aria-pressed", "true")
+  expect(state.writes).toHaveLength(1)
+  state.staleReceipt = false
+  await button(page, "更新打分").click()
+  await expect(page.getByText("你的打分已计入")).toBeVisible()
+  expect(state.writes).toHaveLength(2)
+  expect(state.writes[1]).toEqual(state.writes[0])
+  expect(errors).toEqual([])
+})
 
 test("expired rating verification hides choices until the same account confirms recovery", async ({ page }) => {
   const { state, errors } = await openRatingForRenewal(page)

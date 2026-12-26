@@ -22,11 +22,11 @@ function combineReplies(data: Discussion, previous: ForumReply[] = [], focus?: s
   return Array.from(new Map(items.map(reply => [reply.id, reply])).values())
 }
 
-function ReplyPanel({ reply, focused, onReply }: { reply: ForumReply; focused?: boolean; onReply?: () => void }) {
+function ReplyPanel({ reply, focused, preview, onReply }: { reply: ForumReply; focused?: boolean; preview?: boolean; onReply?: () => void }) {
   const S = useDirectoryStyles()
   const colors = useColors()
   const [full, setFull] = useState(false)
-  const long = focused && (reply.content.length > 95 || reply.content.split("\n").length > 4)
+  const long = (focused || preview) && (reply.content.length > 95 || reply.content.split("\n").length > 4)
   return <View style={[S.panel, focused && { borderLeftWidth: 3, borderLeftColor: colors.primary }]}>
     {focused && <View style={[S.row, { flexWrap: "wrap" }]}>
       <Text accessibilityRole="header" style={S.emphasis}>消息中的回复</Text>
@@ -69,6 +69,10 @@ export function ForumDiscussion({ owner, item, login, interrupted, recovered, up
   const [voteError, setVoteError] = useState("")
   const visible = item.status === "visible"
   const focused = replyId && replies?.find(reply => reply.id === replyId && (reply.status === "visible" || reply.isMine))
+  const others = replies?.filter(reply => reply.id !== replyId && (reply.status === "visible" || reply.isMine)) ?? []
+  // In the feed, keep the first answer next to the question. A notification
+  // already has its own highlighted answer directly above the editor.
+  const lead = !replyId && !recovered && others[0]
   const canFold = (!!replyId || recovered) && (item.title.length > 42 || item.content.length > 60 ||
     item.title.split("\n").length > 3 || item.content.split("\n").length > 3)
 
@@ -186,9 +190,9 @@ export function ForumDiscussion({ owner, item, login, interrupted, recovered, up
       : <Text accessibilityLiveRegion="polite" style={S.text}>消息中的回复已删除或暂不可见。</Text>)}
     {visible && (open || replies || failed || loading) && <View style={{ display: open ? "flex" : "none", gap: 12, paddingBottom: 15 }}>
       {!!note && <Text accessibilityLiveRegion="polite" style={S.emphasis}>{note}</Text>}
+      {lead && <ReplyPanel key={lead.id} preview reply={lead} />}
       {composer}
-      {replies?.map(reply => reply.id !== replyId && (reply.status === "visible" || reply.isMine)
-        && <ReplyPanel key={reply.id} reply={reply} />)}
+      {others.slice(lead ? 1 : 0).map(reply => <ReplyPanel key={reply.id} reply={reply} />)}
       {loading ? <ActivityIndicator /> : (failed || cursor) && <Action label={failed ? "重新加载回复" : "更多回复"}
         onPress={() => void load(cursor ?? undefined)} />}
     </View>}
