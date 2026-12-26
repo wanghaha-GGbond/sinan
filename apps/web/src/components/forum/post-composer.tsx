@@ -19,6 +19,26 @@ export type DiscussionStarter = Pick<z.infer<typeof draftSchema>, "companyId" | 
 export type ComposerHandle = { open: (starter?: DiscussionStarter) => void }
 type Props = { composerRef: Ref<ComposerHandle>; inline: boolean; companyId: string; selected?: ForumCompany; returnTo: string }
 
+// Focus synchronously for mobile keyboards, then scroll after <details> and
+// any template fields have settled. Never pull focus back from a newer action.
+function focusAndReveal(target?: HTMLElement | null, editor?: HTMLDetailsElement | null) {
+  if (!target) return
+  target.focus({ preventScroll: true })
+  requestAnimationFrame(() => {
+    if (document.activeElement !== target) return
+    if (editor?.open) editor.scrollIntoView({ block: "start", behavior: "instant" })
+    const viewport = window.visualViewport
+    const offset = viewport?.offsetTop ?? 0
+    const header = document.querySelector(".web-nav,.forum-header")?.getBoundingClientRect().bottom ?? 0
+    const tabs = document.querySelector('nav[data-water="tabs"]')?.getBoundingClientRect().top || window.innerHeight
+    const top = Math.max(header, offset) + 8
+    const bottom = Math.min(tabs, offset + (viewport?.height ?? window.innerHeight)) - 8
+    const box = target.getBoundingClientRect()
+    const shift = box.top < top ? box.top - top : Math.max(0, box.bottom - bottom)
+    if (shift) window.scrollBy({ top: shift, behavior: "instant" })
+  })
+}
+
 export function PostComposer(props: Props) {
   const { user, loading } = useAuth()
   if (loading) return props.inline && <div className="h-16 border-b border-border" aria-busy="true" />
@@ -41,7 +61,9 @@ function ComposerForm({ composerRef, companyId: initialCompanyId, selected, retu
   const router = useRouter(), busy = useRef(false)
   const submission = useRef<{ signature: string; id: string } | null>(null)
   const [companyId, setCompanyId] = useState(initialCompanyId || draft?.companyId || "")
-  const [category, setCategory] = useState<keyof typeof forumCategories>(draft?.category ?? forumCategorySchema.safeParse(params.get("category")).data ?? "question")
+  // Follow filters only until a draft, explicit topic or first edit owns the choice.
+  const [selectedCategory, setSelectedCategory] = useState(draft?.category)
+  const category = selectedCategory ?? forumCategorySchema.safeParse(params.get("category")).data ?? "question"
   const [title, setTitle] = useState(draft?.title ?? ""), [content, setContent] = useState(draft?.content ?? "")
   const [pending, setPending] = useState<DiscussionStarter>()
   const [folded, setFolded] = useState(false)
@@ -55,9 +77,8 @@ function ComposerForm({ composerRef, companyId: initialCompanyId, selected, retu
   const chosen = choices.find(c => c.id === companyId) ?? current
   const [error, setError] = useState(""), [saving, setSaving] = useState(false)
   function focusEditor() {
-    const field = title || folded ? body : companyId ? heading : companySelect
-    field.current?.focus({ preventScroll: true })
-    details.current?.scrollIntoView({ block: "start", behavior: "instant" })
+    const field = title ? body : companyId ? heading : companySelect
+    focusAndReveal(field.current, details.current)
   }
   const focusOnArrival = useEffectEvent(focusEditor)
   useEffect(() => {
@@ -70,13 +91,13 @@ function ComposerForm({ composerRef, companyId: initialCompanyId, selected, retu
     setPending(undefined)
     setTerm("")
     setCompanyId(initialCompanyId || starter.companyId)
-    setCategory(starter.category)
+    setSelectedCategory(starter.category)
     setTitle(starter.title)
     setContent("")
     setFolded(!!starter.companyId)
     edited.current = false
     const target = starter.title ? body : starter.companyId ? heading : companySelect
-    target.current?.focus({ preventScroll: true })
+    focusAndReveal(target.current, details.current)
   }
 
   useImperativeHandle(composerRef, () => ({
@@ -85,11 +106,11 @@ function ComposerForm({ composerRef, companyId: initialCompanyId, selected, retu
       if (!details.current.open && document.activeElement instanceof HTMLElement) openedBy.current = document.activeElement
       details.current.open = true
       setOpen(true)
-      details.current.scrollIntoView({ block: "start", behavior: "instant" })
-      if (!starter || (!starter.title && (title || content || edited.current))) {
+      if (!starter || (!starter.title && (inline || title || content || edited.current))) {
         focusEditor()
       } else if (edited.current && (title || content || term || companyId !== initialCompanyId)) {
         // Never reassign someone's draft to another company implicitly.
+        details.current.scrollIntoView({ block: "start", behavior: "instant" })
         setPending(starter)
       } else {
         applyStarter(starter)
@@ -135,8 +156,10 @@ function ComposerForm({ composerRef, companyId: initialCompanyId, selected, retu
         if (expanded && !open) focusEditor()
         if (!expanded) {
           setPending(undefined)
-          if (inline) details.current?.querySelector("summary")?.focus({ preventScroll: true })
-          else openedBy.current?.focus()
+          const trigger = openedBy.current
+          openedBy.current = null
+          if (trigger?.isConnected) focusAndReveal(trigger)
+          else if (inline) focusAndReveal(details.current?.querySelector("summary"))
         }
       }} className={inline ? "" : "hidden open:block"}>
       <summary className="forum-editor-trigger">
@@ -147,11 +170,15 @@ function ComposerForm({ composerRef, companyId: initialCompanyId, selected, retu
     {pending && <div role="alert" className="mx-4 mb-4 rounded-xl bg-muted p-4 text-sm">
       <p>你有未发出的内容。要丢弃草稿，换个话题吗？</p>
       <div className="mt-2 flex flex-wrap gap-2">
-        <WebButton type="button" autoFocus onClick={() => { setPending(undefined); body.current?.focus() }}>继续原草稿</WebButton>
+        <WebButton type="button" autoFocus onClick={() => { setPending(undefined); focusEditor() }}>继续原草稿</WebButton>
         <WebButton type="button" variant="secondary" onClick={() => applyStarter(pending)}>丢弃并切换</WebButton>
       </div>
     </div>}
-    <form onChange={() => { edited.current = true; setError("") }} onSubmit={submit} className="grid gap-3 px-4 pb-4 sm:px-5">
+    <form onChange={() => {
+      if (!edited.current) setSelectedCategory(previous => previous ?? category)
+      edited.current = true
+      setError("")
+    }} onSubmit={submit} className="grid gap-3 px-4 pb-4 sm:px-5">
       {folded && <button type="button" onClick={() => setFolded(false)}
         className="flex min-h-11 items-center gap-2 rounded-xl bg-muted px-3 text-sm focus-visible:outline-2 focus-visible:outline-ring">
         <span className="truncate font-medium">{companyLabel}</span>
@@ -174,7 +201,7 @@ function ComposerForm({ composerRef, companyId: initialCompanyId, selected, retu
             {companyId && !choices.some(c => c.id === companyId) && <option value={companyId}>{current?.name || "正在确认公司…"}</option>}
             {choices.map(c => <option key={c.id} value={c.id}>{c.name}{c.city ? " · " + c.city : ""}</option>)}
           </select>}
-        <select aria-label="话题" className={field} value={category} onChange={e => setCategory(e.target.value as keyof typeof forumCategories)}>
+        <select aria-label="话题" className={field} value={category} onChange={e => setSelectedCategory(e.target.value as keyof typeof forumCategories)}>
           {Object.entries(forumCategories).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
         </select>
       </div>
