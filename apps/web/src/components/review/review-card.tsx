@@ -45,6 +45,7 @@ export function ReviewCard({
   expanded = false,
   showDetailLink = true,
   showDiscussionLink = false,
+  onRead,
   compact = false,
   preview = false,
   className,
@@ -54,6 +55,7 @@ export function ReviewCard({
   expanded?: boolean
   showDetailLink?: boolean
   showDiscussionLink?: boolean
+  onRead?: () => void
   compact?: boolean
   preview?: boolean
   className?: string
@@ -63,7 +65,8 @@ export function ReviewCard({
   const [isVoting, setIsVoting] = useState(false)
   const [isExpanded, setIsExpanded] = useState(expanded)
   const isLong = useMemo(() => review.content.replace(/\s/g, "").length > 180, [review.content])
-  const detailHref = companyId ? `/company/${companyId}/reviews/${review.id}` : undefined
+  const detailHref = companyId && showDetailLink ? `/company/${companyId}/reviews/${review.id}` : undefined
+  const discussionHref = companyId ? `/company/${encodeURIComponent(companyId)}/community?compose=1#forum-composer` : undefined
   const date = review.createdAt.includes("T") && Number.isFinite(Date.parse(review.createdAt))
     ? new Date(review.createdAt).toLocaleDateString("zh-CN", { timeZone: "Asia/Shanghai" }) : review.createdAt
   const metadata = Array.from(new Set([
@@ -107,7 +110,8 @@ export function ReviewCard({
           </div>
           <div className="min-w-0">
             {detailHref ? (
-                <Link href={detailHref} className="block text-lg font-semibold leading-7 text-foreground hover:text-primary-hover">
+              <Link href={detailHref} id={`review-title-${review.id}`} onNavigate={onRead}
+                className="-my-2 block py-2 text-lg font-semibold leading-7 text-foreground hover:text-primary-hover focus-visible:outline-2 focus-visible:outline-ring">
                 {review.shortComment}
               </Link>
             ) : (
@@ -140,12 +144,12 @@ export function ReviewCard({
             </p>
             {!isExpanded && detailHref && review.content !== review.shortComment &&
               (review.content.length > (preview ? 38 : 70) || review.content.includes("\n")) && (
-              <Link href={detailHref} className="inline-flex min-h-11 items-center text-sm font-medium underline underline-offset-4">阅读全文</Link>
+              <Link href={detailHref} onNavigate={onRead} className="inline-flex min-h-11 items-center text-sm font-medium underline underline-offset-4">阅读全文</Link>
             )}
           </div>
         ) : <div className="space-y-2">
           {detailHref && showDiscussionLink ? (
-            <Link href={detailHref} className="block">
+            <Link href={detailHref} onNavigate={onRead} className="block">
               <p
                 className={`max-w-prose whitespace-pre-line text-sm leading-7 text-[var(--tw-slate)] ${
                   isLong && !isExpanded ? "line-clamp-5" : ""
@@ -167,14 +171,14 @@ export function ReviewCard({
             <button
               type="button"
               data-testid={`toggle-expand-${review.id}`}
-              className="text-sm font-medium text-primary-hover hover:text-secondary-foreground"
+              className="min-h-11 text-sm font-medium text-primary-hover hover:text-secondary-foreground"
               onClick={() => setIsExpanded((prev) => !prev)}
             >
               {isExpanded ? "收起" : "展开全文"}
             </button>
           ) : null}
-          {showDetailLink && detailHref ? (
-            <Link href={detailHref} className="inline-block text-sm font-medium text-primary-hover hover:text-secondary-foreground">
+          {detailHref ? (
+            <Link href={detailHref} onNavigate={onRead} className="inline-flex min-h-11 items-center text-sm font-medium text-primary-hover hover:text-secondary-foreground">
               阅读全文
             </Link>
           ) : null}
@@ -198,13 +202,12 @@ export function ReviewCard({
           </p>
         ) : null}
 
-        <div className={compact
-          ? "flex flex-wrap items-center gap-1 text-sm text-muted-foreground max-sm:[&>a]:gap-1 max-sm:[&>a]:px-1.5 max-sm:[&>button]:gap-1 max-sm:[&>button]:px-1.5"
-          : "flex flex-wrap items-center gap-2.5 text-sm text-muted-foreground"}>
+        <div className="flex flex-wrap items-center gap-1 text-sm text-muted-foreground sm:gap-2.5 max-sm:[&>a]:gap-1 max-sm:[&>a]:px-1 max-sm:[&>button]:gap-1 max-sm:[&>button]:px-1">
           <WebButton
             type="button"
             variant={compact ? "quiet" : "secondary"}
             size="sm"
+            aria-label={`有用 ${likeCount}`}
             aria-pressed={liked}
             disabled={isVoting}
             data-testid={`like-review-${review.id}`}
@@ -231,31 +234,22 @@ export function ReviewCard({
               )
             }}
           >
-            <ThumbsUp className="size-4" />
-            有用 {likeCount}
+            <ThumbsUp className={likeCount >= 10000 ? "size-4 max-[359px]:hidden" : "size-4"} aria-hidden />
+            有用 {likeCount >= 10000
+              ? likeCount.toLocaleString("zh-CN", { notation: "compact", maximumFractionDigits: 1 })
+              : likeCount}
           </WebButton>
-          {detailHref ? (
+          {discussionHref && (
             <WebButton asChild variant={compact ? "quiet" : "secondary"} size="sm">
-              <Link href={`${detailHref}#followups`}>
-                <MessageCircle className="size-4" />
-                {compact ? <span>补充<span className="max-sm:sr-only">经历</span></span> : `回复 ${review.commentCount}`}
+              <Link href={discussionHref} prefetch={false} aria-label="在本公司论坛发起讨论">
+                <MessageCircle className="size-4" aria-hidden />
+                发起讨论
               </Link>
             </WebButton>
-          ) : (
-            <span className="inline-flex items-center gap-1 px-2 py-1">
-              <MessageCircle className="size-4" />
-              回复 {review.commentCount}
-            </span>
           )}
-          {compact && detailHref ? (
-            <WebButton asChild variant="quiet" size="sm">
-              <Link href={`${detailHref}#correction`}>
-                <BadgeCheck className="size-4" />
-                <span><span className="max-sm:sr-only">事实</span>纠正</span>
-              </Link>
-            </WebButton>
-          ) : null}
-          <span className="ml-auto"><ReportReviewButton reviewId={review.id} compact={compact} /></span>
+          <div className="ml-auto max-w-full has-[div]:w-full max-sm:[&>button]:gap-1 max-sm:[&>button]:px-1">
+            <ReportReviewButton reviewId={review.id} compact={compact} />
+          </div>
         </div>
       </div>
     </WebSurface>

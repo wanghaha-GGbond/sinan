@@ -106,3 +106,29 @@ test("each rating group has one keyboard stop and accepts number keys, arrows, H
   await expect(companyLink).toHaveAttribute("href", "/company/" + id)
   expect((await companyLink.boundingBox())?.height).toBeGreaterThanOrEqual(44)
 })
+
+for (const viaLink of [false, true]) {
+  test(`review list retains the chosen filter and reading position via ${viaLink ? "detail link" : "browser Back"}`, async ({ page }) => {
+    const path = "/company/northstar-tech/reviews"
+    await page.route("**/api/auth/me", route => route.fulfill({ json: { user: null } }))
+    await page.goto(path)
+    await expect(page.getByRole("link", { name: "登录", exact: true }).first()).toBeVisible()
+    const select = page.getByRole("combobox", { name: "评价分类" })
+    await select.selectOption("高赞")
+    const link = page.locator("a[id^=review-title-]").nth(4)
+    await link.evaluate(el => el.scrollIntoView({ block: "center", behavior: "instant" }))
+    const before = await link.evaluate(el => el.getBoundingClientRect().top)
+    await link.press("Enter")
+    const back = page.getByRole("link", { name: /返回.*评价/ })
+    await expect(back).toHaveAttribute("href", path)
+    await expect(page.locator('a[href$="#correction"]')).toHaveCount(0)
+    await expect(page.getByRole("link", { name: "在本公司论坛发起讨论" })).toHaveAttribute("href", "/company/northstar-tech/community?compose=1#forum-composer")
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+    if (viaLink) await back.click()
+    else await page.goBack()
+    await expect(page).toHaveURL(url => url.pathname === path)
+    await expect(select).toHaveValue("高赞")
+    await expect(link).toBeFocused()
+    await expect.poll(async () => Math.abs(await link.evaluate(el => el.getBoundingClientRect().top) - before)).toBeLessThan(15)
+  })
+}

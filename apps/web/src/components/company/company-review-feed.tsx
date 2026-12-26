@@ -1,7 +1,7 @@
 "use client"
 
 import Link from "next/link"
-import { useInfiniteQuery } from "@tanstack/react-query"
+import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query"
 import { useAuth } from "@/lib/auth-context"
 import { mapPublicReview } from "@/lib/review-mappers"
 import { extractPublicDimensionScores } from "@/lib/review-questionnaire"
@@ -11,9 +11,8 @@ import { useMemo, useState } from "react"
 import { EmptyState } from "@/components/common/state-blocks"
 import { ReviewCard } from "@/components/review/review-card"
 import type { Review, ReviewListItem } from "@/lib/types"
-
-const tabs = ["全部", "高赞", "最新", "低分", "薪资"] as const
-type FeedTab = (typeof tabs)[number]
+import { useRestorePosition } from "@/components/common/reading-position"
+import { rememberReview, reviewPosition, reviewPositionKey, reviewTabs as tabs, type FeedTab } from "./review-return-link"
 
 function byTab(reviews: Review[], tab: FeedTab) {
   if (tab === "高赞") return [...reviews].sort((a, b) => b.helpful - a.helpful)
@@ -47,10 +46,12 @@ async function loadBatch(companyId: string, sort: string, cursor: string, signal
 }
 
 export function CompanyReviewFeed({ companyId, reviews: initial, reviewCount, previewLimit, initialCursor = null }: Props) {
-  const { user, loading } = useAuth()
-  const [selectedTag, setSelectedTag] = useState<string>("")
-  const [activeTab, setActiveTab] = useState<FeedTab>("全部")
-  const [showMoreFilters, setShowMoreFilters] = useState(false)
+  const { user, loading, sessionUnavailable } = useAuth()
+  const client = useQueryClient()
+  const saved = !previewLimit && !loading && !sessionUnavailable ? reviewPosition(client, companyId, user?.id) : undefined
+  const [selectedTag, setSelectedTag] = useState(saved?.tag ?? "")
+  const [activeTab, setActiveTab] = useState<FeedTab>(saved?.tab ?? "全部")
+  const [showMoreFilters, setShowMoreFilters] = useState(Boolean(saved?.tag))
   const sort = activeTab === "最新" && initialCursor ? "latest" : "useful"
   const pages = useInfiniteQuery({
     queryKey: ["company-review-history", companyId, user?.id, sort, previewLimit],
@@ -61,6 +62,7 @@ export function CompanyReviewFeed({ companyId, reviews: initial, reviewCount, pr
     queryFn: ({ pageParam, signal }) => loadBatch(companyId, sort, pageParam, signal),
     getNextPageParam: page => page.nextCursor ?? undefined,
   })
+  useRestorePosition(reviewPositionKey, saved, pages, 120)
   const reviews = useMemo(() => {
     if (!initialCursor) return initial
     const rows = pages.data?.pages.flatMap(page => page.reviews) ?? []
@@ -152,7 +154,11 @@ export function CompanyReviewFeed({ companyId, reviews: initial, reviewCount, pr
           description={more ? "查看更多评价，或试试其他分类。" : "试试其他分类。"} />
       ) : (
         visibleReviews.map((review) => (
-          <ReviewCard key={review.id} review={review} companyId={companyId} compact preview={Boolean(previewLimit)} className="rounded-none border-0 border-b border-border px-3 sm:px-5 py-4 sm:py-5 shadow-none last:border-b-0" />
+          <ReviewCard key={review.id} review={review} companyId={companyId} compact preview={Boolean(previewLimit)}
+            onRead={previewLimit || loading || sessionUnavailable ? undefined : () => rememberReview(
+              client, user?.id, companyId, review.id, activeTab, selectedTag, pages.data?.pages.length ?? 1,
+            )}
+            className="rounded-none border-0 border-b border-border px-3 sm:px-5 py-4 sm:py-5 shadow-none last:border-b-0" />
         ))
       )}
 
