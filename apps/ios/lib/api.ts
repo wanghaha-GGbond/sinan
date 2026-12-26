@@ -426,6 +426,29 @@ export type ForumReply = Pick<ForumPost, "id" | "authorLabel" | "content" | "sta
 
 export type ForumView = "latest" | "useful" | "following" | "mine"
 
+export type CompanyDiscussion = Pick<ForumPost, "id" | "title" | "category">
+
+export async function companyDiscussions(companyId: string, signal: AbortSignal) {
+  const params = new URLSearchParams({ preview: "company", companyId })
+  const response = await request<{ posts: unknown }>("/api/forum/posts?" + params, { signal })
+  if (!Array.isArray(response.posts)) throw new ApiError("讨论预览格式错误", 502)
+  const titles = new Map<string, CompanyDiscussion>()
+  for (const post of response.posts) {
+    // The preview is already public and scoped by the server. Do not keep a
+    // body or an identity, even if an older server sends the full post shape.
+    if (!post || typeof post.id !== "string" || !post.id.trim() ||
+        typeof post.title !== "string" || !post.title.trim() ||
+        typeof post.category !== "string" || !Object.hasOwn(categories, post.category)) {
+      throw new ApiError("讨论预览格式错误", 502)
+    }
+    if (("status" in post && post.status !== "visible") ||
+        ("companyId" in post && post.companyId !== companyId) || titles.has(post.id)) continue
+    titles.set(post.id, { id: post.id, category: post.category, title: post.title.trim() })
+    if (titles.size === 3) break
+  }
+  return Array.from(titles.values())
+}
+
 export function forumFeed(companyId?: string, cursor?: string, view: ForumView = "latest") {
   const params = new URLSearchParams()
   if (companyId) params.set("companyId", companyId)

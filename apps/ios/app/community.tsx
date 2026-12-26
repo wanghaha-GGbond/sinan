@@ -7,7 +7,9 @@ export default function CompanyCommunityScreen() {
   }>()
   if (typeof replyTo === "string" && replyTo) {
     const focus = typeof replyId === "string" && replyId ? replyId : undefined
-    return <CommunityFeed key={["reply", replyTo, focus].join("/")} replyTo={replyTo} replyId={focus} />
+    const fromCompany = typeof companyId === "string" ? companyId : undefined
+    return <CommunityFeed key={["reply", replyTo, focus, fromCompany].join("/")} replyTo={replyTo}
+      replyId={focus} previewCompanyId={fromCompany} />
   }
   const view = feed === "mine" || feed === "following" ? feed : undefined
   return <CommunityFeed key={[companyId, view, compose].join("/")} companyId={companyId}

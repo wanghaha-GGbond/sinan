@@ -1349,3 +1349,116 @@ test("company details use the public breakdown without fetching the viewer's pri
   expect(reads).toBe(0)
   expect(errors).toEqual([])
 })
+
+test("company discussion preview links only visible posts for this company and restores the tapped row", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 })
+  const title = "跨城市转岗后有几周培训？".repeat(8)
+  const target = { id: "training", title, category: "career" }
+  const post = {
+    ...target, companyId: id, companyName: company.name, status: "visible", authorLabel: "匿名成员",
+    content: "不同城市的培训安排如何？", createdAt: company.createdAt, isMine: false,
+    usefulCount: 1, replyCount: 0, isUseful: false,
+  }
+  let visits = 0
+  const queries = []
+  const errors = await phone(page, (url, request) => {
+    if (request.method() !== "GET") return
+    if (url.pathname === "/api/companies/" + id) return {
+      json: { company: { ...company, ratingCount: 0, description: "公司介绍。".repeat(50) } },
+    }
+    if (url.pathname.endsWith("/reviews")) return { json: { reviews: [publicCompanyReview(1)], nextCursor: null } }
+    if (url.pathname === "/api/forum/posts") {
+      queries.push(Object.fromEntries(url.searchParams))
+      return { json: { posts: [
+        { id: "h", category: "question", title: "隐藏的讨论", status: "pending_review" },
+        { id: "w", category: "question", title: "别家公司的讨论", companyId: "another" },
+        { id: "first", category: "experience", title: "团队协作经验" },
+        { id: "second", category: "interview", title: "本周面试流程" },
+        { ...target, content: "不应在预览里看到的正文", authorLabel: "不应泄露的名字" },
+      ] } }
+    }
+    if (url.pathname === "/api/forum/posts/" + target.id) return { json: {
+      post: ++visits === 1 ? post : { ...post, companyId: "another", content: "不应加载的其他公司正文" },
+      replies: [], myReplies: [], nextCursor: null,
+    } }
+  })
+  await page.goto("/company/" + id)
+  const row = page.getByRole("link", { name: "职业发展，" + title })
+  await expect(row).toBeVisible()
+  await expect(page.getByText(/隐藏的讨论|别家公司的讨论|不应在预览|不应泄露/)).toHaveCount(0)
+  await expect(page.getByRole("link", { name: /^面试交流，/ })).toBeVisible()
+  expect(queries).toEqual([{ preview: "company", companyId: id }])
+  await row.evaluate(el => el.scrollIntoView({ block: "center" }))
+  const box = await row.boundingBox()
+  expect(box.height).toBeGreaterThanOrEqual(44)
+  expect(box.x + box.width).toBeLessThanOrEqual(320)
+  const y = await openScrolledItem(row)
+  await expect(page.getByText(post.content)).toBeVisible()
+  await expect(button(page, "登录后回复")).toBeVisible()
+  await button(page, "返回").click()
+  await expectRestoredPosition(row, y)
+  await row.click()
+  await expect(page.getByText("帖子已删除或暂不可见。")).toBeVisible()
+  await expect(page.getByText("不应加载的其他公司正文")).toHaveCount(0)
+  await page.goBack()
+  await expectRestoredPosition(row, y)
+  expect(queries).toHaveLength(3)
+  expect(errors).toEqual([])
+})
+
+test("company discussion outages allow reviews and a scoped composer after login without a full feed", async ({ page }) => {
+  const name = "西岸 + 研发 & 产品"
+  let previews = 0, lists = 0, reviews = 0
+  let releasePreview, releaseFeed
+  const slowPreview = new Promise(resolve => { releasePreview = resolve })
+  const slowFeed = new Promise(resolve => { releaseFeed = resolve })
+  const errors = await phone(page, async (url, request) => {
+    if (request.method() !== "GET") return
+    if (url.pathname === "/api/companies/" + id) return {
+      json: { company: { ...company, shortName: name, ratingCount: 0 } },
+    }
+    if (url.pathname.endsWith("/reviews")) {
+      reviews++
+      return { json: { reviews: [publicCompanyReview(1)], nextCursor: null } }
+    }
+    if (url.pathname !== "/api/forum/posts" || url.searchParams.get("companyId") !== id) return
+    if (url.searchParams.has("preview")) {
+      if (++previews === 1) { await slowPreview; return { status: 503, json: {} } }
+      if (previews === 2) return { json: { posts: null } }
+      return { json: { posts: [] } }
+    }
+    if (!request.headers().authorization) return { status: 503, json: {} }
+    if (++lists === 1) { await slowFeed; return { status: 503, json: {} } }
+    return { json: empty }
+  })
+  await page.goto("/company/" + id)
+  await expect(page.getByText("工作经历第 1 条")).toBeVisible()
+  await expect(button(page, "给公司打分")).toBeEnabled()
+  await expect(button(page, "公司社区")).toBeEnabled()
+  await expect(button(page, "发起讨论")).toBeEnabled()
+  releasePreview()
+  await button(page, "重试加载讨论").click()
+  await expect.poll(() => previews).toBe(2)
+  await expect(page.getByText("暂无可查看的公开讨论")).toHaveCount(0)
+  await button(page, "重试加载讨论").click()
+  await expect(page.getByText("暂无可查看的公开讨论")).toBeVisible()
+  expect(reviews).toBe(1)
+  await button(page, "发起讨论").click()
+  await button(page, "登录后发帖").click()
+  await expect(page.getByText("登录后继续发帖")).toBeVisible()
+  await button(page, "注册").click()
+  await expect(page.getByText(/暂时无法发送邮箱验证码/)).toBeVisible()
+  await button(page, "登录已有账号").click()
+  await expect(page.getByText("登录后继续发帖")).toBeVisible()
+  await signIn(page)
+  const field = page.getByLabel("帖子标题", { exact: true })
+  await field.fill("原公司问答草稿")
+  expect(Object.fromEntries(new URL(page.url()).searchParams)).toMatchObject({ companyId: id, name, compose: "1" })
+  await expect(page.getByText("匿名发帖 · 审核后公开")).toBeVisible()
+  releaseFeed()
+  await button(page, "重新加载社区").click()
+  await expect(page.getByText("还没有公开讨论，来分享你的工作体验吧。")).toBeVisible()
+  await expect(field).toHaveValue("原公司问答草稿")
+  expect(lists).toBe(2)
+  expect(errors).toEqual([])
+})

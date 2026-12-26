@@ -2,6 +2,7 @@ import { useCallback, useContext, useEffect, useRef, useState } from "react"
 import { ActivityIndicator, Platform, Pressable, RefreshControl, ScrollView, Text, View } from "react-native"
 import { router, useFocusEffect } from "expo-router"
 import { createHistoryReturn } from "../lib/historyReturn"
+import { authReturnParams } from "../lib/navigation"
 import { TabNavigationGuard, type TabGuard } from "../lib/tabNavigation"
 import { SolidTopbar } from "./SinanPrimitives"
 import { Action, useDirectoryStyles } from "./DirectoryUI"
@@ -96,9 +97,12 @@ function currentMember() {
   })
 }
 
-type Props = { companyId?: string; name?: string; initialView?: "mine" | "following"; compose?: boolean; replyTo?: string; replyId?: string }
+type Props = {
+  companyId?: string; name?: string; initialView?: "mine" | "following"; compose?: boolean
+  replyTo?: string; replyId?: string; previewCompanyId?: string
+}
 
-export function CommunityFeed({ companyId, name, initialView, compose, replyTo, replyId }: Props) {
+export function CommunityFeed({ companyId, name, initialView, compose, replyTo, replyId, previewCompanyId }: Props) {
   const S = useDirectoryStyles()
   const colors = useColors()
   const [view, setView] = useState<ForumView>(initialView ?? "latest")
@@ -121,7 +125,7 @@ export function CommunityFeed({ companyId, name, initialView, compose, replyTo, 
   const personal = view === "following" || view === "mine"
   const filtered = !!initialView || !!replyTo
 
-  const source = JSON.stringify([companyId, initialView, replyTo, replyId])
+  const source = JSON.stringify([companyId, initialView, replyTo, replyId, previewCompanyId])
   const [gate, setGate] = useState<Gate>()
   const [recovering, setRecovering] = useState(false)
   const [verificationError, setVerificationError] = useState(false)
@@ -308,6 +312,9 @@ export function CommunityFeed({ companyId, name, initialView, compose, replyTo, 
     retryPosition.current = undefined
     let interrupted = false
     let saved: FeedReturn | undefined
+    let editor: string | undefined
+    const composeCompany = compose && !initialView && !replyTo ? companyId : undefined
+    let denied = false
     const returning = leftViaLink.current || !!history.read()
     const transition = Platform.OS === "web" && returning && !history.read() ? waitForBack() : undefined
     // A browser Back can recreate this screen. Confirm the current viewer
@@ -328,7 +335,10 @@ export function CommunityFeed({ companyId, name, initialView, compose, replyTo, 
         setView(saved.view)
         setDrafts(prior.drafts)
         setWriting(saved.writing)
-        if (saved.editor && prior.drafts.has(saved.editor)) setReturnEditor(saved.editor)
+        if (saved.editor && prior.drafts.has(saved.editor)) {
+          editor = saved.editor
+          setReturnEditor(editor)
+        }
       } else if (owner.current !== viewer?.id || returning) {
         if (returning) {
           requestedView.current = initialView ?? "latest"
@@ -345,11 +355,21 @@ export function CommunityFeed({ companyId, name, initialView, compose, replyTo, 
       leftViaLink.current = false
       owner.current = viewer?.id
       setUser(viewer?.id)
+      // A verified member can compose without waiting for the full public
+      // feed. The same owner and draft checks still run on every retry.
+      if (composeCompany && !denied) {
+        const paused = recoveryFor(viewer?.id, source, { company: composeCompany })
+        if (paused) setGate({ kind: viewer ? "confirm" : "expired", target: paused })
+        setChecking(false)
+      }
       return viewer
     })
     async function loadFeed() {
       if (replyTo) {
         const detail = await forumThread(replyTo, undefined, replyId)
+        if (previewCompanyId && (detail.post?.companyId !== previewCompanyId || detail.post.status !== "visible")) {
+          throw new ApiError("帖子暂不可见", 404)
+        }
         if (detail.post?.id !== replyTo || !Array.isArray(detail.replies) || !Array.isArray(detail.myReplies)) {
           throw new Error("帖子加载失败")
         }
@@ -389,12 +409,17 @@ export function CommunityFeed({ companyId, name, initialView, compose, replyTo, 
       if (current !== request.current) return
       const loaded = result?.posts ?? []
       const thread = result?.detail?.post
-      const destination = thread?.status === "visible" ? { company: thread.companyId, post: thread.id }
-        : companyId && compose ? { company: companyId } : undefined
-      const paused = recoveryFor(viewer?.id, source, destination)
+      const destination = thread?.status === "visible" ? { company: thread.companyId, post: thread.id } : undefined
+      const paused = composeCompany ? undefined : recoveryFor(viewer?.id, source, destination)
       if (paused) setGate({ kind: viewer ? "confirm" : "expired", target: paused })
       const target = saved?.anchor
-      if (saved && target && !loaded.some(item => item.id === target.id)) {
+      // A long quote can collapse when the screen is recreated. For a
+      // verified editor, let its layout reveal it without replaying stale
+      // page coordinates over the editor's own scroll.
+      if (editor && (composeCompany || loaded.some(item =>
+        draftKey({ company: item.companyId, post: item.id }) === editor))) {
+        restore.current = undefined
+      } else if (saved && target && !loaded.some(item => item.id === target.id)) {
         restore.current = { offset: saved.offset }
         if (interrupted) retryPosition.current = { offset: saved.offset, anchor: target }
       } else restore.current = saved
@@ -404,6 +429,10 @@ export function CommunityFeed({ companyId, name, initialView, compose, replyTo, 
       setChecking(false)
     }).catch(cause => {
       if (current !== request.current) return
+      if (composeCompany && cause instanceof ApiError && [400, 401, 403, 404].includes(cause.status)) {
+        denied = true
+        setChecking(true)
+      }
       setFailed(cause instanceof ApiError && cause.status === 404 ? "missing" : "failed")
       setPosts([])
       setCursor(null)
@@ -415,7 +444,7 @@ export function CommunityFeed({ companyId, name, initialView, compose, replyTo, 
       setPosts([])
       setDiscussion(undefined)
     }
-  }, [companyId, compose, refresh, history, initialView, replyTo, replyId, source]))
+  }, [companyId, compose, refresh, history, initialView, replyTo, replyId, previewCompanyId, source]))
 
   async function more() {
     if (!cursor || busy || paging.current) return
@@ -457,13 +486,17 @@ export function CommunityFeed({ companyId, name, initialView, compose, replyTo, 
     if (postId || replyTo) {
       params.set("replyTo", postId || replyTo || "")
       if (replyId) params.set("replyId", replyId)
+      if (previewCompanyId) params.set("companyId", previewCompanyId)
     }
-    else if (companyId) { params.set("companyId", companyId); params.set("name", name || "") }
+    else if (companyId) {
+      params.set("companyId", companyId)
+      params.set("name", name || "")
+    }
     if (write) params.set("compose", "1")
     if (personal && !postId) params.set("feed", view)
     const next = params.toString() ? "/community?" + params : "/"
     beforeOpen(postId)
-    router.push({ pathname: "/login", params: { next } })
+    router.push({ pathname: "/login", params: authReturnParams(next) })
   }
 
   function composePost() {

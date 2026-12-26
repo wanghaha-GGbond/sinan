@@ -9,7 +9,7 @@ import { AppFooter } from "../components/AppShellBits"
 import { SolidCard } from "../components/SolidCard"
 import { SolidInput } from "../components/SolidInput"
 import { login, requestPasswordReset } from "../lib/api"
-import { getSafeAppPath } from "../lib/navigation"
+import { authReturnParams, getSafeAppPath } from "../lib/navigation"
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 const PHONE_RE = /^1[3-9]\d{9}$/
@@ -154,7 +154,7 @@ export default function LoginScreen() {
         <View style={S.switchLine}>
           <SolidButton title="忘记密码？" size="sm" variant="ghost" disabled={submitting}
             onPress={() => { setPassword(""); setError(""); setRecovering(true) }} />
-          <Link replace href={{ pathname: "/register", params: { next: nextPath } }} asChild>
+          <Link replace href={{ pathname: "/register", params: authReturnParams(nextPath) }} asChild>
             <SolidButton title="注册" variant="ghost" size="sm" />
           </Link>
         </View>

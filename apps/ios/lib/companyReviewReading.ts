@@ -10,7 +10,10 @@ type Position = {
   expires: number
 }
 
-const history = createHistoryReturn<Position>()
+// A company discussion remembers only the viewport, never a post id, title
+// or response. Its return must not jump down to a previously read review.
+type PreviewPosition = Pick<Position, "company" | "expires"> & { offset: number }
+const history = createHistoryReturn<Position | PreviewPosition>()
 const web = Platform.OS === "web"
 const lifetime = 15 * 60_000
 const maxPages = 4
@@ -19,7 +22,7 @@ const maxPages = 4
 // browser Back may remount the screen and needs the matching history entry.
 export function companyReviewReading(company: string, scroll: RefObject<ScrollView | null>) {
   const rows = new Map<string, { y: number; height: number }>()
-  let local: Position | undefined
+  let local: Position | PreviewPosition | undefined
   let current: Position | undefined
   let target: Position | undefined
   let verified = false
@@ -28,6 +31,10 @@ export function companyReviewReading(company: string, scroll: RefObject<ScrollVi
   let interrupted = false
   let ready = false
   let frame: number | undefined
+  let offset = 0
+  let previewReady = false
+  let previewOffset: number | undefined
+  let restored: Position["anchor"]
 
   function forget() {
     history.clear()
@@ -36,12 +43,17 @@ export function companyReviewReading(company: string, scroll: RefObject<ScrollVi
     local = undefined
     current = undefined
     target = undefined
+    restored = undefined
+    previewOffset = undefined
   }
 
   function reset() {
     if (frame !== undefined) cancelAnimationFrame(frame)
     current = undefined
     target = undefined
+    restored = undefined
+    previewReady = false
+    previewOffset = undefined
     verified = false
     ready = false
     interrupted = false
@@ -61,6 +73,14 @@ export function companyReviewReading(company: string, scroll: RefObject<ScrollVi
   function stop() {
     interrupted = true
     target = undefined
+    restored = undefined
+    previewOffset = undefined
+  }
+
+  function restorePreview() {
+    if (!previewReady || previewOffset === undefined) return
+    scroll.current?.scrollTo({ y: previewOffset, animated: false })
+    previewOffset = undefined
   }
 
   function restore() {
@@ -70,12 +90,25 @@ export function companyReviewReading(company: string, scroll: RefObject<ScrollVi
     if (!row) return
     target = undefined
     current.anchor = anchor
+    restored = anchor
     scroll.current?.scrollTo({ y: Math.max(0, listTop + row.y - anchor.top), animated: false })
     save()
   }
 
   return {
     forget, reset, stop,
+    openDiscussion() {
+      forget()
+      const saved = { company, offset, expires: Date.now() + lifetime }
+      if (web) {
+        history.save(saved)
+        previouslySaved = true
+      } else local = saved
+    },
+    preview() {
+      previewReady = true
+      restorePreview()
+    },
     async returning() {
       // Expo can focus the previous tab before the browser applies Back.
       // Never treat the outgoing history entry as the reader's destination.
@@ -91,7 +124,13 @@ export function companyReviewReading(company: string, scroll: RefObject<ScrollVi
         })
       }
       const saved = web ? history.read() : local
-      return saved?.company === company && saved.expires > Date.now()
+      if (saved?.company !== company || saved.expires <= Date.now()) return false
+      if ("offset" in saved) {
+        if (!interrupted) previewOffset = saved.offset
+        restorePreview()
+        return false
+      }
+      return true
     },
     // Public pages render immediately. Their live viewport never enters
     // return history unless this same visit finishes verifying its viewer.
@@ -110,7 +149,7 @@ export function companyReviewReading(company: string, scroll: RefObject<ScrollVi
       forget()
       verified = true
       current = { company, owner, pages: 0, expires: Date.now() + lifetime }
-      if (!interrupted && saved?.company === company && saved.owner === owner && saved.expires > Date.now()) {
+      if (!interrupted && saved?.company === company && "owner" in saved && saved.owner === owner && saved.expires > Date.now()) {
         target = saved
       }
     },
@@ -131,6 +170,12 @@ export function companyReviewReading(company: string, scroll: RefObject<ScrollVi
       return false
     },
     list(y: number) {
+      // A late discussion preview or score breakdown can move the entire
+      // review list after a successful return. Stop following on user input.
+      if (restored && listTop !== y) {
+        const row = rows.get(restored.id)
+        if (row) scroll.current?.scrollTo({ y: Math.max(0, y + row.y - restored.top), animated: false })
+      }
       listTop = y
       restore()
     },
@@ -139,6 +184,7 @@ export function companyReviewReading(company: string, scroll: RefObject<ScrollVi
       restore()
     },
     scroll(event: NativeScrollEvent) {
+      offset = Math.max(0, event.contentOffset.y)
       if (!current || target || listTop === undefined || !current.pages) return
       if (current.anchor && event.contentOffset.y < listTop) return
       const height = event.layoutMeasurement.height

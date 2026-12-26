@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react"
 import { ActivityIndicator, Platform, ScrollView, StyleSheet, Text, View } from "react-native"
 import { useFocusEffect, useLocalSearchParams, router } from "expo-router"
 
 import { AppFooter } from "../../../components/AppShellBits"
+import { CompanyDiscussionPreview } from "../../../components/CompanyDiscussionPreview"
 import { CompanyIntelligencePanel } from "../../../components/CompanyIntelligencePanel"
 import { MobileReviewCard } from "../../../components/MobileReviewCard"
 import { SolidButton } from "../../../components/SolidButton"
@@ -18,6 +19,7 @@ export default function CompanyScreen() {
   const colors = useColors()
   const { id } = useLocalSearchParams<{ id: string }>()
   const scroll = useRef<ScrollView>(null)
+  const list = useRef<View>(null)
   const reading = useMemo(() => companyReviewReading(id, scroll), [id])
   const [company, setCompany] = useState<CompanyListItem | null>(null)
   const [retry, setRetry] = useState(0)
@@ -36,7 +38,12 @@ export default function CompanyScreen() {
     <SolidTopbar title="公司详情" back right={
       <SolidButton title="公司库" size="sm" variant="secondary" onPress={() => router.navigate("/search")} />
     } />
-    <ScrollView ref={scroll} contentContainerStyle={S.content} scrollEventThrottle={32}
+    <ScrollView ref={scroll} contentContainerStyle={S.content} scrollEventThrottle={16}
+      onContentSizeChange={() => {
+        // RN Web's onLayout can miss a pure position change when a sibling grows.
+        const inner = scroll.current?.getInnerViewNode()
+        if (inner) list.current?.measureLayout(inner, (_, y) => reading.list(y))
+      }}
       onScroll={event => reading.scroll(event.nativeEvent)} onScrollBeginDrag={reading.stop} onTouchMove={reading.stop}
       {...Platform.OS === "web" && { onWheel: reading.stop, onKeyDown: (event: { key: string }) => {
         if (["PageUp", "PageDown", "Home", "End", "ArrowUp", "ArrowDown", " "].includes(event.key)) reading.stop()
@@ -48,7 +55,9 @@ export default function CompanyScreen() {
         <ActivityIndicator accessibilityLabel="正在加载公司" style={S.loader} color={colors.muted} />
       ) : <>
         <CompanyIntelligencePanel company={company} />
-        <CompanyReviews key={company.id} company={company} reading={reading} />
+        <CompanyDiscussionPreview key={"talk:" + company.id} companyId={company.id}
+          name={company.shortName || company.name} beforeOpen={reading.openDiscussion} ready={reading.preview} />
+        <CompanyReviews key={company.id} company={company} reading={reading} list={list} />
         <AppFooter />
       </>}
     </ScrollView>
@@ -56,7 +65,9 @@ export default function CompanyScreen() {
 }
 
 // A slow or failed review request must not block the rating and community links.
-function CompanyReviews({ company, reading }: { company: CompanyListItem; reading: ReturnType<typeof companyReviewReading> }) {
+function CompanyReviews({ company, reading, list }: {
+  company: CompanyListItem; reading: ReturnType<typeof companyReviewReading>; list: RefObject<View | null>
+}) {
   const S = useStyles()
   const colors = useColors()
   const [page, setPage] = useState<CompanyReviewsPage>()
@@ -123,7 +134,7 @@ function CompanyReviews({ company, reading }: { company: CompanyListItem; readin
   const recommendation = companyRecommendation(company)
   const write = () => router.push({ pathname: "/submit", params: { companyId: company.id } })
 
-  return <View style={S.reviews} onLayout={event => reading.list(event.nativeEvent.layout.y)}>
+  return <View ref={list} collapsable={false} style={S.reviews} onLayout={event => reading.list(event.nativeEvent.layout.y)}>
     <View style={S.sectionHeader}>
       <View style={S.heading}>
         <Text accessibilityRole="header" style={S.sectionTitle}>公开长评价</Text>

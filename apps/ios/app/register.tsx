@@ -9,7 +9,7 @@ import { AppFooter } from "../components/AppShellBits"
 import { SolidCard } from "../components/SolidCard"
 import { SolidInput } from "../components/SolidInput"
 import { getWebUrl, register, requestRegistrationCode, registrationConfig, type RegistrationConfig } from "../lib/api"
-import { getSafeAppPath } from "../lib/navigation"
+import { authReturnParams, getSafeAppPath } from "../lib/navigation"
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
@@ -168,7 +168,7 @@ export default function RegisterScreen() {
 
         <View style={S.switchLine}>
           {!!config?.emailDeliveryAvailable && <Text style={S.switchText}>已有账号？</Text>}
-          <Link replace href={{ pathname: "/login", params: { next: nextPath } }} asChild>
+          <Link replace href={{ pathname: "/login", params: authReturnParams(nextPath) }} asChild>
             <SolidButton title={config?.emailDeliveryAvailable ? "登录" : "登录已有账号"} variant={config?.emailDeliveryAvailable ? "ghost" : "primary"} size="md" />
           </Link>
         </View>

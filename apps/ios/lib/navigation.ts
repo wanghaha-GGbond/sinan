@@ -1,3 +1,9 @@
+// Expo's useLocalSearchParams decodes each value again after the outer
+// query has been parsed. Protect the nested path once per auth-screen hop.
+export function authReturnParams(next: string) {
+  return { next: next.replace(/%/g, "%25") }
+}
+
 export function getSafeAppPath(
   value: string | string[] | undefined,
   fallback = "/",
