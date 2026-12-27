@@ -79,24 +79,26 @@ if (process.argv.includes("--apply")) {
     }
     // Preserve manual fields, claimed accounts, moderation decisions and reviews.
     const savedAliases = new Map(saved.rows.map(r => [r.id, new Set(r.aliases ?? [])]))
-    const changes = all.filter(r => occupied.has(r.id) && (r.size || r.description || r.website || r.logoUrl ||
+    const changes = all.filter(r => occupied.has(r.id) && (r.size || r.description || r.website || r.logoUrl || r.englishName ||
       r.aliases?.some(term => !savedAliases.get(r.id)?.has(term))))
     let enriched = 0
     for (let i = 0; i < changes.length; i += 500) {
       const result = await client.query(`
         UPDATE companies AS c SET
           size = coalesce(c.size, f.size),
+          english_name = coalesce(c.english_name, f."englishName"),
           description = coalesce(c.description, f.description),
           website = coalesce(c.website, f.website),
           logo_url = coalesce(c.logo_url, f."logoUrl"),
           aliases = coalesce(c.aliases, '{}'::text[]) ||
             ARRAY(SELECT a FROM unnest(f.aliases) AS a WHERE NOT (a = ANY(coalesce(c.aliases,'{}'::text[]))))
         FROM jsonb_to_recordset($1::jsonb) AS f(id uuid, name text, source text, aliases text[],
-          "registeredName" text, description text, website text, "logoUrl" text, size text)
+          "registeredName" text, "englishName" text, description text, website text, "logoUrl" text, size text)
         WHERE c.id = f.id AND c.name = f.name AND c.source::text = f.source
           AND (c.source = 'platform_seed' OR c.registered_name IS NOT DISTINCT FROM f."registeredName")
           AND c.review_status = 'reviewable' AND c.deleted_at IS NULL AND c.claimed_status = 'unclaimed'
           AND ((c.size IS NULL AND f.size IS NOT NULL)
+            OR (c.english_name IS NULL AND f."englishName" IS NOT NULL)
             OR (c.description IS NULL AND f.description IS NOT NULL)
             OR (c.website IS NULL AND f.website IS NOT NULL)
             OR (c.logo_url IS NULL AND f."logoUrl" IS NOT NULL)

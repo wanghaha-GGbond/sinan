@@ -5,6 +5,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { searchCompanies } from "@/lib/api/companies"
 import type { DirectoryCompany } from "@/lib/company-directory"
 import type { CompanyListItem } from "@/lib/types"
+import { directoryQuery } from "./directory-query"
 
 export type CompanySearchParams = {
   q?: string
@@ -55,11 +56,12 @@ export function useCompanySuggestions() {
   return useQuery({
     queryKey: ["companies", "suggestions"],
     queryFn: async () => {
-      const cached = client.getQueryState<DirectoryCompany[]>(catalogKey)
-      // Reuse recent directory data, but don't download the full directory on
-      // a direct visit to /search just to display six suggestion buttons.
-      const rows = cached?.data && !cached.isInvalidated && Date.now() - cached.dataUpdatedAt < catalogFreshMs
-        ? cached.data : await client.fetchQuery(companySearchOptions())
+      const first = client.getQueryState(directoryQuery({ sort: "reviews" }).queryKey)
+      const catalog = client.getQueryState<DirectoryCompany[]>(catalogKey)
+      // Only unfiltered, recently loaded rows are suitable for suggestions.
+      const fresh = <T,>(state?: { data?: T; isInvalidated: boolean; dataUpdatedAt: number }) =>
+        state && !state.isInvalidated && Date.now() - state.dataUpdatedAt < catalogFreshMs ? state.data : undefined
+      const rows = fresh(first)?.companies ?? fresh(catalog) ?? (await client.fetchQuery(companySearchOptions())) ?? []
       return [...new Set(rows.slice(0, 50).map(row => row.shortName || row.name).filter(Boolean))].slice(0, 6)
     },
     staleTime: catalogFreshMs,

@@ -330,6 +330,11 @@
   html {
     scroll-behavior: smooth;
   }
+  /* Opening the forum editor moves focus from a distant trigger. A pending
+     smooth scroll to that trigger must not pull the new field off screen. */
+  html:has(#forum-composer) {
+    scroll-behavior: auto;
+  }
   @media (prefers-reduced-motion: reduce) {
     html {
       scroll-behavior: auto;
@@ -437,6 +442,9 @@
 
   .web-brand {
     display: inline-flex;
+    min-height: 2.75rem;
+    padding-inline: 0.375rem;
+    margin-inline: -0.375rem;
     flex-shrink: 0;
     align-items: center;
     gap: 0.55rem;
@@ -509,7 +517,7 @@
 
   .web-nav-links a:hover,
   .web-nav-links a.is-active {
-    border-bottom-color: var(--primary);
+    border-bottom-color: var(--orbit);
     color: var(--foreground);
   }
 
@@ -679,7 +687,7 @@
   }
 
   .web-nav-search {
-    min-width: 0;
+    min-width: 2.75rem;
     max-width: none;
     margin-left: 0;
   }
@@ -714,6 +722,7 @@
 
 /* Both desktop and mobile reuse the persisted sinan:theme preference. */
 :root {
+  --orbit:#1149cb; --orbit-soft:#e2edff;
   --foreground:#171717; --card-foreground:#171717;
   --primary:#171717; --primary-foreground:white;
   --primary-hover:#383838; --primary-deep:#242424;
@@ -723,13 +732,15 @@
   --accent:#f4f4f4; --accent-foreground:#141414;
 }
 :root.dark {
-  --background:#0a0a0a; --foreground:#f4f4f4;
-  --card:#121212; --card-foreground:#f4f4f4;
+  color-scheme: dark;
+  --orbit:#91c8ff; --orbit-soft:#162e51;
+  --background:#0a0a0a; --foreground:#f4f6fa;
+  --card:#11141b; --card-foreground:#f4f6fa;
   --primary:#f6f6f6; --primary-foreground:#0e0e0e;
   --primary-hover:#dedede; --primary-deep:#eee;
   --primary-tint:#242424; --ring:#bbb;
-  --muted:#1b1b1b; --muted-hover:#252525; --muted-foreground:#aaa;
-  --border:#292929; --input:#373737;
+  --muted:#191d24; --muted-hover:#212731; --muted-foreground:#adb4bf;
+  --border:#282e36; --input:#424855;
   --accent:#222; --accent-foreground:#eee;
 }
-.dark img[src="/brand-z.svg"]{filter:invert(1)}
+.dark .brand-orbit { filter: invert(1); }

@@ -1,5 +1,8 @@
+import { REPORT_REASONS } from "@sinan/shared"
 import { NextRequest, NextResponse } from "next/server"
-import { and, eq, isNull } from "drizzle-orm"
+import { and, eq, inArray, isNull } from "drizzle-orm"
+import { matchesFormOwner, ownerChanged } from "@/lib/form-owner"
+import { publicReviewCompanyCondition } from "@/lib/server/review-visibility"
 import { reviews } from "@/db/schema/reviews"
 import { reviewReports } from "@/db/schema/review-reports"
 import { getAuthUserFromRequest } from "@/lib/server/auth"
@@ -11,18 +14,7 @@ import {
   normalizeClientFingerprint,
 } from "@/lib/server/fingerprint"
 
-const VALID_REASONS = [
-  "personal_attack",
-  "privacy",
-  "rumor",
-  "mob",
-  "leader_dox",
-  "ai_spam",
-  "competitor",
-  "company_astro",
-  "duplicate",
-  "other",
-] as const
+const VALID_REASONS = REPORT_REASONS.map(option => option.id)
 
 type ReportReason = (typeof VALID_REASONS)[number]
 
@@ -57,6 +49,9 @@ export async function POST(
     return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 })
   }
 
+  if (!body || typeof body !== "object" || Array.isArray(body)) {
+    return NextResponse.json({ error: "举报内容无效" }, { status: 400 })
+  }
   const reason = String(body.reason ?? "").trim() as ReportReason
   if (!VALID_REASONS.includes(reason)) {
     return NextResponse.json(
@@ -69,13 +64,27 @@ export async function POST(
   const note = noteRaw ? noteRaw.slice(0, MAX_NOTE_LENGTH) : undefined
 
   try {
+    const authUser = await getAuthUserFromRequest(request)
+    const reporterUserId = authUser?.userId ?? null
+    // An expired native bearer must not silently turn a member report into
+    // an anonymous write, even with a legacy device fingerprint attached.
+    if (!reporterUserId && request.headers.get("authorization")?.startsWith("Bearer ") &&
+        request.headers.get("x-sinan-client") === "ios") {
+      return NextResponse.json({ error: "登录已过期，请重新登录" }, { status: 401 })
+    }
+    if (!matchesFormOwner(request, reporterUserId ?? "guest")) {
+      return NextResponse.json({ error: ownerChanged }, { status: 409 })
+    }
     const { db } = await import("@/db/client")
 
     // 1. Resolve review (must be visible, not deleted)
     const [review] = await db
       .select({ id: reviews.id, companyId: reviews.companyId })
       .from(reviews)
-      .where(and(eq(reviews.id, reviewId), isNull(reviews.deletedAt)))
+      .where(and(
+        eq(reviews.id, reviewId), isNull(reviews.deletedAt),
+        inArray(reviews.status, ["visible", "limited_visible"]), publicReviewCompanyCondition(),
+      ))
       .limit(1)
 
     if (!review) {
@@ -85,8 +94,6 @@ export async function POST(
     // 2. Identify reporter — auth user OR anonymous profile via fingerprint.
     // Reports are an abuse-sensitive write path, so apply both a proxy/IP
     // bucket and an identity bucket before creating any profile or report.
-    const authUser = await getAuthUserFromRequest(request)
-    const reporterUserId: string | null = authUser?.userId ?? null
     let reporterAnonymousProfileId: string | null = null
     let reporterFingerprintHash: string | null = null
 
@@ -161,6 +168,7 @@ export async function POST(
         return NextResponse.json(
           {
             id: existing.id,
+            reviewId,
             status: existing.status,
             reason: existing.reason,
             createdAt: existing.createdAt.toISOString(),
@@ -184,8 +192,9 @@ export async function POST(
         return NextResponse.json(
           {
             id: existing.id,
+            reviewId,
             status: existing.status,
-            reason: existing.reason,
+            // A shared device fingerprint is not proof of the original reporter.
             createdAt: existing.createdAt.toISOString(),
             alreadyReported: true,
           },
@@ -211,6 +220,7 @@ export async function POST(
     return NextResponse.json(
       {
         id: row.id,
+        reviewId,
         status: row.status,
         reason: row.reason,
         createdAt: row.createdAt.toISOString(),

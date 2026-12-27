@@ -1,7 +1,8 @@
 import { useMemo, useState } from "react"
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity } from "react-native"
 import { MobileReview } from "../data"
-import { COLORS, RADIUS } from "../theme"
+import { RADIUS } from "../theme"
+import { themed } from "./Appearance"
 import { MobileReviewCard } from "./MobileReviewCard"
 import { TagPill } from "./SinanPrimitives"
 
@@ -18,6 +19,7 @@ function byTab(reviews: MobileReview[], tab: FeedTab) {
 }
 
 export function CompanyReviewFeed({ companyId, reviews }: { companyId: string; reviews: MobileReview[] }) {
+  const S = useStyles()
   const [activeTab, setActiveTab] = useState<FeedTab>("全部")
   const [selectedTag, setSelectedTag] = useState("")
 
@@ -82,16 +84,16 @@ export function CompanyReviewFeed({ companyId, reviews }: { companyId: string; r
   )
 }
 
-const S = StyleSheet.create({
+const useStyles = themed(COLORS => StyleSheet.create({
   wrap: { gap: 12 },
   tabRail: { gap: 8, borderRadius: 999, backgroundColor: COLORS.surfaceHover, padding: 6 },
   tab: {
     overflow: "hidden", borderRadius: 999, borderWidth: 1, borderColor: COLORS.borderSoft,
     backgroundColor: COLORS.surface, paddingHorizontal: 13, paddingVertical: 8,
-    fontSize: 12, fontWeight: "800", color: "#475467",
+    fontSize: 12, fontWeight: "800", color: COLORS.textSecondary,
   },
   activeTab: {
-    borderColor: COLORS.primary, backgroundColor: COLORS.primary, color: "#FFFFFF",
+    borderColor: COLORS.primary, backgroundColor: COLORS.primary, color: COLORS.onPrimary,
     shadowColor: COLORS.primaryDark, shadowOffset: { width: 0, height: 3 }, shadowOpacity: 1, shadowRadius: 0,
   },
   tagRail: { gap: 8, paddingBottom: 2 },
@@ -99,8 +101,8 @@ const S = StyleSheet.create({
     borderRadius: 999, borderWidth: 1, borderColor: COLORS.borderSoft,
     backgroundColor: COLORS.surface, paddingHorizontal: 12, paddingVertical: 7,
   },
-  activeFilterTag: { borderColor: "#BDEDDD", backgroundColor: COLORS.primarySoft },
-  filterTagText: { fontSize: 12, fontWeight: "700", color: "#475467" },
+  activeFilterTag: { borderColor: COLORS.border, backgroundColor: COLORS.primarySoft },
+  filterTagText: { fontSize: 12, fontWeight: "700", color: COLORS.textSecondary },
   activeFilterTagText: { color: COLORS.primaryForeground },
   selectedRow: { flexDirection: "row", alignItems: "center", gap: 10 },
   selectedText: { fontSize: 13, color: COLORS.muted },
@@ -110,4 +112,4 @@ const S = StyleSheet.create({
   emptyDesc: { marginTop: 5, fontSize: 13, color: COLORS.muted },
   hint: { borderRadius: RADIUS["2xl"], backgroundColor: COLORS.surfaceHover, padding: 14 },
   hintText: { fontSize: 13, color: COLORS.muted },
-})
+}))

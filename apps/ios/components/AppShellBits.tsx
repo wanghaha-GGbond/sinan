@@ -1,7 +1,8 @@
 import { useCallback, useState } from "react"
 import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from "react-native"
 import { router, useFocusEffect, usePathname } from "expo-router"
-import { COLORS, RADIUS, SHADOWS } from "../theme"
+import { RADIUS } from "../theme"
+import { themed } from "./Appearance"
 import { SolidButton } from "./SolidButton"
 import { getSession, type SessionUser } from "../lib/api"
 
@@ -11,6 +12,7 @@ const intelLinks = [
 ]
 
 export function IntelNav() {
+  const S = useStyles()
   const pathname = usePathname() ?? ""
 
   return (
@@ -33,9 +35,10 @@ export function IntelNav() {
 }
 
 export function AppFooter() {
+  const S = useStyles()
   return (
     <View style={S.footer}>
-      <Text style={S.footerText}>在场：入职前，先看清方向。</Text>
+      <Text style={S.footerText}>选工作，先听在场的人。</Text>
       <Text style={S.footerText}>匿名保护优先，不向公司开放用户身份。</Text>
       <TouchableOpacity onPress={() => router.push("/support")} accessibilityRole="link">
         <Text style={S.footerLink}>帮助与内容安全</Text>
@@ -45,6 +48,7 @@ export function AppFooter() {
 }
 
 export function HomeHeaderActions() {
+  const S = useStyles()
   const [user, setUser] = useState<SessionUser | null>(null)
 
   useFocusEffect(
@@ -65,7 +69,7 @@ export function HomeHeaderActions() {
   )
 }
 
-const S = StyleSheet.create({
+const useStyles = themed(COLORS => StyleSheet.create({
   intelNav: {
     gap: 8,
     paddingHorizontal: 16,
@@ -76,17 +80,17 @@ const S = StyleSheet.create({
     backgroundColor: COLORS.surfaceHover,
     paddingHorizontal: 13,
     paddingVertical: 8,
-    ...SHADOWS.buttonSecondary,
+
   },
   intelItemActive: {
-    backgroundColor: COLORS.dark,
+    backgroundColor: COLORS.primary,
     shadowColor: "rgba(17,24,39,0.22)",
     shadowOffset: { width: 0, height: 4 },
     shadowOpacity: 1,
     shadowRadius: 0,
   },
   intelText: { fontSize: 13, fontWeight: "800", color: COLORS.textSecondary },
-  intelTextActive: { color: "#FFFFFF" },
+  intelTextActive: { color: COLORS.onPrimary },
   footer: {
     borderTopWidth: 1,
     borderColor: COLORS.border,
@@ -98,4 +102,4 @@ const S = StyleSheet.create({
   footerLink: { fontSize: 13, fontWeight: "800", color: COLORS.primaryDark },
   actions: { flexDirection: "row", flexWrap: "wrap", gap: 6, justifyContent: "flex-end" },
   actionButton: { minWidth: 0, paddingHorizontal: 10, borderRadius: RADIUS.lg },
-})
+}))

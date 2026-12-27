@@ -1,3 +1,8 @@
+import { NextRequest } from "next/server"
+import { signToken } from "../../src/lib/server/auth"
+import { GET as follows, PUT as changeFollow } from "../../src/app/api/forum/follows/route"
+import { GET as posts } from "../../src/app/api/forum/posts/route"
+import { GET as explore } from "../../src/app/api/forum/explore/route"
 import { randomUUID } from "node:crypto"
 import { eq, inArray } from "drizzle-orm"
 import { expect, test } from "../database-fixture"
@@ -153,6 +158,11 @@ test("inbox never grants access through a hidden post, blocked author or unrelat
   expect((await forumInbox(owner.id)).unreadCount).toBe(1)
   await db.insert(reviewAuthorBlocks).values({ blockerUserId: owner.id, blockedAuthorUserId: reader.id })
   expect((await forumInbox(owner.id)).unreadCount).toBe(0)
+  // A bulk action must not consume messages the recipient cannot see.
+  expect(await readForumNotice(owner.id)).toEqual({ ok: true, all: true })
+  await db.delete(reviewAuthorBlocks).where(eq(reviewAuthorBlocks.blockerUserId, owner.id))
+  expect((await forumInbox(owner.id)).unreadCount).toBe(1)
+  await db.insert(reviewAuthorBlocks).values({ blockerUserId: owner.id, blockedAuthorUserId: reader.id })
   const view = await getForumDetail(p.id, owner.id, undefined, comment.id)
   expect(view.focusedReply).toBeNull()
   expect(view.post.replyCount).toBe(0)
@@ -163,4 +173,83 @@ test("inbox never grants access through a hidden post, blocked author or unrelat
   expect(JSON.stringify(decision)).not.toContain("只限内部")
   await moderateForum(moderator.id, { ...action, kind: "post", id: p.id, status: "hidden", expectedStatus: "visible" })
   expect((await forumInbox(reader.id)).items).toHaveLength(0)
+})
+
+test("follow shortcuts include quiet companies, omit withdrawn ones and reject another session's private feed", async () => {
+  const f = await fixture(), other = await fixture()
+  const token = await signToken({ userId: f.reader.id, role: "user" })
+  function request(path: string, owner?: string, write = false) {
+    return new NextRequest("https://fixture.test/api/forum/" + path, {
+      method: write ? "PUT" : "GET",
+      headers: { Authorization: "Bearer " + token, "Content-Type": "application/json",
+        ...(owner ? { "X-Sinan-Form-Owner": owner } : {}) },
+      body: write ? JSON.stringify({ companyId: f.company.id, following: false }) : undefined,
+    })
+  }
+  const path = "follows?include=companies"
+  await followForum(f.reader.id, f.company.id, true)
+  await followForum(f.owner.id, other.company.id, true)
+  const res = await follows(request(path, f.reader.id))
+  expect(res.headers.get("Cache-Control")).toBe("private, no-store")
+  expect(await res.json()).toEqual({
+    companyIds: [f.company.id], companies: [{ id: f.company.id, name: f.company.name, shortName: null }],
+  })
+  expect((await follows(request(path, f.owner.id))).status).toBe(409)
+  expect((await changeFollow(request("follows", f.owner.id, true))).status).toBe(409)
+  for (const feed of ["following", "mine"]) {
+    expect((await posts(request("posts?feed=" + feed, f.owner.id))).status).toBe(409)
+  }
+  expect(await (await follows(request("follows"))).json()).toEqual({ companyIds: [f.company.id] })
+  await db.update(companies).set({ deletedAt: new Date() }).where(eq(companies.id, f.company.id))
+  expect(await (await follows(request(path))).json()).toEqual({ companyIds: [], companies: [] })
+})
+
+test("latest head and previews respect moderation, deletions and member blocks while paging", async () => {
+  const f = await fixture()
+  const createdAt = new Date("2026-11-28T00:00:00Z")
+  await db.insert(forumPosts).values(Array.from({ length: 43 }, (_, i) => ({
+    ...f.input, title: "同一时刻的讨论 " + i, requestId: randomUUID(), authorUserId: f.owner.id, status: "visible", createdAt,
+  })))
+  const first = await getForumFeed(f.filters)
+  const id = first.posts[0].id
+  const next = await getForumFeed({ ...f.filters, cursor: first.nextCursor! })
+  const end = await getForumFeed({ ...f.filters, cursor: next.nextCursor! })
+  expect(new Set([...first.posts, ...next.posts, ...end.posts].map(p => p.id)).size).toBe(43)
+  expect(end.nextCursor).toBeNull()
+  const token = await signToken({ userId: f.reader.id, role: "user" })
+  const probe = () => posts(new NextRequest("https://fixture.test/api/forum/posts?preview=latest&companyId=" + f.company.id,
+    { headers: { authorization: "Bearer " + token } })).then(r => r.json())
+  expect(await probe()).toEqual({ id })
+  await createForumPost(f.owner.id, f.input)
+  expect(await probe()).toEqual({ id })
+  await db.insert(forumReplies).values(["visible", "visible", "hidden", "pending_review", "visible"].map((status, i) => ({
+    postId: id, status, authorUserId: i === 1 ? f.reader.id : f.moderator.id,
+    createdAt: new Date(createdAt.getTime() + i), deletedAt: i === 4 ? new Date() : null, content: "回复内容 " + i,
+  })))
+  expect((await getForumFeed(f.filters)).posts[0]).toMatchObject({ latestReply: "回复内容 1", replyCount: 2 })
+  await db.insert(reviewAuthorBlocks).values({ blockerUserId: f.owner.id, blockedAuthorUserId: f.reader.id })
+  expect((await getForumFeed(f.filters, f.owner.id)).posts[0]).toMatchObject({ latestReply: "回复内容 0", replyCount: 1 })
+  await db.update(companies).set({ reviewStatus: "pending_review" }).where(eq(companies.id, f.company.id))
+  expect(await probe()).toEqual({ id: null })
+})
+
+test("exploration pages contain distinct public companies, no member data or synthetic posts", async () => {
+  const prefix = randomUUID().slice(0, 24)
+  const id = (n: number) => prefix + String(n).padStart(12, "0")
+  const rows = Array.from({ length: 12 }, (_, i) => ({
+    id: id(i + 1), name: "话题分页样本 " + i, city: "杭州", industry: "软件",
+    reviewStatus: i === 1 ? "pending_review" as const : "reviewable" as const, deletedAt: i === 2 ? new Date() : null,
+  }))
+  await db.insert(companies).values(rows)
+  companyIds.push(...rows.map(row => row.id))
+  const fetch = (query: string) => explore(new NextRequest("https://fixture.test/api/forum/explore?" + query))
+  const first = await (await fetch("after=" + id(0))).json()
+  expect(first.companies).toHaveLength(8)
+  expect(first.companies[0]).toEqual({ id: id(1), name: rows[0].name, city: "杭州", industry: "软件" })
+  expect(first.companies[1].id).toBe(id(4))
+  expect(first.nextCursor).toBe(id(10))
+  const next = await (await fetch("after=" + first.nextCursor)).json()
+  expect(next.companies.slice(0, 2).map((c: { id: string }) => c.id)).toEqual([id(11), id(12)])
+  expect((await fetch("after=oops")).status).toBe(400)
+  expect((await fetch("feed=mine")).status).toBe(400)
 })

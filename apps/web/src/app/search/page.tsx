@@ -1,139 +1,117 @@
 "use client"
 
 import Link from "next/link"
-import { Suspense, useEffect, useState } from "react"
-import { Search, TrendingUp, ArrowRight } from "lucide-react"
+import { Suspense, useEffect, useState, useSyncExternalStore } from "react"
+import { keepPreviousData, useQuery } from "@tanstack/react-query"
+import { ArrowRight } from "lucide-react"
 
-import { CompanyCard } from "@/components/company/company-card"
+import { DirectoryCard } from "@/components/company/directory-card"
 import { WebButton } from "@/components/ui/web-button"
 import { WebEmptyState } from "@/components/ui/web-empty-state"
 import { WebSearchField } from "@/components/ui/web-search-field"
-import { useCompanySearch, useCompanySuggestions } from "@/lib/queries/company-search"
+import type { DirectoryPage } from "@/lib/company-directory"
+import { useCompanySuggestions } from "@/lib/queries/company-search"
 import { replaceUrlSearchParams, useUrlSearchParams } from "@/lib/use-url-search-params"
 
 export default function SearchPage() {
   return <Suspense fallback={<p role="status" className="p-6 text-sm text-muted-foreground">加载中…</p>}><SearchContent /></Suspense>
 }
 
+const subscribeToHydration = () => () => {}
+
 function SearchContent() {
+  const hydrated = useSyncExternalStore(subscribeToHydration, () => true, () => false)
   const searchParams = useUrlSearchParams()
   const query = searchParams.get("q") ?? ""
-  const [debouncedQuery, setDebouncedQuery] = useState(query)
+  const [term, setTerm] = useState(query.trim())
+
   function setQuery(value: string) {
     const next = new URLSearchParams(window.location.search)
     if (value) next.set("q", value)
     else next.delete("q")
     replaceUrlSearchParams(next)
   }
-  const { data: suggestions = [] } = useCompanySuggestions()
-  const searchQuery = useCompanySearch(
-    { q: debouncedQuery },
-    Boolean(debouncedQuery.trim()),
-  )
 
-  // debounce
   useEffect(() => {
-    const timer = setTimeout(() => setDebouncedQuery(query), 300)
+    const timer = setTimeout(() => setTerm(query.trim()), 300)
     return () => clearTimeout(timer)
   }, [query])
 
-  const hasQuery = Boolean(debouncedQuery.trim())
-  const results = hasQuery ? searchQuery.data ?? [] : []
-  const loading = query !== debouncedQuery || (hasQuery && searchQuery.isFetching)
-  const error = hasQuery && searchQuery.error instanceof Error ? searchQuery.error.message : null
-
-  function submitSearch() {
-    setDebouncedQuery(query)
-  }
+  // The paged directory includes independent employee ratings. The legacy
+  // autocomplete endpoint only returns scores from written reviews.
+  const search = useQuery<DirectoryPage>({
+    queryKey: ["companies", "directory-search", term],
+    enabled: Boolean(term),
+    placeholderData: keepPreviousData,
+    retry: false,
+    staleTime: 60_000,
+    queryFn: async ({ signal }) => {
+      const params = new URLSearchParams({ q: term, page: "1", sort: "reviews" })
+      const response = await fetch(`/api/companies/search?${params}`, { signal })
+      if (!response.ok) throw new Error("搜索暂时不可用")
+      const data = await response.json()
+      if (!Array.isArray(data.companies)) throw new Error("搜索结果格式有误")
+      return data
+    },
+  })
+  const hasQuery = Boolean(query.trim())
+  const results = hasQuery ? search.data?.companies ?? [] : []
+  const loading = hasQuery && (query.trim() !== term || search.isFetching)
+  const error = hasQuery && !loading && search.isError
+  const empty = hasQuery && !loading && !error && !results.length
 
   return (
-    <section className="mx-auto flex w-full max-w-4xl flex-col gap-7 px-4 py-8 sm:px-6 lg:py-10">
-      <div>
-        <h1 className="text-3xl font-semibold tracking-tight text-foreground">搜索公司</h1>
+    <section className="mx-auto flex w-full max-w-4xl flex-col gap-5 px-4 py-5 sm:px-6 sm:py-9">
+      <div className="flex items-center justify-between gap-2">
+        <h1 className="text-[26px] font-bold tracking-tight sm:text-3xl">搜索公司</h1>
+        <Link href="/companies" className="inline-flex min-h-11 items-center gap-1 text-sm font-medium hover:underline">
+          公司评分榜<ArrowRight className="size-4" aria-hidden />
+        </Link>
       </div>
-
-      <div className="max-w-4xl space-y-3">
-        <WebSearchField value={query} onChange={setQuery} onSubmit={submitSearch} />
-        {suggestions.length > 0 && (
-          <div className="flex flex-wrap gap-2">
-            {suggestions.map((item) => (
-              <WebButton key={item} type="button" variant="secondary" size="sm" onClick={() => { setQuery(item); setDebouncedQuery(item) }}>
-                {item}
-              </WebButton>
-            ))}
-          </div>
-        )}
-      </div>
-
-      {loading && <p role="status" className="text-sm text-muted-foreground">{results.length ? "正在更新搜索结果…" : "搜索中..."}</p>}
-      {error && <div role="alert" className="flex flex-wrap items-center gap-3 text-sm text-destructive"><span>搜索暂时不可用</span><WebButton variant="secondary" onClick={() => void searchQuery.refetch()}>重试</WebButton></div>}
-      {!loading && !error && results.length === 0 && debouncedQuery.trim() ? (
-        <SmartEmptyState
-          query={debouncedQuery.trim()}
-          suggestions={suggestions.filter((term) => term !== debouncedQuery.trim())}
-          onSubmit={setQuery}
-        />
-      ) : null}
-      {results.length > 0 && (
-        <div aria-busy={loading} className="grid gap-4 sm:grid-cols-2">
-          {results.map((company) => (
-            <CompanyCard key={company.id} company={company} />
-          ))}
+      <fieldset disabled={!hydrated} aria-busy={!hydrated} className="min-w-0">
+        <WebSearchField value={query} onChange={setQuery} onSubmit={() => setTerm(query.trim())} />
+      </fieldset>
+      {loading && <p role="status" className="text-sm text-muted-foreground">{results.length ? "正在更新搜索结果…" : "搜索中…"}</p>}
+      {error && <div role="alert" className="flex flex-wrap items-center gap-3 text-sm">
+        搜索暂时不可用
+        <WebButton variant="secondary" onClick={() => void search.refetch()}>重试</WebButton>
+      </div>}
+      {empty && <WebEmptyState
+        framed
+        title="没有找到这家公司"
+        description="试试公司简称、品牌名或股票代码。"
+        action={
+          <WebButton asChild variant="primary" className="mt-3">
+            <Link href={`/submit/review?mode=add-company&name=${encodeURIComponent(term)}`}>添加公司</Link>
+          </WebButton>
+        }
+      />}
+      {(!hasQuery || empty) && <Suggestions query={query.trim()} onPick={item => { setQuery(item); setTerm(item) }} />}
+      {results.length > 0 && <>
+        <div aria-busy={loading} className="grid gap-4 md:grid-cols-2">
+          {results.map(company => <DirectoryCard key={company.id} company={company} query={loading ? "" : term} />)}
         </div>
-      )}
-
-      <div>
-        <WebButton asChild variant="quiet" size="sm">
-          <Link href="/">返回首页</Link>
-        </WebButton>
-      </div>
+        {!loading && <WebButton asChild variant="secondary" className="self-center">
+          <Link href={`/companies?q=${encodeURIComponent(term)}`}>在公司库中{search.data?.nextPage ? "查看全部结果" : "筛选"}<ArrowRight className="size-4" aria-hidden /></Link>
+        </WebButton>}
+      </>}
     </section>
   )
 }
 
-function SmartEmptyState({ query, suggestions, onSubmit }: { query: string; suggestions: string[]; onSubmit: (text: string) => void }) {
-  return (
-    <div>
-      <WebEmptyState
-        title="没有找到这家公司"
-        action={
-          <WebButton asChild variant="primary">
-            <Link href={`/submit/review?mode=add-company&name=${encodeURIComponent(query)}`}>添加公司</Link>
-          </WebButton>
-        }
-      />
-      <div className="mt-6 space-y-4 text-left">
-        {suggestions.length > 0 && (
-          <div>
-            <p className="flex items-center gap-1.5 text-xs font-semibold tracking-wide text-muted-foreground uppercase">
-              <Search className="size-3" />
-              换个关键词试试
-            </p>
-            <div className="mt-2.5 flex flex-wrap gap-2">
-              {suggestions.slice(0, 6).map((term) => (
-                <button
-                  key={term}
-                  type="button"
-                  onClick={() => onSubmit(term)}
-                  className="min-h-11 rounded-full bg-muted px-3.5 py-1.5 text-sm text-foreground transition hover:bg-muted-hover"
-                >
-                  {term}
-                </button>
-              ))}
-            </div>
-          </div>
-        )}
-
-        <div>
-          <p className="flex items-center gap-1.5 text-xs font-semibold tracking-wide text-muted-foreground uppercase">
-            <TrendingUp className="size-3" />
-            看本周榜单
-          </p>
-          <WebButton asChild variant="secondary" size="sm" className="mt-2">
-            <Link href="/rankings">打开排行榜<ArrowRight className="size-3.5" /></Link>
-          </WebButton>
-        </div>
-      </div>
+function Suggestions({ query, onPick }: { query: string; onPick: (item: string) => void }) {
+  const { data = [] } = useCompanySuggestions()
+  const suggestions = data.filter(item => item !== query)
+  if (!suggestions.length) return null
+  return <div>
+    <h2 className="mb-2 text-sm font-medium text-muted-foreground">{query ? "换个关键词试试" : "试试这些公司"}</h2>
+    <div className="flex flex-wrap gap-2">
+      {suggestions.map(item => (
+        <button key={item} type="button" onClick={() => onPick(item)}
+          className="min-h-11 max-w-full rounded-xl bg-muted px-3 py-2 text-sm leading-5 [overflow-wrap:anywhere] [word-break:normal] hover:bg-muted-hover">
+          {item}
+        </button>
+      ))}
     </div>
-  )
+  </div>
 }

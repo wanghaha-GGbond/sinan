@@ -13,6 +13,7 @@ for (const width of widths) {
     test(`${entry.name} fits ${width}px`, async ({ page }, testInfo) => {
       test.setTimeout(60_000)
       await page.setViewportSize({ width, height: 900 })
+      await page.addInitScript(() => localStorage.setItem("sinan:theme", "light"))
       // This layout fixture has no database and uses a non-UUID company ID.
       // API error/retry behavior is exercised separately in company-ux.spec.ts.
       await page.route("**/api/promise-records?**", route => route.fulfill({ json: { records: [] } }))
@@ -31,7 +32,7 @@ for (const width of widths) {
       } else {
         await expect(page.getByRole("navigation", { name: "公司信息导航" }).getByRole("link", { name: "概览" })).toHaveAttribute("aria-current", "page")
         await expect(page.getByText("★★★★☆")).toHaveCount(0)
-        await expect(page.getByRole("link", { name: /团队平时如何协作/ })).toHaveAttribute("href", "/community/20000000-0000-4000-8000-000000000011")
+        await expect(page.getByRole("link", { name: /团队平时如何协作/ })).toHaveAttribute("href", "/community/20000000-0000-4000-8000-000000000011?forum=northstar-tech&from=company")
         await expect(page.getByRole("heading", { name: "评价概览" })).toBeVisible()
         await expect(page.getByRole("complementary", { name: "公司证据摘要" })).toBeVisible()
       }

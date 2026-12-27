@@ -2,7 +2,8 @@ import { useEffect, useState } from "react"
 import { View, Text, StyleSheet, TouchableOpacity } from "react-native"
 import { Heart, MessageCircle } from "lucide-react-native"
 
-import { COLORS, RADIUS } from "../theme"
+import { RADIUS } from "../theme"
+import { themed, useAppearance, useColors } from "./Appearance"
 import { type ReviewDiscussion } from "../lib/storage"
 import { isDiscussionUsefulByMeAsync, toggleDiscussionUsefulAsync } from "../lib/storage"
 
@@ -46,6 +47,9 @@ export function MobileDiscussionCard({
   discussion: ReviewDiscussion
   onReply?: () => void
 }) {
+  const S = useStyles()
+  const COLORS = useColors()
+  const { mode } = useAppearance()
   const [liked, setLiked] = useState(discussion.isUsefulByCurrentUser ?? false)
   const [count, setCount] = useState(discussion.usefulCount)
 
@@ -73,7 +77,7 @@ export function MobileDiscussionCard({
   return (
     <View style={S.card} testID={`discussion-card-${discussion.id}`}>
       <View style={S.avatar} testID={`discussion-avatar-${discussion.id}`}>
-        <Text style={[S.avatarText, { color: avatar.fg }]}>
+        <Text style={[S.avatarText, { color: mode === "dark" ? avatar.bg : avatar.fg }]}>
           {avatarInitial(discussion.authorLabel)}
         </Text>
       </View>
@@ -140,8 +144,8 @@ export function MobileDiscussionCard({
           >
             <Heart
               size={16}
-              color={liked ? "#F91880" : COLORS.muted}
-              fill={liked ? "#F91880" : "transparent"}
+              color={liked ? COLORS.danger : COLORS.muted}
+              fill={liked ? COLORS.danger : "transparent"}
             />
             <Text style={[S.actionLabel, liked ? S.actionLabelActive : null]}>
               {count > 0 ? count : "有用"}
@@ -153,12 +157,12 @@ export function MobileDiscussionCard({
   )
 }
 
-const S = StyleSheet.create({
+const useStyles = themed(COLORS => StyleSheet.create({
   card: {
     flexDirection: "row",
     padding: 14,
     borderTopWidth: 1,
-    borderTopColor: "#EFF1F2",
+    borderTopColor: COLORS.borderSoft,
     gap: 10,
   },
   avatar: {
@@ -206,5 +210,5 @@ const S = StyleSheet.create({
     paddingVertical: 4,
   },
   actionLabel: { fontSize: 12, color: COLORS.muted, fontWeight: "700" },
-  actionLabelActive: { color: "#F91880" },
-})
+  actionLabelActive: { color: COLORS.danger },
+}))

@@ -55,7 +55,7 @@ export function AccountSettingsClient() {
             私聊和个人功能内容会删除。为维护社区审核和争议处理，已审核公开内容可能保留，但会解除账号与匿名画像关联。依法需要留存的最小安全与审计记录会在目的完成后清理。
           </p>
         </div>
-        <DeleteAccountForm onDeleted={onDeleted} />
+        <DeleteAccountForm key={user.id} owner={user.id} onDeleted={onDeleted} />
       </WebSurface>
     </section>
   )

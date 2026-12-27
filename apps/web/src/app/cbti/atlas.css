@@ -1,7 +1,7 @@
 .orb-atlas {
   --ink:#17181b; --muted:#606267; --line:#dedfe1; --wash:#f3f4f5; --paper:white;
   color:var(--ink);background:var(--paper);font:15px/1.55 -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;
-  max-width:1080px;margin:auto;padding:0 clamp(18px,4vw,52px) 60px;scroll-margin-top:75px;outline:0;
+  max-width:1080px;margin:auto;padding:0 clamp(18px,4vw,52px) 60px;scroll-margin-top:0;outline:0;
 }
 .dark .orb-atlas {--ink:#f5f5f5;--muted:#a3a5ab;--line:#343639;--wash:#191a1d;--paper:#0d0e10;color-scheme:dark}
 .orb-atlas :is(button,a){cursor:pointer;color:inherit;display:inline-flex;gap:8px;align-items:center;justify-content:center;min-height:44px;font:inherit;border:0;background:none;padding:0;text-decoration:none;transition:transform .25s,background .3s;}
@@ -80,6 +80,16 @@
   .orb-quiz{margin:12px auto}
   .orb-match table{font-size:13px}
   .orb-controls{margin:-14px auto 0}
+}
+@media(max-width:760px) and (max-height:720px){
+  .orb-hero{gap:12px;padding-top:0}
+  .orb-stage{width:min(64vw,28svh)}
+  .orb-copy h1{margin:5px 0}
+  .orb-traits{margin:12px 0 16px}
+  .orb-quiz{margin-top:2px}
+  .orb-quiz .orbit-art{width:min(19svh,136px)}
+  .orb-quiz h1{margin:10px 0 18px;font-size:21px}
+  .orb-quiz .orb-option{min-height:60px;padding:10px 12px;margin-bottom:10px}
 }
 @media(prefers-reduced-motion:reduce){
   .orb-atlas *,.orb-dialog[open],.orb-stage .orbit-art{animation:none;transition:none}

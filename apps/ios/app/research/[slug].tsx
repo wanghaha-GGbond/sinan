@@ -5,9 +5,11 @@ import { useLocalSearchParams } from "expo-router"
 import { SolidCard } from "../../components/SolidCard"
 import { SolidTopbar } from "../../components/SinanPrimitives"
 import { getResearchReport, type ResearchReport } from "../../lib/api"
-import { COLORS } from "../../theme"
+import { themed, useColors } from "../../components/Appearance"
 
 export default function ResearchDetailScreen() {
+  const S = useStyles()
+  const COLORS = useColors()
   const { slug } = useLocalSearchParams<{ slug: string }>()
   const [report, setReport] = useState<ResearchReport | null>(null)
   const [error, setError] = useState("")
@@ -27,8 +29,12 @@ export default function ResearchDetailScreen() {
   </> : null}</ScrollView>}</View>
 }
 
-function Section({ title, children }: { title: string; children: React.ReactNode }) { return <View style={S.section}><Text style={S.sectionTitle}>{title}</Text>{children}</View> }
-function Evidence({ item }: { item: { signal: string; basis: string; sourceUrl: string } }) { return <SolidCard variant="subtle" style={S.evidence}><Text style={S.evidenceTitle}>{item.signal}</Text><Text style={S.body}>{item.basis}</Text>{item.sourceUrl ? <TouchableOpacity onPress={() => void Linking.openURL(item.sourceUrl)}><Text style={S.link}>查看公开来源 ↗</Text></TouchableOpacity> : null}</SolidCard> }
-const S = StyleSheet.create({
+function Section({ title, children }: { title: string; children: React.ReactNode }) {
+  const S = useStyles()
+  return <View style={S.section}><Text style={S.sectionTitle}>{title}</Text>{children}</View> }
+function Evidence({ item }: { item: { signal: string; basis: string; sourceUrl: string } }) {
+  const S = useStyles()
+  return <SolidCard variant="subtle" style={S.evidence}><Text style={S.evidenceTitle}>{item.signal}</Text><Text style={S.body}>{item.basis}</Text>{item.sourceUrl ? <TouchableOpacity onPress={() => void Linking.openURL(item.sourceUrl)}><Text style={S.link}>查看公开来源 ↗</Text></TouchableOpacity> : null}</SolidCard> }
+const useStyles = themed(COLORS => StyleSheet.create({
   container: { flex: 1, backgroundColor: COLORS.bg }, loader: { marginTop: 64 }, content: { padding: 16, paddingBottom: 90, gap: 24 }, error: { color: COLORS.danger }, hero: { padding: 20 }, meta: { color: COLORS.muted, fontSize: 12 }, title: { marginTop: 8, fontSize: 28, fontWeight: "900", color: COLORS.ink }, lead: { marginTop: 12, color: COLORS.textSecondary, lineHeight: 22 }, bigScore: { marginTop: 18, fontSize: 34, fontWeight: "900", color: COLORS.primary }, outOf: { fontSize: 12, color: COLORS.muted }, section: { gap: 10 }, sectionTitle: { fontSize: 20, fontWeight: "900", color: COLORS.ink, marginBottom: 2 }, metric: { gap: 6, paddingVertical: 5 }, metricLabel: { fontWeight: "800", color: COLORS.ink }, track: { height: 7, borderRadius: 99, backgroundColor: COLORS.surfaceHover, overflow: "hidden" }, fill: { height: 7, borderRadius: 99, backgroundColor: COLORS.primary }, metricScore: { position: "absolute", right: 0, top: 4, fontWeight: "900", color: COLORS.ink }, note: { fontSize: 11, lineHeight: 17, color: COLORS.muted }, evidence: { padding: 16 }, evidenceTitle: { fontWeight: "900", color: COLORS.ink }, body: { marginTop: 7, fontSize: 13, lineHeight: 20, color: COLORS.textSecondary }, link: { marginTop: 10, color: COLORS.primary, fontWeight: "800" }, boundary: { padding: 16, borderRadius: 16, backgroundColor: COLORS.dangerSoft, color: COLORS.textSecondary, fontSize: 12, lineHeight: 19 },
-})
+}))

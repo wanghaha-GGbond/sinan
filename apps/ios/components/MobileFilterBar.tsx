@@ -2,7 +2,8 @@ import { useState } from "react"
 import { Modal, Pressable, ScrollView, StyleSheet, Text, TouchableOpacity, View } from "react-native"
 import { Filter, X } from "lucide-react-native"
 
-import { COLORS, RADIUS } from "../theme"
+import { RADIUS } from "../theme"
+import { themed, useColors } from "./Appearance"
 
 export type SortOption<T extends string> = { value: T; label: string }
 
@@ -41,6 +42,8 @@ export function MobileFilterBar<TIndustry extends string, TCity extends string, 
   onReset,
   sortLabel = "排序",
 }: MobileFilterBarProps<TIndustry, TCity, TSort>) {
+  const S = useStyles()
+  const COLORS = useColors()
   const [picker, setPicker] = useState<"industry" | "city" | "sort" | null>(null)
   const hasFilter = industry !== "all" || city !== "all"
 
@@ -126,6 +129,7 @@ function Chip({
   onPress: () => void
   testID?: string
 }) {
+  const S = useStyles()
   return (
     <TouchableOpacity
       onPress={onPress}
@@ -156,6 +160,8 @@ function PickerSheet({
   onClose: () => void
   onPick: (value: string) => void
 }) {
+  const S = useStyles()
+  const COLORS = useColors()
   if (!open) return null
   return (
     <Modal visible transparent animationType="slide" onRequestClose={onClose}>
@@ -195,10 +201,10 @@ function PickerSheet({
   )
 }
 
-const S = StyleSheet.create({
+const useStyles = themed(COLORS => StyleSheet.create({
   bar: {
     borderRadius: RADIUS.lg,
-    backgroundColor: "#FFFFFF",
+    backgroundColor: COLORS.surface,
     borderWidth: 1,
     borderColor: `${COLORS.border}99`,
     padding: 12,
@@ -240,7 +246,7 @@ const S = StyleSheet.create({
     justifyContent: "flex-end",
   },
   sheet: {
-    backgroundColor: "#FFFFFF",
+    backgroundColor: COLORS.surface,
     borderTopLeftRadius: RADIUS["2xl"],
     borderTopRightRadius: RADIUS["2xl"],
     paddingHorizontal: 16,
@@ -284,4 +290,4 @@ const S = StyleSheet.create({
   optionDotSelected: { borderColor: COLORS.primary, backgroundColor: COLORS.primary },
   optionLabel: { fontSize: 14, color: COLORS.inkSoft },
   optionLabelSelected: { fontWeight: "800", color: COLORS.primaryForeground },
-})
+}))

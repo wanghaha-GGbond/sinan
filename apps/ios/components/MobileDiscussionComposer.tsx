@@ -8,7 +8,8 @@ import {
 } from "react-native"
 import { CheckCircle2, X } from "lucide-react-native"
 
-import { COLORS, RADIUS } from "../theme"
+import { RADIUS } from "../theme"
+import { themed, useColors } from "./Appearance"
 import { SolidButton } from "./SolidButton"
 import { type DiscussionType } from "../lib/storage"
 
@@ -30,6 +31,8 @@ export function MobileDiscussionComposer({
   onCancel?: () => void
   compact?: boolean
 }) {
+  const S = useStyles()
+  const COLORS = useColors()
   const [type, setType] = useState<DiscussionType>(defaultType)
   const [content, setContent] = useState(defaultContent)
   const [error, setError] = useState("")
@@ -143,12 +146,12 @@ export function MobileDiscussionComposer({
   )
 }
 
-const S = StyleSheet.create({
+const useStyles = themed(COLORS => StyleSheet.create({
   box: {
     padding: 14,
-    backgroundColor: "#FFFFFF",
+    backgroundColor: COLORS.surface,
     borderTopWidth: 1,
-    borderTopColor: "#EFF1F2",
+    borderTopColor: COLORS.borderSoft,
     gap: 10,
   },
   boxCompact: { borderRadius: RADIUS.lg, borderWidth: 1, borderColor: COLORS.border },
@@ -174,10 +177,10 @@ const S = StyleSheet.create({
     backgroundColor: COLORS.surfaceHover,
   },
   typePillActive: {
-    backgroundColor: COLORS.dark,
+    backgroundColor: COLORS.primary,
   },
   typePillText: { fontSize: 12, fontWeight: "800", color: COLORS.inkSoft },
-  typePillTextActive: { color: "#FFFFFF" },
+  typePillTextActive: { color: COLORS.onPrimary },
   typeHint: {
     flexBasis: "100%",
     fontSize: 11,
@@ -206,4 +209,4 @@ const S = StyleSheet.create({
     alignItems: "center",
     gap: 8,
   },
-})
+}))

@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test"
 
 import type { reviews } from "../src/db/schema/reviews"
+import { reviewRelation } from "@sinan/shared"
 import { toPublicReviewView } from "../src/lib/server/review-view"
 
 function reviewRow(overrides: Partial<typeof reviews.$inferSelect> = {}) {
@@ -94,4 +95,13 @@ test("public questionnaire output drops unknown legacy fields", () => {
 test("optional dimensions remain missing, never fabricated as zero or three", () => {
   expect(toPublicReviewView(reviewRow()).ratingDimensions).toBeNull()
   expect(toPublicReviewView(reviewRow({ ratingDimensions: { growth: 4 } })).ratingDimensions).toEqual({ growth: 4 })
+})
+
+test("public roles accept either format without inventing interview or employment history", () => {
+  expect(reviewRelation("", "anonymous")).toBe("未披露")
+  expect(reviewRelation("unknown", "job_seeker")).toBe("求职者")
+  expect(reviewRelation(" 离职员工 ", "current_employee")).toBe("离职员工")
+  expect(reviewRelation("intern", "anonymous")).toBe("实习生")
+  expect(reviewRelation(null, "interviewee")).toBe("面试者")
+  expect(reviewRelation("__proto__", "constructor")).toBe("未披露")
 })

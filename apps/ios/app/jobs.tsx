@@ -9,7 +9,7 @@ import { SolidButton } from "../components/SolidButton"
 import { SolidCard } from "../components/SolidCard"
 import { ScoreChip, SolidTopbar, TagPill } from "../components/SinanPrimitives"
 import { companies, opportunityInsights } from "../data"
-import { COLORS } from "../theme"
+import { themed, useColors } from "../components/Appearance"
 
 type SortKey = "fit" | "city" | "company"
 const SORT_OPTIONS = [
@@ -19,6 +19,8 @@ const SORT_OPTIONS = [
 ] as const
 
 export default function JobsScreen() {
+  const S = useStyles()
+  const COLORS = useColors()
   const [industry, setIndustry] = useState<string>("all")
   const [city, setCity] = useState<string>("all")
   const [sort, setSort] = useState<SortKey>("fit")
@@ -132,14 +134,14 @@ export default function JobsScreen() {
   )
 }
 
-const S = StyleSheet.create({
+const useStyles = themed(COLORS => StyleSheet.create({
   container: { flex: 1, backgroundColor: COLORS.bg },
   content: { padding: 16, gap: 14, paddingBottom: 24 },
   hero: { padding: 18, gap: 10 },
   eyebrow: {
     alignSelf: "flex-start",
     borderRadius: 999,
-    backgroundColor: "#FFFFFF",
+    backgroundColor: COLORS.surface,
     paddingHorizontal: 12,
     paddingVertical: 6,
   },
@@ -158,4 +160,4 @@ const S = StyleSheet.create({
   emptyCard: { padding: 18, gap: 6 },
   emptyTitle: { fontSize: 15, fontWeight: "800", color: COLORS.ink },
   emptyHint: { fontSize: 13, color: COLORS.muted, lineHeight: 20 },
-})
+}))

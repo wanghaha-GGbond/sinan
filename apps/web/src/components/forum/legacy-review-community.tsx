@@ -36,6 +36,9 @@ export function LegacyReviewCommunity({ embedded = false }: { embedded?: boolean
       if (industry !== "all") params.set("industry", industry)
       if (city !== "all") params.set("city", city)
       if (type !== "all") params.set("type", type)
+      // Allow a synchronous unmount (including Strict Mode's initial probe)
+      // to abort this request before fetch dispatches it to the network.
+      await Promise.resolve()
       const response = await fetch(`/api/community?${params}`, { signal, credentials: "include", cache: "no-store" })
       if (!response.ok) throw new Error("讨论暂时无法加载")
       const body = await response.json()

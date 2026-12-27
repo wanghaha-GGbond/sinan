@@ -8,6 +8,7 @@
  * a visible failure; silently creating a local review would mislead users
  * into believing content had been submitted for moderation.
  */
+import { formHeaders } from "@/lib/form-owner"
 import type { Review } from "@/lib/types"
 
 // ---------------------------------------------------------------------------
@@ -83,17 +84,18 @@ export type SubmitReviewResult =
 
 export type ToggleReviewUsefulResult =
   | { ok: true; usefulCount: number; isUsefulByCurrentUser: boolean }
-  | { ok: false; error: string; authenticationRequired?: boolean }
+  | { ok: false; error: string; authenticationRequired?: boolean; accountChanged?: boolean }
 
 export async function toggleReviewUsefulData(
   reviewId: string,
-  useful: boolean
+  useful: boolean,
+  owner?: string,
 ): Promise<ToggleReviewUsefulResult> {
   try {
     const response = await fetch(`/api/reviews/${reviewId}/useful`, {
       method: "POST",
       credentials: "include",
-      headers: { "Content-Type": "application/json" },
+      headers: formHeaders(owner),
       body: JSON.stringify({ useful }),
     })
     const data = await response.json()
@@ -102,12 +104,16 @@ export async function toggleReviewUsefulData(
         ok: false,
         error: data.error ?? "有用标记失败",
         authenticationRequired: response.status === 401,
+        accountChanged: response.status === 409 || (response.status === 401 && !!owner && owner !== "guest"),
       }
+    }
+    if (!Number.isSafeInteger(data?.usefulCount) || data.usefulCount < 0 || data.isUsefulByCurrentUser !== useful) {
+      return { ok: false, error: "未能确认标记结果，请刷新后重试" }
     }
     return {
       ok: true,
-      usefulCount: Number(data.usefulCount),
-      isUsefulByCurrentUser: Boolean(data.isUsefulByCurrentUser),
+      usefulCount: data.usefulCount,
+      isUsefulByCurrentUser: data.isUsefulByCurrentUser,
     }
   } catch {
     return { ok: false, error: "网络连接失败，请稍后重试" }
@@ -115,13 +121,14 @@ export async function toggleReviewUsefulData(
 }
 
 export async function submitReviewData(
-  input: SubmitReviewInput
+  input: SubmitReviewInput,
+  owner?: string,
 ): Promise<SubmitReviewResult> {
   try {
     const res = await fetch("/api/reviews", {
       method: "POST",
       credentials: "include",
-      headers: { "Content-Type": "application/json" },
+      headers: formHeaders(owner),
       body: JSON.stringify(input),
     })
 

@@ -19,10 +19,7 @@ export const metadata: Metadata = {
 };
 
 export const viewport: Viewport = {
-  themeColor: [
-    { media: "(prefers-color-scheme: light)", color: "#FFFFFF" },
-    { media: "(prefers-color-scheme: dark)", color: "#111827" },
-  ],
+  themeColor: "#0a0a0a",
 };
 
 export default function RootLayout({
@@ -34,14 +31,11 @@ export default function RootLayout({
     <html
       lang="zh-CN"
       data-scroll-behavior="smooth"
-      className="h-full antialiased"
+      className="dark h-full antialiased"
       suppressHydrationWarning
     >
       <head>
-        {/* Pre-hydration: set <html class="dark"> before first paint
-            to avoid a light↔dark flash on reload. The script reads
-            localStorage("sinan:theme") and falls back to system pref.
-            self-contained; no module syntax. */}
+        {/* Apply a saved light or system preference before the first paint. */}
         <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
       </head>
       <body className="min-h-full">

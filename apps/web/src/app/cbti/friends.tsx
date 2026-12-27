@@ -1,8 +1,8 @@
 import { useState } from "react"
 import { ArrowLeftRight, Check, ChevronDown, Send } from "lucide-react"
-import { axes, codes, isCode, planets, trait, type Code } from "../../lib/cbti-atlas"
-import { compareTypes } from "../../lib/cbti-test"
-import { planetUrl } from "./planet"
+import { axes, codes, isCode, planets, trait, type Code } from "@sinan/shared/src/cbti-atlas"
+import { compareTypes } from "@sinan/shared/src/cbti-test"
+import { planetUrl } from "@sinan/shared/src/cbti-planet"
 
 export function friendFromHash(hash: string) {
   const match = /^#friend=([A-Z]{4})$/.exec(hash)

@@ -1,11 +1,16 @@
+import type { Ref } from "react"
 import { TextInput, StyleSheet, type TextInputProps, type ViewStyle } from "react-native"
-import { COLORS, RADIUS } from "../theme"
+import { RADIUS } from "../theme"
+import { themed, useColors } from "./Appearance"
 
 type Props = TextInputProps & {
+  ref?: Ref<TextInput>
   containerStyle?: ViewStyle
 }
 
 export function SolidInput({ containerStyle, style, ...props }: Props) {
+  const S = useStyles()
+  const COLORS = useColors()
   return (
     <TextInput
       placeholderTextColor={COLORS.mutedLight}
@@ -15,7 +20,7 @@ export function SolidInput({ containerStyle, style, ...props }: Props) {
   )
 }
 
-const S = StyleSheet.create({
+const useStyles = themed(COLORS => StyleSheet.create({
   input: {
     borderRadius: 16,
     borderWidth: 1,
@@ -26,4 +31,4 @@ const S = StyleSheet.create({
     fontSize: 15,
     color: COLORS.ink,
   },
-})
+}))

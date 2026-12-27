@@ -1,28 +1,29 @@
 "use client"
-import { withNext } from "@/lib/navigation"
+
+import { useEffect, useState } from "react"
+import { useSearchParams } from "next/navigation"
+import { useQueryClient } from "@tanstack/react-query"
 import type { ZodType } from "zod"
+import { createDraftHandoff } from "./draft-handoff"
 
-// Only move a guest draft across an explicit sign-in in this tab. No user text in URLs.
-const slot = "zaichang:forum:sign-in"
-export function continueAfterLogin(path: string, scope: string, value: unknown) {
-  const nonce = crypto.randomUUID()
-  const params = new URL(path, location.origin)
-  params.searchParams.set("draft", nonce)
-  sessionStorage.setItem(slot, JSON.stringify({ nonce, scope, value, until: Date.now() + 30 * 60_000 }))
-  return withNext("/login", params.pathname + params.search)
-}
+const posts = createDraftHandoff<unknown>("post")
 
-export function restoreGuestDraft<T>(scope: string, schema: ZodType<T>): T | undefined {
-  if (typeof window === "undefined") return
-  try {
-    const nonce = new URLSearchParams(location.search).get("draft")
-    if (!nonce) return
-    const stored = JSON.parse(sessionStorage.getItem(slot) ?? "null")
-    if (stored?.scope !== scope || stored.nonce !== nonce || stored.until <= Date.now()) return
-    return schema.parse(stored.value)
-  } catch { return }
-}
+export function useGuestDraft<T>(scope: string, schema: ZodType<T>, owner?: string) {
+  const client = useQueryClient()
+  const params = useSearchParams()
+  const [draft] = useState<T | undefined>(() => {
+    const saved = posts.read(client, scope, owner, params.get("draft"))
+    return saved === undefined ? undefined : schema.safeParse(saved).data
+  })
+  useEffect(() => {
+    posts.discard(scope)
+    // Erase the old plaintext slot, including after updating during sign-in.
+    // Never import it into the current session.
+    try { sessionStorage.removeItem("zaichang:forum:sign-in") } catch { /* Storage may be disabled. */ }
+  }, [scope])
 
-export function clearGuestDraft() {
-  try { sessionStorage.removeItem(slot) } catch { /* Storage may be disabled. */ }
+  function continueAfterLogin(path: string, value: T) {
+    return posts.login(client, scope, new URL(path, location.origin), value)
+  }
+  return { draft, continueAfterLogin }
 }

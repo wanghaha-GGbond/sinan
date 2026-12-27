@@ -1,4 +1,5 @@
-import { and, inArray, isNotNull, isNull, sql, type SQL } from "drizzle-orm"
+import { and, eq, inArray, isNotNull, isNull, notExists, or, sql, type SQL } from "drizzle-orm"
+import { reviewAuthorBlocks as blocks } from "@/db/schema/review-author-blocks"
 import { reviews } from "@/db/schema/reviews"
 
 /** Enforce the parent company's public state inside the review query itself. */
@@ -7,6 +8,25 @@ export function publicReviewCompanyCondition() {
     where public_company.id = ${reviews.companyId}
       and public_company.review_status = 'reviewable'
       and public_company.deleted_at is null)`
+}
+
+/** The same reader must be able to open a public detail from either history.
+ * Apply before LIMIT for company pages. For private history only project the
+ * result, since the author also needs to see records awaiting moderation. */
+export function readableReviewCondition(db: typeof import("@/db/client").db, viewerId?: string) {
+  const allowed = viewerId ? notExists(db.select({ id: blocks.id }).from(blocks).where(and(
+    eq(blocks.blockerUserId, viewerId), or(
+      eq(blocks.blockedAuthorUserId, reviews.authorUserId),
+      eq(blocks.blockedAnonymousProfileId, reviews.anonymousProfileId),
+      eq(blocks.blockedAuthorFingerprintHash, reviews.authorFingerprintHash),
+    ),
+  ))) : undefined
+  return and(
+    inArray(reviews.status, ["visible", "limited_visible"]),
+    isNull(reviews.deletedAt),
+    publicReviewCompanyCondition(),
+    allowed,
+  )!
 }
 
 /** Preserve the count of readable content separately from independent ratings. */

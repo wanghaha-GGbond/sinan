@@ -7,14 +7,19 @@ import { companies } from "../../src/db/schema/companies"
 import { reviews } from "../../src/db/schema/reviews"
 import { GET } from "../../src/app/api/companies/search/route"
 import { GET as detail } from "../../src/app/api/companies/[id]/route"
-import { getPublicCompanyDetail } from "../../src/lib/server/public-company-data"
+import { getPublicCompanyDetail, getPublicCompanyHeader } from "../../src/lib/server/public-company-data"
 import { POST as submitCompany } from "../../src/app/api/companies/community-submissions/route"
 import { users } from "../../src/db/schema/users"
 import { signToken } from "../../src/lib/server/auth"
 
+import { GET as history } from "../../src/app/api/me/ratings/route"
 import { GET as read, PUT as save } from "../../src/app/api/companies/[id]/ratings/route"
 import { getCompanyLeaderboard } from "../../src/lib/server/company-leaders"
 import { companyRatings } from "../../src/db/schema/company-ratings"
+
+function compare(id: string) {
+  return detail(new NextRequest(`https://example.test/api/companies/${id}?view=compare`), { params: Promise.resolve({ id }) })
+}
 
 let companyId = ""
 const ratingAuthorIds: string[] = []
@@ -94,6 +99,9 @@ test("single-query catalog preserves public ratings, CBTI threshold and empty sa
   const [company] = await db.insert(companies).values({ name, city: "杭州", industry: "科技", reviewStatus: "reviewable" }).returning()
   companyId = company.id
   const request = () => GET(new NextRequest(`https://example.test/api/companies/search?q=${encodeURIComponent(name)}`))
+  expect((await (await compare(company.id)).json()).company).toMatchObject({
+    ratingCount: 0, employeeStars: null, ratingBreakdown: { leader: null }, ratingDimensionCounts: { leader: 0 },
+  })
   const empty = await request()
   expect(empty.status).toBe(200)
   expect((await empty.json()).companies[0]).toMatchObject({ reviewCount: 0, directionScore: 0, recommendationRate: 0 })
@@ -123,12 +131,27 @@ test("single-query catalog preserves public ratings, CBTI threshold and empty sa
   expect(responseDetail.status).toBe(200)
   const publicDetail = (await responseDetail.json()).company
   expect(publicDetail).toEqual(await getPublicCompanyDetail(companyId))
+  const compact = (await (await compare(companyId)).json()).company
+  for (const key of ["id", "name", "city", "industry", "ratingCount", "ratingDimensionCounts", "ratingBreakdown", "employeeStars"]) {
+    expect(compact[key]).toEqual(publicDetail[key])
+  }
+  for (const key of ["cbti", "dimensionSummary", "scoreDistribution", "submittedByUserId", "mine"]) {
+    expect(compact).not.toHaveProperty(key)
+  }
+  for (const author of authors) expect(JSON.stringify(compact)).not.toContain(author.id)
+  const header = await getPublicCompanyHeader(companyId, { countReviews: true })
+  expect(header).toMatchObject({ id: companyId, reviewCount: 5 })
+  for (const key of ["cbti", "ratingBreakdown", "ratingDimensionCounts", "dimensionSummary", "submittedByUserId"]) expect(header).not.toHaveProperty(key)
+  expect(publicDetail).not.toHaveProperty("riskLevel")
   expect(publicDetail.dimensionSummary).toContainEqual({ key: "salaryScore", score: 0, count: 5 })
   expect(publicDetail.dimensionSummary).toContainEqual({ key: "stabilityScore", score: null, count: 0 })
   expect(JSON.stringify(publicDetail)).not.toContain("PRIVATE_REVIEW_TEXT")
   for (const author of authors) expect(JSON.stringify(publicDetail)).not.toContain(author.id)
   await db.update(companies).set({ reviewStatus: "rejected" }).where(eq(companies.id, companyId))
   expect((await (await request()).json()).companies).toEqual([])
+  expect(await getPublicCompanyHeader(companyId)).toBeNull()
+  expect((await compare(companyId)).status).toBe(404)
+  expect((await compare("invalid")).status).toBe(404)
 })
 
 test("company ratings use the latest public review per account and never count anonymous history as independent people", async () => {
@@ -183,12 +206,49 @@ test("employee stars are private per account, override reviews and need three pe
   expect((await submit(0, { ...payload, stars: 6 })).status).toBe(400)
   await db.insert(reviews).values({ companyId, authorUserId: authors[0].id, authorLabel: "匿名同事",
     directionScore: "6", title: "已有长评价", content: "隔离测试评价正文", status: "visible" })
-  expect(await summary()).toMatchObject({ summary: { count: 1, stars: 3 }, mine: null })
+  expect(await summary()).toMatchObject({ summary: { count: 1, stars: 3, growth: null, dimensionCounts: { growth: 0 } }, mine: null })
   expect((await submit(0, { ...payload, stars: 4 })).status).toBe(200)
   expect((await submit(0)).status).toBe(200)
-  expect(await summary(0)).toMatchObject({ summary: { count: 1, stars: 5 }, mine: payload })
+  expect(await summary(0)).toMatchObject({ summary: { count: 1, stars: 5, dimensionCounts: { growth: 1 } }, mine: payload })
   expect((await summary(1)).mine).toBeNull()
+  const ratings = (index: number, query = "") => history(new NextRequest("https://example.test/api/me/ratings" + query, { headers: auth(index) }))
+  expect((await ratings(-1)).status).toBe(401)
+  expect((await ratings(0, "?cursor=invalid")).status).toBe(400)
+  const readAs = (index: number, expected: string) => read(new NextRequest(url, {
+    headers: { ...auth(index), "X-Sinan-Form-Owner": expected },
+  }), context)
+  for (const signedIn of [0, -1]) {
+    const changed = await readAs(signedIn, authors[1].id)
+    expect(changed.status).toBe(409)
+    expect(changed.headers.get("cache-control")).toBe("private, no-store")
+    expect(Object.keys(await changed.json())).toEqual(["error"])
+  }
+  expect((await (await readAs(0, authors[0].id)).json()).mine).toEqual(payload)
+  const wrongAccount = await history(new NextRequest("https://example.test/api/me/ratings", {
+    headers: { ...auth(0), "X-Sinan-Form-Owner": authors[1].id },
+  }))
+  expect(wrongAccount.status).toBe(409)
+  expect(wrongAccount.headers.get("cache-control")).toBe("private, no-store")
+  expect(Object.keys(await wrongAccount.json())).toEqual(["error"])
+  const mine = await ratings(0)
+  expect(mine.headers.get("cache-control")).toBe("private, no-store")
+  expect(await mine.json()).toEqual({
+    ratings: [{ companyId, companyName: company.shortName || company.name, stars: 5, updatedAt: expect.any(String) }],
+    nextCursor: null,
+  })
+  expect(await (await ratings(1, "?userId=" + authors[0].id)).json()).toEqual({ ratings: [], nextCursor: null })
+  // Long reviews can contribute to only some dimensions. A standalone vote
+  // supersedes them even when the number of unique readers remains unchanged.
+  const [partial] = await db.insert(reviews).values({ companyId, authorUserId: authors[1].id, authorLabel: "匿名",
+    directionScore: "4", title: "只填成长机会", content: "本地隔离数据", status: "visible",
+    ratingDimensions: { growth: 2 } }).returning({ id: reviews.id })
+  expect((await summary(0)).summary).toMatchObject({
+    count: 2, stars: 3.5, growth: 3, leader: 3,
+    dimensionCounts: { growth: 2, leader: 1, pay_worth: 1, overtime_truth: 1, promise_delivery: 1 },
+  })
   expect((await submit(1)).status).toBe(200)
+  expect((await summary()).summary).toMatchObject({ count: 2, stars: 5, growth: 4, dimensionCounts: { growth: 2, leader: 2 } })
+  await db.delete(reviews).where(eq(reviews.id, partial.id))
   expect((await getCompanyLeaderboard()).year.leaders.find(row => row.id === companyId)).toBeUndefined()
   expect((await submit(2)).status).toBe(200)
   const leaders = await getCompanyLeaderboard()
@@ -196,11 +256,20 @@ test("employee stars are private per account, override reviews and need three pe
     expect(board.leaders.find(row => row.id === companyId)).toMatchObject({ score: 5, reviewCount: 3 })
   }
   const guest = await summary()
-  expect(guest).toMatchObject({ mine: null, summary: { count: 3, stars: 5, growth: 4 } })
+  expect(guest).toMatchObject({ mine: null, summary: { count: 3, stars: 5, growth: 4, dimensionCounts: { growth: 3 } } })
   for (const author of authors) expect(JSON.stringify(guest)).not.toContain(author.id)
-  expect(await getPublicCompanyDetail(companyId)).toMatchObject({ employeeStars: 5, ratingCount: 3, reviewCount: 1 })
+  const overview = await getPublicCompanyDetail(companyId)
+  expect(overview).toMatchObject({ employeeStars: 5, ratingCount: 3, reviewCount: 1 })
+  expect(overview?.ratingBreakdown).toEqual(payload.dimensions)
+  expect(overview?.ratingDimensionCounts).toEqual(guest.summary.dimensionCounts)
+  expect((await (await compare(companyId)).json()).company).toMatchObject({
+    ratingCount: 3, employeeStars: 5, ratingDimensionCounts: guest.summary.dimensionCounts, ratingBreakdown: payload.dimensions,
+  })
+  expect(overview).not.toHaveProperty("mine")
+  for (const author of authors) expect(JSON.stringify(overview)).not.toContain(author.id)
   await db.update(companies).set({ reviewStatus: "rejected" }).where(eq(companies.id, companyId))
   expect((await submit(0)).status).toBe(404)
+  expect((await (await ratings(0)).json()).ratings).toEqual([])
   expect((await read(new NextRequest(url, { headers: auth(-1) }), context)).status).toBe(404)
   expect((await getCompanyLeaderboard()).month.leaders.find(row => row.id === companyId)).toBeUndefined()
 })
@@ -217,6 +286,20 @@ test("monthly and annual leaderboards can show twenty eligible companies", async
       companyId: firm.id, userId: author.id, role: "current_employee" as const, stars: index === 20 ? 1 : 5,
       dimensions: { pay_worth: 5, growth: 5, leader: 5, overtime_truth: 5, promise_delivery: 5 },
     }))))
+    const token = await signToken({ userId: authors[0].id, role: "user" })
+    const seen = new Set<string>()
+    let cursor = ""
+    for (const size of [10, 10, 1]) {
+      const page = await history(new NextRequest("https://example.test/api/me/ratings" + (cursor ? "?cursor=" + cursor : ""), {
+        headers: { Authorization: "Bearer " + token, "X-Sinan-Form-Owner": authors[0].id },
+      }))
+      const { ratings, nextCursor } = await page.json()
+      expect(ratings).toHaveLength(size)
+      for (const item of ratings) seen.add(item.companyId)
+      cursor = nextCursor
+    }
+    expect(cursor).toBeNull()
+    expect(seen).toEqual(new Set(firms.map(row => row.id)))
     const data = await getCompanyLeaderboard()
     for (const { leaders } of [data.year, data.month]) {
       expect(leaders).toHaveLength(20)
@@ -227,4 +310,78 @@ test("monthly and annual leaderboards can show twenty eligible companies", async
     await db.delete(companies).where(inArray(companies.id, firms.map(row => row.id)))
     await db.delete(users).where(inArray(users.id, authors.map(row => row.id)))
   }
+})
+
+test("work style stays private until five distinct accounts, then updates across company surfaces", async () => {
+  const name = "风格样本" + randomUUID()
+  const [company] = await db.insert(companies).values({
+    name, city: "杭州", industry: "技术", reviewStatus: "reviewable",
+  }).returning({ id: companies.id })
+  companyId = company.id
+  const authors = await db.insert(users).values(Array.from({ length: 5 }, () => ({
+    email: randomUUID() + "@workstyle.invalid",
+  }))).returning({ id: users.id })
+  ratingAuthorIds.push(...authors.map(a => a.id))
+  const tokens = await Promise.all(authors.map(a => signToken({ userId: a.id, role: "user" })))
+  const url = `https://example.test/api/companies/${companyId}/ratings`
+  const context = { params: Promise.resolve({ id: companyId }) }
+  const payload = {
+    stars: 5, role: "current_employee",
+    dimensions: { pay_worth: 4, growth: 3, leader: 4, overtime_truth: 5, promise_delivery: 3 },
+  }
+  const stable = { pace: "S", management: "P", growth: "B", collaboration: "I" }
+  const fast = { pace: "R", management: "F", growth: "G", collaboration: "C" }
+  const headers = (i: number) => ({
+    Authorization: "Bearer " + tokens[i], "X-Sinan-Form-Owner": authors[i].id, "Content-Type": "application/json",
+  })
+  const submit = (i: number, workStyle?: unknown) => save(new NextRequest(url, {
+    method: "PUT", headers: headers(i), body: JSON.stringify({ ...payload, workStyle }),
+  }), context)
+  const mine = async (i: number) => (await (await read(new NextRequest(url, { headers: headers(i) }), context)).json()).mine
+
+  for (const invalid of [{ pace: "R" }, { ...fast, pace: "X" }, { ...fast, name: "private" }]) {
+    expect((await submit(0, invalid)).status).toBe(400)
+  }
+  // This account has both types of response. Its standalone answer prevails.
+  await db.insert(reviews).values({
+    companyId, authorUserId: authors[0].id, authorLabel: "匿名", status: "visible", title: "工作方式测试",
+    directionScore: "8", content: "独立样本边界", questionnaire: {
+      companyPace: "fast", managementStyle: "flexible", growthExperience: "very_fast", collaborationStyle: "cross_team",
+    },
+  })
+  for (const i of [0, 1, 2, 3]) expect((await submit(i, i < 3 ? stable : fast)).status).toBe(200)
+  expect(await mine(0)).toEqual({ ...payload, workStyle: stable })
+  expect(await mine(4)).toBeNull()
+  expect((await getPublicCompanyDetail(companyId))?.cbti).toBeUndefined()
+  expect((await submit(0)).status).toBe(200) // An older client edits stars.
+  expect((await mine(0)).workStyle).toEqual(stable)
+  expect((await submit(4, fast)).status).toBe(200)
+
+  const check = async (code: string) => {
+    const boards = await getCompanyLeaderboard()
+    const cards = [
+      await getPublicCompanyDetail(companyId),
+      boards.year.leaders.find(r => r.id === companyId),
+      boards.month.leaders.find(r => r.id === companyId),
+    ]
+    for (const query of ["?q=" + name, "?page=1&q=" + name, "?catalog=1"]) {
+      const response = await GET(new NextRequest("https://example.test/api/companies/search" + query))
+      expect(response.status).toBe(200)
+      cards.push((await response.json()).companies.find((c: { id: string }) => c.id === companyId))
+    }
+    for (const card of cards) {
+      expect(card).toMatchObject({ cbti: { code, generatedBy: "derived" }, cbtiProgress: { minimum: 5, tied: false } })
+      expect(JSON.stringify(card)).not.toMatch(/"workStyle"|"authorUserId"|"questionnaire"|"signals"/)
+      for (const { id } of authors) expect(JSON.stringify(card)).not.toContain(id)
+    }
+  }
+  await check("SPBI")
+  // Explicit opt-out removes only this answer. The public long review still counts.
+  const cleared = await submit(0, null)
+  expect((await cleared.json()).mine).toEqual({ ...payload, workStyle: null })
+  expect(await mine(0)).toEqual(payload)
+  await check("RFGC")
+  expect((await submit(4, null)).status).toBe(200)
+  expect(await getPublicCompanyDetail(companyId)).toMatchObject({ ratingCount: 5, employeeStars: 5 })
+  expect((await getPublicCompanyDetail(companyId))?.cbti).toBeUndefined()
 })

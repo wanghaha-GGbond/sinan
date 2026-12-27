@@ -1,3 +1,4 @@
+import { matchesFormOwner, ownerChanged } from "@/lib/form-owner"
 import { NextRequest, NextResponse } from "next/server"
 import { and, eq, inArray, isNull, desc, gte, lt, or, sql } from "drizzle-orm"
 import { z } from "zod"
@@ -146,6 +147,10 @@ export async function POST(request: NextRequest) {
       { error: "Authentication required" },
       { status: 401 },
     )
+  }
+
+  if (!matchesFormOwner(request, authUser.userId)) {
+    return NextResponse.json({ error: ownerChanged }, { status: 409, headers: { "Cache-Control": "private, no-store" } })
   }
 
   const [userLimit, ipLimit] = await Promise.all([

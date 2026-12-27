@@ -1,30 +1,21 @@
 import { and, desc, eq, isNull, sql } from "drizzle-orm"
-import { z } from "zod"
+import { readableReviewCondition } from "./review-visibility"
+import { timelineCursor, type TimelineCursor } from "./timeline-cursor"
 import { companies } from "@/db/schema/companies"
 import { reviews } from "@/db/schema/reviews"
 import type { MyReviewPage } from "@/lib/my-reviews"
 
 const PAGE_SIZE = 20
-const cursorSchema = z.object({ at: z.iso.datetime(), id: z.uuid() }).strict()
-type Cursor = z.infer<typeof cursorSchema>
 
-export function parseMyReviewCursor(value: string): Cursor | undefined {
-  if (value.length > 240 || !/^[A-Za-z0-9_-]+$/.test(value)) return undefined
-  try {
-    const parsed = cursorSchema.safeParse(JSON.parse(Buffer.from(value, "base64url").toString("utf8")))
-    return parsed.success ? parsed.data : undefined
-  } catch {
-    return undefined
-  }
-}
-
-export async function getMyReviewPage(userId: string, cursor?: Cursor): Promise<MyReviewPage & { totalUseful: number }> {
+export async function getMyReviewPage(userId: string, cursor?: TimelineCursor): Promise<MyReviewPage & { totalUseful: number }> {
   const { db } = await import("@/db/client")
   const rows = await db.select({
     id: reviews.id,
     companyId: reviews.companyId,
     companyName: companies.name,
     title: reviews.title,
+    status: reviews.status,
+    canOpenPublicDetail: sql<boolean>`${readableReviewCondition(db, userId)}`,
     score: reviews.directionScore,
     shortComment: reviews.summary,
     helpful: reviews.usefulCount,
@@ -47,11 +38,12 @@ export async function getMyReviewPage(userId: string, cursor?: Cursor): Promise<
   return {
     reviews: page.map((row) => ({
       id: row.id, companyId: row.companyId, companyName: row.companyName, title: row.title,
+      status: row.status, canOpenPublicDetail: row.canOpenPublicDetail === true,
       score: Number(row.score), shortComment: row.shortComment ?? "", helpful: row.helpful,
       commentCount: row.commentCount, createdAt: new Date(row.createdAt).toISOString(),
     })),
     nextCursor: rows.length > PAGE_SIZE && last
-      ? Buffer.from(JSON.stringify({ at: last.createdAt, id: last.id })).toString("base64url")
+      ? timelineCursor(last.createdAt, last.id)
       : null,
     totalUseful: Number(rows[0]?.totalUseful ?? 0),
   }

@@ -1,55 +1,35 @@
-// 在场原生 App 色彩系统 — 保留 Solid 立体触感。
-// Web 端使用独立的扁平/轻玻璃视觉系统，不在此处复用。
+// Colors describe their role in the interface. Keep foreground pairs together
+// so that selected controls and their labels invert as a unit.
+export const lightPalette = {
+  orbit: "#1149CB", orbitSoft: "#E2EDFF",
+  primary: "#161618", onPrimary: "#FFFFFF",
+  primaryDark: "#202024", primarySoft: "#EDEDF1", primaryForeground: "#19191D",
+  ink: "#111114", inkSoft: "#25252A", textSecondary: "#43434C",
+  muted: "#60616B", mutedLight: "#6E707B",
+  bg: "#F7F7F9", surface: "#FFFFFF", surfaceMuted: "#F4F4F6", surfaceHover: "#EBEBEF",
+  border: "#DADAE0", borderSoft: "#E9E9ED",
+  risk: "#975009", riskForeground: "#854200", riskSoft: "#FFF1D6",
+  danger: "#B91C1C", dangerSoft: "#FFF1F2", gold: "#906014",
+  dark: "#17171A", card: "#FFFFFF", darkSecondary: "#3E3E44", primaryLight: "#F0F0F4",
+}
 
-export const COLORS = {
-  // 品牌色
-  primary: "#19C37D",
-  primaryDark: "#0E8F5F",
-  primarySoft: "#E4F9EF",
-  primaryForeground: "#07563A",
+export type Palette = typeof lightPalette
 
-  // 中性色
-  ink: "#111827",
-  inkSoft: "#1F2937",
-  textSecondary: "#374151",
-  muted: "#6B7280",
-  mutedLight: "#9CA3AF",
+export const darkPalette: Palette = {
+  orbit: "#91C8FF", orbitSoft: "#162E51",
+  primary: "#F6F6F7", onPrimary: "#101012",
+  primaryDark: "#EEEDF1", primarySoft: "#29292F", primaryForeground: "#F7F7FA",
+  ink: "#F6F6F7", inkSoft: "#EAEAF0", textSecondary: "#C4C5CE",
+  muted: "#A1A2AD", mutedLight: "#9697A3",
+  bg: "#090B10", surface: "#11141B", surfaceMuted: "#191D24", surfaceHover: "#212731",
+  border: "#333338", borderSoft: "#27272D",
+  risk: "#FFCA79", riskForeground: "#FFDB97", riskSoft: "#362613",
+  danger: "#FF9C9C", dangerSoft: "#39191D", gold: "#F2C376",
+  dark: "#0A0A0C", card: "#141820", darkSecondary: "#C8C9CE", primaryLight: "#26262A",
+}
 
-  // 背景
-  bg: "#F8FFFB",
-  surface: "#FFFFFF",
-  surfaceMuted: "#F4FCF8",
-  surfaceHover: "#EFFBF5",
-
-  // 边框
-  border: "#D6EEE2",
-  borderSoft: "rgba(214,238,226,0.65)",
-
-  // 语义色
-  risk: "#C76A15",
-  riskForeground: "#92400E",
-  riskSoft: "#FFF1D6",
-  danger: "#DC2626",
-  dangerSoft: "#FEF2F2",
-  gold: "#D4A017",
-
-  // 暗色（用于 dark 按钮 / header）
-  dark: "#111827",
-
-  // 别名（兼容旧代码）
-  card: "#FFFFFF",
-  darkSecondary: "#374151",
-  primaryLight: "#E4F9EF",
-} as const
-
-// Native App surface radii: cards are tactile, buttons remain easy to hit.
 export const RADIUS = {
-  sm: 8,
-  md: 12,
-  lg: 16,
-  xl: 20,
-  "2xl": 24,
-  "3xl": 28,
+  sm: 8, md: 12, lg: 16, xl: 18, "2xl": 20, "3xl": 22,
 } as const
 
 export const PRODUCT = {
@@ -62,48 +42,7 @@ export const PRODUCT = {
   newcomerName: "后来者",
 } as const
 
-// Solid App 立体按钮阴影 (iOS 用 elevation + shadowColor 模拟)
 export const SHADOWS = {
-  buttonPrimary: {
-    shadowColor: "#0E8F5F",
-    shadowOffset: { width: 0, height: 5 },
-    shadowOpacity: 1,
-    shadowRadius: 0,
-    elevation: 6,
-  },
-  buttonSecondary: {
-    shadowColor: "#CCEBDD",
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 1,
-    shadowRadius: 0,
-    elevation: 4,
-  },
-  card: {
-    shadowColor: "#111827",
-    shadowOffset: { width: 0, height: 8 },
-    shadowOpacity: 0.045,
-    shadowRadius: 18,
-    elevation: 6,
-  },
-  cardSubtle: {
-    shadowColor: "#111827",
-    shadowOffset: { width: 0, height: 7 },
-    shadowOpacity: 0.055,
-    shadowRadius: 18,
-    elevation: 5,
-  },
-  iconContainer: {
-    shadowColor: "#0E8F5F",
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.12,
-    shadowRadius: 0,
-    elevation: 3,
-  },
-  hero: {
-    shadowColor: "#111827",
-    shadowOffset: { width: 0, height: 5 },
-    shadowOpacity: 0.03,
-    shadowRadius: 0,
-    elevation: 2,
-  },
+  card: { shadowColor: "#000000", shadowOpacity: 0.06, shadowOffset: { width: 0, height: 3 }, shadowRadius: 12, elevation: 1 },
+  cardSubtle: { shadowColor: "#000000", shadowOpacity: 0.03, shadowOffset: { width: 0, height: 2 }, shadowRadius: 8, elevation: 1 },
 } as const

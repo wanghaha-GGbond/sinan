@@ -1,10 +1,11 @@
 "use client"
 
+import Link from "next/link"
 import { useState, useRef, useSyncExternalStore } from "react"
 import { ArrowLeft, ArrowRight, ArrowUpRight, RotateCcw, Share2 } from "lucide-react"
-import { axes, badgeRows, codes, planets, trait, type Code } from "../../lib/cbti-atlas"
-import { measure, questions } from "../../lib/cbti-test"
-import { planetUrl } from "./planet"
+import { axes, badgeRows, codes, planets, trait, type Code } from "@sinan/shared/src/cbti-atlas"
+import { measure, questions } from "@sinan/shared/src/cbti-test"
+import { planetUrl } from "@sinan/shared/src/cbti-planet"
 import { Match, type Example } from "./match"
 import { Friends, friendFromHash } from "./friends"
 import { Topics } from "./topics"
@@ -68,14 +69,20 @@ export function Atlas({ company, examples }: { company?: string; examples?: Exam
   const button = <button className="orb-action" onClick={start}>{invitation ? "测一测，看看多合拍" : "开始测试"} <ArrowRight size={18}/></button>
   return <div className="orb-atlas" ref={top} tabIndex={-1}>
     <div className="orb-top"><span>在场　/　CBTI</span>
-      {examples ? <span>本地预览 · 0.0.19</span> : <a href={company ? "/company/"+encodeURIComponent(company)+"#cbti" : "/me"}>返回{company ? "公司" : "我的"} <ArrowUpRight size={16}/></a>}
+      {/* Let the browser resolve this fragment. Reusing a cached App Router
+          entry after /company/:id#cbti can otherwise append the hash twice. */}
+      {examples ? <span>本地预览 · 0.0.19</span> : company ? (
+        <a href={`/company/${encodeURIComponent(company)}#cbti`}>返回公司 <ArrowUpRight size={16}/></a>
+      ) : (
+        <Link prefetch={false} href="/me">返回我的 <ArrowUpRight size={16}/></Link>
+      )}
     </div>
     {q && step !== null ? <section className="orb-quiz">
       <div className="orb-row">
         <button onClick={() => go(step ? step - 1 : null)}><ArrowLeft size={17}/>{step ? "上一题" : "返回"}</button>
         <span className="orb-meta">{String(step + 1).padStart(2,"0")} / {questions.length}</span>
       </div>
-      <progress value={step+1} max={questions.length}/>
+      <progress aria-label="答题进度" value={step+1} max={questions.length}/>
       <div key={step} className="orb-enter" aria-live="polite">
         <Planet code={codes[step]}/>
         <h1>{q[2]}</h1>

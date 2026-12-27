@@ -1,3 +1,4 @@
+import { signInWithGuestPost } from "./forum-login-fixture"
 import { fulfillCompanySearch } from "./directory-fixture"
 import { expect, test, type Page } from "@playwright/test"
 
@@ -218,15 +219,18 @@ test("company details highlight the company tab and link back to community", asy
   await fixture(page)
   await page.route("**/api/promise-records?**", route => route.fulfill({ json: { records: [] } }))
   await page.goto("/company/northstar-tech")
-  await expect(page.getByRole("navigation", { name: "主导航" }).getByRole("link", { name: "公司", exact: true })).toHaveAttribute("aria-current", "page")
-  await expect(page.getByRole("navigation", { name: "面包屑" }).getByRole("link", { name: "社区", exact: true })).toHaveAttribute("href", "/community")
+  const compact = await page.evaluate(() => matchMedia("(width < 64rem)").matches)
+  const main = page.getByRole("navigation", { name: compact ? "快捷导航" : "主导航" })
+  await expect(main.getByRole("link", { name: "公司", exact: true })).toHaveAttribute("aria-current", "page")
+  const back = compact ? main : page.getByRole("navigation", { name: "面包屑" })
+  await expect(back.getByRole("link", { name: "社区", exact: true })).toHaveAttribute("href", "/community")
   const sections = page.getByRole("navigation", { name: "公司信息导航" })
   await expect(sections.getByRole("link", { name: "评分", exact: true })).toHaveAttribute("href", "/company/northstar-tech/ratings")
   await expect(sections.getByRole("link", { name: "评价", exact: true })).toHaveAttribute("href", "/company/northstar-tech/reviews")
-  await sections.getByRole("link", { name: "论坛", exact: true }).click()
+  await sections.getByRole("link", { name: "社区", exact: true }).click()
   await expect(page.getByTestId("forum-hub")).toBeVisible()
   await expect(page.getByRole("navigation", { name: "社区板块" })).toHaveCount(0)
-  await expect(sections.getByRole("link", { name: "论坛", exact: true })).toHaveAttribute("aria-current", "page")
+  await expect(sections.getByRole("link", { name: "社区", exact: true })).toHaveAttribute("aria-current", "page")
 })
 
 test("malformed discussion responses have retry feedback, not a blank homepage", async ({ page }) => {
@@ -262,8 +266,16 @@ test("water feedback is transient, keyboard friendly and respects reduced motion
   await bubble.click()
   await page.goto("/community")
   const reviews = page.getByRole("navigation", { name: "社区板块" }).getByText("公司评价")
+  const menu = page.getByRole("button", { name: "社区菜单", exact: true })
+  const compact = await page.evaluate(() => matchMedia("(width < 64rem)").matches)
+  if (compact) await menu.click()
   await reviews.click()
+  if (compact) {
+    await expect(page.getByRole("dialog")).not.toBeVisible()
+    await menu.click()
+  }
   await expect(reviews).toHaveAttribute("aria-current", "page")
+  if (compact) await page.getByRole("button", { name: "关闭菜单" }).click()
   await expect(waves).toHaveCount(0)
   await expect(page.getByRole("banner").getByRole("link", { name: "登录", exact: true })).toHaveAttribute("href", "/login?next=%2Fcommunity%3Fview%3Dreviews")
 })
@@ -297,8 +309,7 @@ test("mobile starters carry the right company across sign-in without publishing 
   await page.waitForURL(/\/login\?next=/)
   const next = new URL(page.url()).searchParams.get("next")!
   expect(decodeURIComponent(next)).not.toContain(content)
-  await page.route("**/api/auth/me", r => r.fulfill({ json: { user: { id: "signed-in", role: "user" } } }))
-  await page.goto(next)
+  await signInWithGuestPost(page, content)
   await expect(page.getByLabel("发帖公司")).toHaveValue(companies[1].id)
   await expect(page.getByLabel("标题", { exact: true })).toHaveValue(question)
   await expect(body).toHaveValue(content)
@@ -370,6 +381,7 @@ test("mobile boards are tappable and delayed company suggestions do not hide the
 })
 
 test("board browsing and inline conversation preserve the mixed feed", async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem("sinan:theme", "light"))
   await fixture(page)
   await page.goto("/")
   const planet = page.getByRole("region", { name: "社区星球" })

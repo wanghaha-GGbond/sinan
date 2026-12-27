@@ -1,4 +1,4 @@
-import { codes, type Code } from "../../lib/cbti-atlas"
+import { codes, type Code } from "./cbti-atlas"
 
 // Each plate has a fixed seed so the atlas, test and exported card use identical art.
 export function planetSvg(code: Code) {

@@ -1,234 +1,128 @@
-import { useEffect, useState } from "react"
-import { Alert, View, Text, StyleSheet, TouchableOpacity, TextInput, ScrollView } from "react-native"
-import { CheckCircle2, Flag, X } from "lucide-react-native"
+import { useEffect, useRef, useState } from "react"
+import { View, Text, StyleSheet, TouchableOpacity, TextInput } from "react-native"
+import { CheckCircle2, ChevronRight, Flag } from "lucide-react-native"
+import { REPORT_REASONS, type ReportReasonId } from "@sinan/shared"
+import { ApiError, SessionChangedError, submitReviewReport, type ReviewListItem } from "../lib/api"
+import { themed, useColors } from "./Appearance"
+import { ReviewActionSheet } from "./ReviewActionSheet"
+import { SolidButton } from "./SolidButton"
 
-import { COLORS, RADIUS } from "../theme"
-import { ApiError, submitReviewReport } from "../lib/api"
-import {
-  REPORT_REASONS,
-  getReportForReviewAsync,
-  submitReportAsync,
-  type ReportReasonId,
-} from "../lib/storage"
-
-export function MobileReportButton({
-  reviewId,
-  mode = "local",
-  onAuthRequired,
-}: {
-  reviewId: string
-  mode?: "local" | "remote"
-  onAuthRequired?: () => void
+export function MobileReportButton({ review, onSessionChanged }: {
+  review: ReviewListItem
+  onSessionChanged: () => void
 }) {
+  const S = useStyles()
+  const colors = useColors()
   const [open, setOpen] = useState(false)
-  const [reason, setReason] = useState<ReportReasonId | "">("")
+  const [submitted, setSubmitted] = useState(false)
+  const [reason, setReason] = useState<ReportReasonId>()
   const [note, setNote] = useState("")
-  const [submittedReason, setSubmittedReason] = useState<ReportReasonId | null>(null)
+  const [error, setError] = useState("")
+  const [busy, setBusy] = useState(false)
+  const active = useRef<symbol | null>(null)
+  const choice = REPORT_REASONS.find(item => item.id === reason)
 
-  useEffect(() => {
-    if (mode === "remote") return
-    let cancelled = false
-    getReportForReviewAsync(reviewId).then((existing) => {
-      if (!cancelled && existing) setSubmittedReason(existing.reason)
-    })
-    return () => {
-      cancelled = true
-    }
-  }, [mode, reviewId])
-
-  if (submittedReason && !open) {
-    const label = REPORT_REASONS.find((r) => r.id === submittedReason)?.label ?? "已举报"
-    return (
-      <View
-        style={S.submitted}
-        accessibilityLabel={`已举报:${label}`}
-        testID={`report-submitted-${reviewId}`}
-      >
-        <CheckCircle2 size={14} color={COLORS.primaryForeground} />
-        <Text style={S.submittedText}>已举报:{label}</Text>
-      </View>
-    )
+  useEffect(() => () => { active.current = null }, [review])
+  function close() {
+    if (active.current) return
+    setOpen(false)
+    setBusy(false)
+    setReason(undefined)
+    setNote("")
+    setError("")
   }
 
-  if (!open) {
-    return (
-      <TouchableOpacity
-        onPress={() => setOpen(true)}
-        activeOpacity={0.85}
-        style={S.trigger}
-        testID={`report-button-${reviewId}`}
-        accessibilityLabel="举报"
-      >
-        <Flag size={14} color={COLORS.riskForeground} />
-        <Text style={S.triggerText}>举报</Text>
-      </TouchableOpacity>
-    )
-  }
-
-  async function handleSubmit() {
-    if (!reason) return
+  async function send() {
+    if (!reason || active.current) return
+    const id = Symbol()
+    active.current = id
+    setBusy(true)
+    setError("")
     try {
-      if (mode === "remote") {
-        await submitReviewReport({ reviewId, reason, note })
-      } else {
-        await submitReportAsync({ reviewId, reason: reason as ReportReasonId, note })
-      }
-      setSubmittedReason(reason as ReportReasonId)
-      setOpen(false)
-      setReason("")
-      setNote("")
-    } catch (error) {
-      if (error instanceof ApiError && error.status === 401) {
-        onAuthRequired?.()
-        setOpen(false)
+      await submitReviewReport({ review, reason, note })
+      if (active.current !== id) return
+      active.current = null
+      close()
+      setSubmitted(true)
+    } catch (cause) {
+      if (active.current !== id) return
+      const status = cause instanceof ApiError ? cause.status : 0
+      if (cause instanceof SessionChangedError || status === 409 || status === 401) {
+        active.current = null
+        close()
+        onSessionChanged()
         return
       }
-      Alert.alert("举报未提交", "当前网络或服务不可用，请稍后重试。")
-      setOpen(false)
+      setError(status === 429 ? "举报过于频繁，请稍后再试。" :
+        status === 404 ? "这条评价已不可用。" : "未能确认举报结果，已保留填写内容。请稍后重试。")
+    } finally {
+      if (active.current === id) {
+        active.current = null
+        setBusy(false)
+      }
     }
   }
 
-  return (
-    <View style={S.form} testID={`report-form-${reviewId}`}>
-      <View style={S.formHeader}>
-        <Text style={S.formTitle}>举报这条评价</Text>
-        <TouchableOpacity
-          onPress={() => setOpen(false)}
-          hitSlop={8}
-          accessibilityLabel="关闭举报"
-        >
-          <X size={16} color={COLORS.muted} />
+  if (submitted) return <View style={S.receipt} testID={`report-submitted-${review.id}`}>
+    <CheckCircle2 size={15} color={colors.primaryForeground} />
+    <Text style={S.receiptText} accessibilityLiveRegion="polite">已收到举报</Text>
+  </View>
+  return <>
+    <TouchableOpacity onPress={() => setOpen(true)} style={S.trigger} testID={`report-button-${review.id}`}
+      accessibilityRole="button" accessibilityLabel="举报">
+      <Flag size={14} color={colors.muted} /><Text style={S.triggerText}>举报</Text>
+    </TouchableOpacity>
+    {open && <ReviewActionSheet title="举报这条评价" closeLabel="关闭举报" onClose={close} busy={busy}>
+      <Text style={S.hint}>不会向评价者透露你的身份。请勿填写姓名、联系方式或其他可识别个人的信息。</Text>
+      {choice ? <>
+        <TouchableOpacity style={S.selected} onPress={() => { setReason(undefined); setError("") }} disabled={busy}
+          accessibilityRole="button" accessibilityLabel={`更改举报原因，当前为${choice.label}`}>
+          <Text style={S.selectedText}>{choice.label}</Text>
+          <Text style={S.change}>更改</Text>
         </TouchableOpacity>
-      </View>
-      <Text style={S.formHint}>
-        在场优先保护匿名与事实表达。明确违规的内容会被下架。
-      </Text>
-      <ScrollView
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        contentContainerStyle={S.reasonScroll}
-      >
-        {REPORT_REASONS.map((option) => {
-          const selected = reason === option.id
-          return (
-            <TouchableOpacity
-              key={option.id}
-              activeOpacity={0.85}
-              onPress={() => setReason(option.id)}
-              style={[S.reasonPill, selected && S.reasonPillSelected]}
-              testID={`report-reason-${reviewId}-${option.id}`}
-            >
-              <Text style={[S.reasonText, selected && S.reasonTextSelected]}>
-                {option.label}
-              </Text>
-            </TouchableOpacity>
-          )
-        })}
-      </ScrollView>
-      <TextInput
-        value={note}
-        onChangeText={setNote}
-        maxLength={200}
-        placeholder="补充说明(选填),不超过 200 字"
-        placeholderTextColor={COLORS.mutedLight}
-        multiline
-        style={S.noteInput}
-      />
-      <View style={S.formActions}>
-        <TouchableOpacity onPress={() => setOpen(false)} activeOpacity={0.85} style={S.btnGhost}>
-          <Text style={S.btnGhostText}>取消</Text>
-        </TouchableOpacity>
-        <TouchableOpacity
-          onPress={handleSubmit}
-          activeOpacity={0.85}
-          disabled={!reason}
-          style={[S.btnPrimary, !reason && S.btnPrimaryDisabled]}
-          testID={`report-submit-${reviewId}`}
-        >
-          <Text style={S.btnPrimaryText}>提交举报</Text>
-        </TouchableOpacity>
-      </View>
-    </View>
-  )
+        <View style={S.field}>
+          <View style={S.caption}>
+            <Text style={S.label}>补充说明（选填）</Text>
+            <Text style={S.hint}>{note.length} / 200</Text>
+          </View>
+          <TextInput value={note} onChangeText={value => { setNote(value); setError("") }} editable={!busy}
+            maxLength={200} accessibilityLabel="补充说明" placeholder="哪些内容需要平台核实？" placeholderTextColor={colors.muted}
+            multiline textAlignVertical="top" style={S.input} />
+        </View>
+        {!!error && <Text accessibilityRole="alert" accessibilityLiveRegion="assertive" style={S.error}>{error}</Text>}
+        <View style={S.actions}>
+          <SolidButton title="取消" disabled={busy} variant="secondary" onPress={close} />
+          <SolidButton title={busy ? "正在提交…" : "提交举报"} disabled={busy} onPress={send}
+            style={{ flex: 1 }} testID={`report-submit-${review.id}`} />
+        </View>
+      </> : <View testID={`report-form-${review.id}`}>
+        {REPORT_REASONS.map(option =>
+          <TouchableOpacity key={option.id} onPress={() => setReason(option.id)} style={S.reason}
+            accessibilityRole="button" accessibilityLabel={option.label} testID={`report-reason-${review.id}-${option.id}`}>
+            <Text style={S.reasonText}>{option.label}</Text>
+            <ChevronRight size={16} color={colors.muted} />
+          </TouchableOpacity>
+        )}
+      </View>}
+    </ReviewActionSheet>}
+  </>
 }
 
-const S = StyleSheet.create({
-  trigger: {
-    minHeight: 44,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-    paddingHorizontal: 12,
-    paddingVertical: 7,
-    borderRadius: 999,
-    backgroundColor: COLORS.riskSoft,
-  },
-  triggerText: { fontSize: 12, fontWeight: "800", color: COLORS.riskForeground },
-  submitted: {
-    minHeight: 44,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-    paddingHorizontal: 12,
-    paddingVertical: 7,
-    borderRadius: 999,
-    backgroundColor: COLORS.primarySoft,
-  },
-  submittedText: { fontSize: 12, fontWeight: "700", color: COLORS.primaryForeground },
-  form: {
-    marginTop: 12,
-    borderRadius: RADIUS.lg,
-    backgroundColor: "#F9FAF7",
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    padding: 14,
-    gap: 10,
-  },
-  formHeader: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-  },
-  formTitle: { fontSize: 14, fontWeight: "800", color: COLORS.ink },
-  formHint: { fontSize: 12, color: COLORS.muted, lineHeight: 18 },
-  reasonScroll: { flexDirection: "row", gap: 8, paddingVertical: 4 },
-  reasonPill: {
-    paddingHorizontal: 12,
-    paddingVertical: 7,
-    borderRadius: 999,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    backgroundColor: "#FFFFFF",
-  },
-  reasonPillSelected: { borderColor: COLORS.risk, backgroundColor: COLORS.riskSoft },
-  reasonText: { fontSize: 12, fontWeight: "700", color: COLORS.inkSoft },
-  reasonTextSelected: { color: COLORS.riskForeground },
-  noteInput: {
-    minHeight: 64,
-    borderRadius: RADIUS.md,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    backgroundColor: "#FFFFFF",
-    padding: 10,
-    fontSize: 13,
-    color: COLORS.ink,
-    textAlignVertical: "top",
-  },
-  formActions: { flexDirection: "row", justifyContent: "flex-end", gap: 8 },
-  btnGhost: {
-    minHeight: 44,
-    paddingHorizontal: 14,
-    paddingVertical: 8,
-    borderRadius: RADIUS.md,
-  },
-  btnGhostText: { fontSize: 13, fontWeight: "700", color: COLORS.muted },
-  btnPrimary: {
-    minHeight: 44,
-    paddingHorizontal: 14,
-    paddingVertical: 8,
-    borderRadius: RADIUS.md,
-    backgroundColor: COLORS.primary,
-  },
-  btnPrimaryDisabled: { backgroundColor: COLORS.mutedLight },
-  btnPrimaryText: { fontSize: 13, fontWeight: "800", color: "#FFFFFF" },
-})
+const useStyles = themed(colors => StyleSheet.create({
+  trigger: { minHeight: 44, flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 10 },
+  triggerText: { color: colors.muted, fontSize: 12, fontWeight: "700" },
+  receipt: { minHeight: 44, flexDirection: "row", alignItems: "center", gap: 6 },
+  receiptText: { fontSize: 12, fontWeight: "700", color: colors.primaryForeground },
+  hint: { color: colors.muted, lineHeight: 20, fontSize: 13 },
+  field: { gap: 8 },
+  caption: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between" },
+  label: { fontSize: 14, fontWeight: "700", color: colors.ink },
+  reason: { minHeight: 48, paddingVertical: 10, flexDirection: "row", gap: 10, alignItems: "center", borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border },
+  reasonText: { flex: 1, color: colors.ink, fontSize: 15, lineHeight: 22, fontWeight: "500" },
+  selected: { minHeight: 48, flexDirection: "row", padding: 12, gap: 12, alignItems: "center", backgroundColor: colors.surfaceHover, borderRadius: 12 },
+  selectedText: { flex: 1, color: colors.ink, fontSize: 14, lineHeight: 21, fontWeight: "700" },
+  change: { fontSize: 13, color: colors.muted, fontWeight: "600" },
+  input: { minHeight: 94, color: colors.ink, borderWidth: 1, borderColor: colors.border, padding: 12, borderRadius: 12, fontSize: 16, lineHeight: 23 },
+  error: { fontSize: 14, lineHeight: 21, color: colors.riskForeground },
+  actions: { flexDirection: "row", gap: 12, alignItems: "center" },
+}))

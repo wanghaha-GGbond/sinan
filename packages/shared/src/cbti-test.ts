@@ -1,4 +1,5 @@
 import { axes, isCode, type Code } from "./cbti-atlas"
+import { isCBTIProfile, isCBTIProgress, workStyleQuestions } from "./work-style"
 
 // axis, first choice votes for the left pole, situation, choices
 export const questions = [
@@ -31,4 +32,11 @@ export function measure(answers: readonly number[]) {
 export function compareTypes(personal: Code, company: Code) {
   const same = axes.map((_, i) => personal[i] === company[i])
   return { same, count: same.filter(Boolean).length, ask: axes.filter((_, i) => !same[i]).map(axis => axis[5]) }
+}
+
+// Compare only a consistent, derived company profile with four published axes.
+// Employee answers and personal quiz answers never share a scoring path.
+export function comparableCompanyCode(profile: unknown, progress: unknown): Code | undefined {
+  if (!isCBTIProgress(progress) || progress.tied || !workStyleQuestions.every(({ key }) => progress.ready[key])) return
+  if (isCBTIProfile(profile) && profile.generatedBy === "derived" && isCode(profile.code)) return profile.code
 }

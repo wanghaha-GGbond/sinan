@@ -4,6 +4,7 @@ import Link from "next/link"
 import { Suspense } from "react"
 import { WaterMotion } from "@/components/ui/water-motion"
 import { withNext } from "@/lib/navigation"
+import { ratingEntry } from "@/lib/rating-navigation"
 import { usePathname, useSearchParams } from "next/navigation"
 import { Building2, MessageCircle, UserRound } from "lucide-react"
 
@@ -33,16 +34,35 @@ function LoginButton({ href }: { href: string }) {
   )
 }
 
+function RatingAuthLinks({ next }: { next: string }) {
+  return <>
+    <LoginButton href={withNext("/login", next)} />
+    <WebButton asChild variant="primary" className="min-h-11"><Link href={withNext("/register", next)}>注册</Link></WebButton>
+  </>
+}
+
+function RatingAuth({ pathname }: { pathname: string }) {
+  const { returnPath } = ratingEntry(pathname, useSearchParams())
+  return <RatingAuthLinks next={returnPath} />
+}
+
+function isAccountEntry(pathname: string) {
+  return ["/login", "/register", "/forgot-password", "/reset-password", "/invite/"].some(path => pathname.startsWith(path))
+}
+
 function MainNav() {
   const pathname = usePathname()
   const { user } = useAuth()
-  if (["/", "/community"].includes(pathname)) return null
-  const isAuthRoute = pathname.startsWith("/login") || pathname.startsWith("/register") || pathname.startsWith("/invite/")
+  if (["/", "/community", "/cbti"].includes(pathname)) return null
+  const isAuthRoute = isAccountEntry(pathname)
+
+  const isRating = /^\/company\/[^/]+\/ratings$/.test(pathname)
+  const next = pathname === "/rate" || pathname === "/me/workplaces" || /^\/company\/[^/]+\/colleagues$/.test(pathname) ? pathname : undefined
 
   return (
     <WebNav
       links={isAuthRoute ? [] : mainNavigation(pathname)}
-      showSearch={!['/', '/community', '/companies', '/search'].includes(pathname)}
+      showSearch={!isAuthRoute && !['/', '/community', '/companies', '/compare', '/search'].includes(pathname)}
       rightSlot={
         <>
           <ThemeToggle />
@@ -53,14 +73,18 @@ function MainNav() {
                 <Link prefetch={false} href="/me">个人主页</Link>
               </WebButton>
             </>
+          ) : isAuthRoute || pathname === "/me" ? null : isRating ? (
+            <Suspense fallback={<RatingAuthLinks next={pathname} />}>
+              <RatingAuth pathname={pathname} />
+            </Suspense>
           ) : (
             <>
               {/^\/(community(?:\/|$)|company\/[^/]+\/community$)/.test(pathname) ? (
                 <Suspense fallback={<LoginButton href={withNext("/login", pathname)} />}>
                   <CommunityLogin pathname={pathname} />
                 </Suspense>
-              ) : <LoginButton href="/login" />}
-              {!isAuthRoute ? <WebButton asChild variant="primary" className="min-h-11"><Link prefetch={false} href="/register">注册</Link></WebButton> : null}
+              ) : <LoginButton href={next ? withNext("/login", next) : "/login"} />}
+              <WebButton asChild variant="primary" className="min-h-11"><Link prefetch={false} href={next ? withNext("/register", next) : "/register"}>注册</Link></WebButton>
             </>
           )}
         </>
@@ -71,7 +95,7 @@ function MainNav() {
 
 function MobileNav() {
   const pathname = usePathname()
-  if (["/login", "/register", "/forgot-password", "/reset-password", "/invite/"].some((path) => pathname.startsWith(path))) return null
+  if (isAccountEntry(pathname)) return null
   const icons = { "/community": MessageCircle, "/companies": Building2, "/me": UserRound }
   const links = mainNavigation(pathname)
   const active = links.findIndex(link => link.active)

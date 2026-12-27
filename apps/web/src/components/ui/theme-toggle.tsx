@@ -16,7 +16,7 @@ import { WebButton } from "./web-button"
  * key directly. Sprint 16 keeps the affordance surface small.
  */
 export function ThemeToggle() {
-  const { resolved, toggle } = useTheme()
+  const { ready, resolved, toggle } = useTheme()
   const isDark = resolved === "dark"
 
   return (
@@ -24,6 +24,7 @@ export function ThemeToggle() {
       type="button"
       variant="quiet"
       size="sm"
+      disabled={!ready}
       onClick={toggle}
       aria-label={isDark ? "切换到浅色模式" : "切换到深色模式"}
       aria-pressed={isDark}
