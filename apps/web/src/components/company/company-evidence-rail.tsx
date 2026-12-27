@@ -5,6 +5,7 @@ import { ArrowUpRight, BrainCircuit, ShieldCheck } from "lucide-react"
 import type { CompanyListItem } from "@/lib/types"
 import { companyRatingSampleCount } from "@/lib/company-rating-samples"
 import { WorkStyleInvite } from "./work-style-invite"
+import { CbtiUnlock } from "./cbti-unlock"
 import { CompanyCbtiAnchor } from "./company-cbti-anchor"
 import { CompanyIdentityFacts } from "./company-identity-facts"
 
@@ -35,7 +36,7 @@ export function CompanyEvidenceRail({ company }: { company: CompanyListItem }) {
           <span className="rounded-full bg-foreground px-3 py-1 font-mono text-xs font-semibold tracking-widest text-background">{company.cbti?.code ?? "CBTI"}</span>
         </div>
         <p className="mt-3 font-medium">{isCode(company.cbti?.code) ? planets[company.cbti.code][2] : company.cbti?.title ?? (progress?.tied ? "意见相持，暂不定型" : "这家公司，做事是什么风格？")}</p>
-        <dl className="mt-3 grid grid-cols-2 gap-2">
+        {company.cbti ? <dl className="mt-3 grid grid-cols-2 gap-2">
           {axes.map(([key, label, options]) => {
             const value = company.cbti?.axes[key]
             return <div key={key} className="rounded-xl bg-card p-3 text-sm">
@@ -44,12 +45,10 @@ export function CompanyEvidenceRail({ company }: { company: CompanyListItem }) {
                 R: "快节奏", S: "稳节奏", P: "重流程", F: "更灵活",
                 G: "重成长", B: "求稳定", C: "团队协作", I: "独立推进",
               })[value] : options}</dd>
-              {!value && <dd className="mt-1 text-xs text-muted-foreground">{progress?.ready[key] ? "样本已足" : "征集中"}</dd>}
             </div>
           })}
-        </dl>
-        <p className="mt-3 text-sm leading-relaxed text-muted-foreground">{company.cbti?.summary ??
-          `每项至少 ${progress?.minimum ?? 5} 人回答，平票暂不定型。只统计已公开的工作方式问卷。`}</p>
+        </dl> : <CbtiUnlock progress={progress} />}
+        {company.cbti && <p className="mt-3 text-sm leading-relaxed text-muted-foreground">{company.cbti.summary}</p>}
         <Link prefetch={false} href={`/submit/review?companyId=${encodeURIComponent(company.id)}&questionnaire=1`}
           className="mt-4 inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-full bg-foreground px-3 text-sm font-semibold text-background">
           补充工作方式问卷 <ArrowUpRight aria-hidden size={15} />

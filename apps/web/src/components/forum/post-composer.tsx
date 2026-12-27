@@ -12,6 +12,7 @@ import { useAuth } from "@/lib/auth-context"
 import { withNext } from "@/lib/navigation"
 import { useUrlSearchParams } from "@/lib/use-url-search-params"
 import { forumCategories, forumCategorySchema, forumPostInput } from "@/lib/forum"
+import { topicTitle } from "@/lib/cbti-topics"
 import { forumFetch, forumBody } from "./forum-client"
 
 const draftSchema = z.object({ title: z.string().max(100), content: z.string().max(3000),
@@ -39,12 +40,18 @@ function ComposerForm({ composerRef, companyId: initialCompanyId, selected, retu
   const submission = useRef<{ signature: string; id: string } | null>(null)
   const [companyId, setCompanyId] = useState(initialCompanyId || draft?.companyId || "")
   const [category, setCategory] = useState<keyof typeof forumCategories>(draft?.category ?? "question")
-  const [title, setTitle] = useState(draft?.title ?? ""), [content, setContent] = useState(draft?.content ?? "")
+  const [title, setTitle] = useState(draft?.title ?? topicTitle(params)), [content, setContent] = useState(draft?.content ?? "")
   const [pending, setPending] = useState<DiscussionStarter>()
   const [folded, setFolded] = useState(false)
   const edited = useRef(Boolean(draft))
   const details = useRef<HTMLDetailsElement>(null)
   const body = useRef<HTMLTextAreaElement>(null)
+  const [fromTopic] = useState(() => Boolean(topicTitle(params)))
+  useEffect(() => {
+    if (!fromTopic) return
+    const frame = requestAnimationFrame(() => details.current?.scrollIntoView({ block: "start", behavior: "instant" }))
+    return () => cancelAnimationFrame(frame)
+  }, [fromTopic])
   const heading = useRef<HTMLInputElement>(null)
   const companySelect = useRef<HTMLSelectElement>(null)
   const choices = selected ? [selected] : picker.data ?? []

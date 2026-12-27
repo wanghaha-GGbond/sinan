@@ -295,3 +295,20 @@ test("mobile notification preview stays on the feed, restores focus and opens a 
   await expect(preview).toBeHidden()
   expect(marked).toEqual(["1"])
 })
+
+test("mobile CBTI topic arrives as a company draft without publishing or leaking answers", async ({ page }) => {
+  await fixture(page)
+  await page.setViewportSize({ width: 375, height: 812 })
+  const writes: string[] = []
+  page.on("request", r=>{if(r.method()==="POST" && r.url().includes("/api/forum/")) writes.push(r.url())})
+  await page.goto("/company/northstar-tech/community?compose=1&cbtiTopic=collaboration#forum-composer")
+  const title = page.getByLabel("标题", {exact:true})
+  await expect(title).toBeInViewport()
+  await expect(title).toHaveValue("一句话能讲清楚的事，为什么还要开会？")
+  await title.fill("周会能不能改成周报？")
+  await expect(page.getByLabel("正文", {exact:true})).toHaveValue("")
+  await expect(page.getByRole("button",{name:"登录并保留草稿"})).toBeVisible()
+  await page.goto("/community?compose=1&cbtiTopic=pace&cbtiTopic=unexpected")
+  await expect(title).toHaveValue("")
+  expect(writes).toEqual([])
+})
