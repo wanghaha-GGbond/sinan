@@ -1,15 +1,15 @@
 import { fulfillCompanySearch } from "./directory-fixture"
 import { expect, test } from "@playwright/test"
 
-test("Zaichang uses Z across navigation and install icons without publishing the slogan", async ({ page, request }) => {
+test("Zaichang uses its people and workplace mark across navigation and install icons without publishing the slogan", async ({ page, request }) => {
   await page.goto("/community?view=companies")
   await expect(page).toHaveTitle("在场")
-  await expect(page.getByRole("link", { name: "返回在场首页" }).locator("img")).toHaveAttribute("src", "/brand-z.svg")
+  await expect(page.getByRole("link", { name: "返回在场首页" }).locator("img")).toHaveAttribute("src", "/brand-orbit.svg")
   await expect(page.locator("body")).not.toContainText("永远在场，永远连接")
   const manifest = await (await request.get("/manifest.webmanifest")).json()
   expect(manifest.name).toBe("在场")
   expect(manifest.icons.every((icon: { src: string }) => icon.src === "/icon.png")).toBe(true)
-  for (const path of ["/icon.png", "/apple-icon.png", "/favicon.ico", "/brand-z.svg"]) {
+  for (const path of ["/icon.png", "/apple-icon.png", "/favicon.ico", "/brand-orbit.svg"]) {
     const response = await request.get(path)
     expect(response.status()).toBe(200)
     expect(response.headers()["content-type"]).toMatch(/^image\//)
@@ -274,37 +274,48 @@ test("failed catalog has a working retry, not fabricated companies", async ({ pa
 })
 
 test("dark theme and reduced motion retain usable directory controls", async ({ page }, testInfo) => {
+  await page.route("**/api/companies/search**", route => fulfillCompanySearch(route, { json: { companies: [
+    { id: "rated", name: "北辰制造", city: "北京", industry: "机械", ratingCount: 8, employeeStars: 4.1 },
+    { id: "empty", name: "北辰实业", city: "北京", industry: "零售", ratingCount: 0, employeeStars: null },
+  ] } }))
   await page.addInitScript(() => localStorage.setItem("sinan:theme", "dark"))
   await page.emulateMedia({ reducedMotion: "reduce" })
   await page.goto("/companies")
   await expect(page.locator("html")).toHaveClass(/dark/)
   const input = page.getByRole("textbox", { name: "搜索公司" })
   await input.fill("北辰")
-  await expect(page.getByRole("link", { name: /查看北辰/ })).toBeVisible()
+  await expect(page.getByRole("link", { name: /查看北辰制造/ })).toContainText("4.1")
+  await expect(page.getByRole("link", { name: /查看北辰实业/ })).toContainText("暂无评分")
   await input.focus()
   await expect(input).toBeFocused()
   await expect(page.getByRole("link", { name: "注册", exact: true })).toBeVisible()
   const contrasts = await page.evaluate(() => {
     const context = document.createElement("canvas").getContext("2d")!
-    const luminance = (color: string) => {
-      context.fillStyle = color
-      context.fillRect(0, 0, 1, 1)
+    const luminance = (layers: string[]) => {
+      context.clearRect(0, 0, 1, 1)
+      for (const color of layers) {
+        context.fillStyle = color
+        context.fillRect(0, 0, 1, 1)
+      }
       const rgb = [...context.getImageData(0, 0, 1, 1).data].slice(0, 3).map((channel) => {
         const c = channel / 255
         return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4
       })
       return rgb[0] * 0.2126 + rgb[1] * 0.7152 + rgb[2] * 0.0722
     }
-    const ratio = (foreground: string, background: string) => {
-      const values = [luminance(foreground), luminance(background)].sort((a, b) => b - a)
+    const ratio = (element: Element) => {
+      // Flat directory rows inherit the page surface. Composite transparent
+      // backgrounds in paint order before measuring text against that surface.
+      const layers = ["white"]
+      for (let el: Element | null = element; el; el = el.parentElement) layers.splice(1, 0, getComputedStyle(el).backgroundColor)
+      const values = [luminance([...layers, getComputedStyle(element).color]), luminance(layers)].sort((a, b) => b - a)
       return (values[0] + 0.05) / (values[1] + 0.05)
     }
-    const card = document.querySelector('[data-testid="company-directory-item"]')!
-    const score = card.querySelector(".tabular-nums")!
-    const register = document.querySelector('a[href="/register"]')!
+    const cards = document.querySelectorAll('[data-testid="company-directory-item"]')
     return [
-      ratio(getComputedStyle(score).color, getComputedStyle(card.closest("article")!).backgroundColor),
-      ratio(getComputedStyle(register).color, getComputedStyle(register).backgroundColor),
+      ratio(document.querySelector('[data-testid="company-directory-item"] .tabular-nums')!),
+      ratio([...cards].find(card => card.textContent?.includes("暂无评分"))!.querySelector("h3 + span")!),
+      ratio(document.querySelector('a[href="/register"]')!),
     ]
   })
   for (const contrast of contrasts) expect(contrast).toBeGreaterThanOrEqual(4.5)

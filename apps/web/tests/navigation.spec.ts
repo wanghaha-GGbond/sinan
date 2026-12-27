@@ -5,18 +5,18 @@ import { isPersonalArea, mainNavigation } from "../src/lib/app-navigation"
 import { isResearchPath, researchIsInternal } from "../src/lib/research-visibility"
 
 test("community, companies and profile have independent navigation", () => {
-  for (const path of ["/me", "/me/skills", "/settings/account", "/pulse"]) {
+  for (const path of ["/me", "/me/workplaces", "/me/skills", "/settings/account", "/pulse"]) {
     expect(isPersonalArea(path)).toBe(true)
     const links = mainNavigation(path)
     expect(links.map(link => link.href)).toEqual(["/community", "/companies", "/me"])
     expect(links.filter(link => link.active).map(link => link.href)).toEqual(["/me"])
   }
-  for (const path of ["/companies", "/rate", "/company/abc", "/company/abc/community", "/company/abc/ratings", "/search", "/submit/review"]) {
+  for (const path of ["/companies", "/compare", "/rate", "/company/abc", "/company/abc/community", "/company/abc/ratings", "/search", "/submit/review"]) {
     expect(mainNavigation(path).filter(link => link.active).map(link => link.href)).toEqual(["/companies"])
   }
   expect(isPersonalArea("/researcher")).toBe(false)
   expect(isPersonalArea("/research")).toBe(false)
-  for (const path of ["/", "/community", "/community/dialogues"]) {
+  for (const path of ["/", "/community", "/community/dialogues", "/company/abc/colleagues"]) {
     expect(mainNavigation(path).filter(link => link.active).map(link => link.href)).toEqual(["/community"])
   }
 })

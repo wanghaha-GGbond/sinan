@@ -2,7 +2,7 @@
 
 import Link from "next/link"
 import { useState } from "react"
-import { ArrowUpRight, ChevronRight, LayoutGrid, Search, X } from "lucide-react"
+import { ArrowUpRight, ChevronRight, Orbit, LayoutGrid, Search, X } from "lucide-react"
 import { CompanyLogo } from "@/components/company/company-logo"
 import { forumCategories, type ForumPost } from "@/lib/forum"
 import { replaceUrlSearchParams } from "@/lib/use-url-search-params"
@@ -17,10 +17,12 @@ type Props = {
   feed: string
   category: string
   embedded: boolean
+  explore: boolean
+  toggle: () => void
   companyHref: (id?: string) => string
 }
 
-export function ForumBoards({ posts, companies, selected, companyId, feed, category, embedded, companyHref }: Props) {
+export function ForumBoards({ posts, companies, selected, companyId, feed, category, embedded, explore, toggle, companyHref }: Props) {
   const [expanded, setExpanded] = useState(false)
   const [search, setSearch] = useState("")
   const picker = useForumCompanies(search, !!search.trim())
@@ -57,6 +59,7 @@ export function ForumBoards({ posts, companies, selected, companyId, feed, categ
           <CompanyLogo company={c} className="board-mark" /><span>{c.shortName || c.name}</span>
         </Link>)}
       </div>
+      <button type="button" className="board-more" aria-label="星球探索" aria-pressed={explore} onClick={toggle}><Orbit size={19} /></button>
       <button type="button" aria-label={expanded ? "收起星球目录" : "展开星球目录"} aria-expanded={expanded}
         aria-controls="board-directory" onClick={() => setExpanded(!expanded)} className="board-more lg:hidden">
         {expanded ? <X size={19}/> : <LayoutGrid size={18}/>}

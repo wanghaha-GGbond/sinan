@@ -46,6 +46,35 @@ test("only a confirmed account deletion clears mobile navigation without reloadi
   await expect(page.getByRole("banner").getByRole("link", { name: "个人主页" })).toHaveCount(0)
 })
 
+test("a mismatched dashboard cannot appear under the current login", async ({ page }) => {
+  await page.route("**/api/auth/me", route => route.fulfill({ json: { user } }))
+  await page.route("**/api/me", route => route.fulfill({ json: {
+    user: { ...user, id: "different", displayName: "另一位用户" },
+    myReviews: [], dailyTasks: [], badges: [],
+  } }))
+  const request = page.waitForRequest(req => new URL(req.url()).pathname === "/api/me")
+  await page.goto("/me")
+  expect((await request).headers()["x-sinan-form-owner"]).toBe(user.id)
+  await expect(page.getByText("账户信息暂时无法加载")).toBeVisible()
+  await expect(page.getByText("另一位用户")).toHaveCount(0)
+})
+
+test("an account change while paging reviews rechecks the session and drops the old profile", async ({ page }) => {
+  let switched = false
+  await page.route("**/api/auth/me", route => route.fulfill({ json: { user: switched ? null : user } }))
+  await dashboard(page, 1, "fixture-cursor")
+  await page.route("**/api/me/reviews?cursor=fixture-cursor", route => {
+    switched = true
+    return route.fulfill({ status: 409, json: { error: "account changed" } })
+  })
+  await page.goto("/me")
+  const request = page.waitForRequest(req => new URL(req.url()).pathname === "/api/me/reviews")
+  await page.getByRole("button", { name: "加载更早评价" }).click()
+  expect((await request).headers()["x-sinan-form-owner"]).toBe(user.id)
+  await expect(page.getByRole("link", { name: "登录 / 注册", exact: true })).toBeVisible()
+  await expect(page.getByTestId("me-my-reviews")).toHaveCount(0)
+})
+
 test("older personal reviews are appended once, and a failed page can be retried", async ({ page }) => {
   await page.route("**/api/auth/me", route => route.fulfill({ json: { user } }))
   await dashboard(page, 1, "fixture-cursor")
@@ -64,6 +93,75 @@ test("older personal reviews are appended once, and a failed page can be retried
   await expect(list.getByText("早期公司", { exact: true })).toHaveCount(1)
   await expect(first).toHaveCount(1)
   await expect(page.getByRole("button", { name: /加载更早评价/ })).toHaveCount(0)
+})
+
+test("personal reviews show titles and only confirmed public versions link to details on either page", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 })
+  const common = { companyId: "same-company", companyName: "同一家公司", score: 8.5, shortComment: "",
+    helpful: 0, commentCount: 2, createdAt: "2026-11-23T00:00:00Z" }
+  const published = { ...common, id: "published", title: "团队协作和项目节奏", status: "visible", canOpenPublicDetail: true }
+  await page.route("**/api/auth/me", route => route.fulfill({ json: { user } }))
+  await page.route("**/api/me", route => route.fulfill({ json: {
+    user, myReviewsNextCursor: "earlier", myReviews: [
+      { ...common, id: "pending", title: "入职第一年的感受", status: "pending_review", canOpenPublicDetail: true },
+      { ...published, shortComment: "  " + published.title + "  " },
+      { ...common, id: "inaccessible", title: "早期评价", status: "visible", canOpenPublicDetail: false },
+    ],
+  } }))
+  await page.route("**/api/me/reviews?cursor=earlier", route => route.fulfill({ json: {
+    nextCursor: null, reviews: [
+      published,
+      { ...common, id: "limited", title: "远程协作经历", shortComment: "不同办公地点的沟通安排", status: "limited_visible", canOpenPublicDetail: true },
+      { ...common, id: "hidden", title: "团队节奏", status: "hidden" },
+      { ...common, id: "rejected", title: "入职流程", status: "rejected" },
+      { ...common, id: "legacy", title: "历史记录" },
+      { ...common, id: "no-permission", title: "其他记录", status: "visible" },
+      { ...common, id: "unknown", companyName: "Company".repeat(12), title: "Title".repeat(20), status: "future", canOpenPublicDetail: true },
+    ],
+  } }))
+  await page.goto("/me#my-reviews")
+  const heading = page.locator("#my-reviews")
+  await expect(heading).toBeInViewport()
+  await expect(heading).toBeFocused()
+  const list = page.getByTestId("me-my-reviews")
+  const item = (title: string) => list.getByRole("article").filter({ has: page.getByRole("heading", { name: title, exact: true }) })
+  await expect(item("入职第一年的感受")).toContainText("待审核")
+  await expect(item("早期评价")).toContainText("公开版暂不可查看")
+  await expect(list.getByText(common.companyName, { exact: true })).toHaveCount(3)
+  await expect(list.getByText(published.title, { exact: true })).toHaveCount(1)
+  await expect(list.getByRole("link")).toHaveAttribute("href", "/company/same-company/reviews/published")
+  await list.getByRole("button", { name: "加载更早评价" }).click()
+  await expect(item("远程协作经历")).toContainText("部分公开")
+  await expect(item("远程协作经历")).toContainText("不同办公地点的沟通安排")
+  await expect(item("远程协作经历").getByRole("link")).toHaveAttribute("href", "/company/same-company/reviews/limited")
+  await expect(item("团队节奏")).toContainText("已隐藏")
+  await expect(item("入职流程")).toContainText("审核未通过")
+  await expect(item("历史记录")).toContainText("状态未知")
+  await expect(list.getByRole("link")).toHaveCount(2)
+  await expect(list).not.toContainText("追问")
+  expect(await list.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true)
+  await page.getByRole("link", { name: "查看长评价", exact: true }).click()
+  await expect(heading).toBeInViewport()
+})
+
+test("signing in from the personal review fragment returns to the loaded section", async ({ page }) => {
+  let signedIn = false
+  await page.route("**/api/auth/me", route => route.fulfill({ json: { user: signedIn ? user : null } }))
+  await page.route("**/api/auth/login", route => {
+    signedIn = true
+    return route.fulfill({ json: { user } })
+  })
+  await dashboard(page, 1)
+  await page.goto("/me#my-reviews")
+  const login = page.getByRole("link", { name: "登录 / 注册", exact: true })
+  await expect(login).toHaveAttribute("href", "/login?next=%2Fme%23my-reviews")
+  await login.click()
+  await page.getByLabel("邮箱", { exact: true }).fill("fixture@example.test")
+  await page.getByLabel("密码", { exact: true }).fill("IsolatedFixture123!")
+  await page.getByRole("button", { name: "登录", exact: true }).click()
+  await expect(page).toHaveURL(/\/me#my-reviews$/)
+  await expect(page.locator("#my-reviews")).toBeInViewport()
+  await expect(page.getByTestId("me-my-reviews").getByRole("heading", { name: "我的真实评价" })).toBeVisible()
 })
 
 for (const failure of ["http", "network", "unconfirmed"]) test(`failed logout keeps the session and supports retry: ${failure}`, async ({ page }) => {
@@ -154,3 +252,44 @@ for (const action of ["login", "register"] as const) test(`a failed ${action} do
     await expect(page.getByRole("button", { name: "退出登录", exact: true })).toBeVisible()
   } finally { release() }
 })
+
+for (const fallback of [false, true]) {
+  test("switching accounts in another tab clears confirmation via " + (fallback ? "storage" : "broadcast"), async ({ context, page }) => {
+    if (fallback) await context.addInitScript(() => Object.defineProperty(window, "BroadcastChannel", { value: undefined }))
+    const other = { ...user, id: "other-viewer", displayName: "另一位成员" }
+    let current = user
+    let verified = 0
+    const sent: string[] = []
+    const login = await context.newPage()
+    await page.route("**/api/auth/me", route => {
+      verified++
+      return route.fulfill({ json: { user: current } })
+    })
+    await page.route("**/api/me/account", route => {
+      sent.push(route.request().headers()["x-sinan-form-owner"])
+      return route.fulfill({ status: 409, json: { error: "模拟请求已拦截" } })
+    })
+    await login.route("**/api/auth/me", route => route.fulfill({ json: { user: current === user ? null : current } }))
+    await login.route("**/api/auth/login", route => {
+      current = other
+      return route.fulfill({ json: { user: other } })
+    })
+    await page.goto("/settings/account")
+    const field = page.locator("#delete-confirmation")
+    await field.fill("DELETE")
+    await login.goto("/login?next=/settings/account")
+    await login.getByLabel("邮箱", { exact: true }).fill("isolated@example.test")
+    await login.getByLabel("密码", { exact: true }).fill("IsolatedFixture123!")
+    await login.getByRole("button", { name: "登录", exact: true }).click()
+    await expect.poll(() => verified).toBe(2)
+    await expect(field).toHaveValue("")
+    const remove = page.getByRole("button", { name: "永久注销账号" })
+    await expect(remove).toBeDisabled()
+    expect(sent).toEqual([])
+    await field.fill("DELETE")
+    await remove.click()
+    await expect(page.getByText("模拟请求已拦截")).toBeVisible()
+    expect(sent).toEqual([other.id])
+    await login.close()
+  })
+}

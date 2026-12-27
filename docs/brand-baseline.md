@@ -1,11 +1,11 @@
 # 在场品牌与 UI 方向
 
-用户确认：2026-10-30（Asia/Shanghai）。这是设计约定，不表示已部署。
+测试版设计约定，未部署至正式版。
 
 - 名称：在场。Web 标题、导航和安装名称统一；iOS 显示名称保持在场。
-- 标识：Z。绿底白色几何 Z，Web 导航、favicon、添加到主屏幕及 iOS 使用同一矢量源。
+- 标识由两侧的办公楼和中间的人形组成，参考宣传片片尾。使用黑白单色造型，界面以蓝色提示交互，金色标识星级。
 - Slogan：永远在场，永远连接。当前仅记录在本规范中，不放进 Web 页面、标题或描述。
-- 源文件：`apps/web/public/brand-z.svg`。执行 `node tools/generate-brand-assets.mjs` 导出各尺寸；iOS 1024px 为无透明通道、无预切圆角的满版图标。
+- 矢量源文件为 `packages/shared/src/brand-mark.ts`，App 导航与分享卡直接使用这组路径。执行 `node tools/generate-brand-assets.mjs` 导出 Web 导航 `brand-orbit.svg`、favicon、主屏幕和 iOS 图标。iOS 使用无透明通道、无预切圆角的满版图标。
 - 保留 `com.sinan.app`、Expo slug、URL scheme 和已有存储键，不为视觉改名破坏已安装应用或登录状态。
 - UI 继续以朋友 PR #6 的公司目录、卡片、详情分区和讨论信息流为视觉方向；当前整合在 PR #7。进一步调整先出预览、验收，再更新正式版本。
 - 保留 10 分制、真实 API、账号与隐私边界；演示社区不因样式采用而对生产开放。

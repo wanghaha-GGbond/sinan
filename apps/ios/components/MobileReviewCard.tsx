@@ -1,10 +1,11 @@
-import { useEffect, useMemo, useState } from "react"
-import { Alert, View, Text, StyleSheet, TouchableOpacity } from "react-native"
+import { reviewRelation } from "@sinan/shared"
+import { useEffect, useMemo, useRef, useState } from "react"
+import { View, Text, StyleSheet, TouchableOpacity } from "react-native"
 import { Link, router } from "expo-router"
 
 import { MobileReview } from "../data"
-import { ApiError, ReviewListItem, setReviewUseful } from "../lib/api"
-import { COLORS } from "../theme"
+import { ApiError, SessionChangedError, ReviewListItem, setReviewUseful } from "../lib/api"
+import { themed } from "./Appearance"
 import { isReviewUsefulAsync, toggleReviewUsefulAsync } from "../lib/storage"
 import { SolidButton } from "./SolidButton"
 import { SolidCard } from "./SolidCard"
@@ -36,6 +37,7 @@ export function MobileReviewCard({
   showDetailLink = true,
   showDiscussionAction = true,
   onBlocked,
+  onSessionChanged,
   onAuthRequired,
 }: {
   review: ReviewCardReview
@@ -44,13 +46,22 @@ export function MobileReviewCard({
   showDetailLink?: boolean
   showDiscussionAction?: boolean
   onBlocked?: () => void
+  onSessionChanged?: () => void
   onAuthRequired?: () => void
 }) {
+  const S = useStyles()
   const remote = isRemoteReview(review)
   const [liked, setLiked] = useState(remote ? Boolean(review.isUsefulByCurrentUser) : false)
   const [likeCount, setLikeCount] = useState(review.usefulCount)
   const [isExpanded, setIsExpanded] = useState(expanded)
   const [busy, setBusy] = useState(false)
+  const [failure, setFailure] = useState("")
+  const pending = useRef<symbol | null>(null)
+  useEffect(() => () => { pending.current = null }, [review])
+  const recheck = () => {
+    if (onSessionChanged) onSessionChanged()
+    else router.replace(`/company/${companyId}`)
+  }
   const normalized = useMemo(() => {
     const content = review.content ?? ""
     if (remote) {
@@ -59,9 +70,9 @@ export function MobileReviewCard({
         content,
         title: review.summary || review.title,
         score: Number(review.directionScore) || 0,
-        employment: review.employmentStatus || "匿名贡献者",
-        role: review.jobTitle || review.authorRole,
-        city: review.city || "",
+        employment: reviewRelation(review.employmentStatus, review.authorRole),
+        role: review.jobTitle?.trim(),
+        city: review.city?.trim(),
         createdAt: formatRemoteDate(review.createdAt),
         verified: Boolean(review.publicAuthor?.verifiedForCompany),
         trustLevel: verification === "L2" ? 2 : verification === "L1" ? 1 : 0,
@@ -104,11 +115,15 @@ export function MobileReviewCard({
   }
 
   async function handleToggleUseful() {
-    if (busy) return
+    if (pending.current) return
+    const id = Symbol()
+    pending.current = id
+    setFailure("")
     setBusy(true)
     try {
       if (remote) {
-        const result = await setReviewUseful(review.id, !liked)
+        const result = await setReviewUseful(review, !liked)
+        if (pending.current !== id) return
         setLiked(result.isUsefulByCurrentUser)
         setLikeCount(result.usefulCount)
       } else {
@@ -117,10 +132,15 @@ export function MobileReviewCard({
         setLikeCount((current) => Math.max(0, current + (next ? 1 : -1)))
       }
     } catch (error) {
-      if (error instanceof ApiError && error.status === 401) requireAuth()
-      else Alert.alert("暂时无法操作", "请检查网络后重试。")
+      if (pending.current !== id) return
+      if (error instanceof SessionChangedError && error.reason === "changed") recheck()
+      else if (error instanceof ApiError && error.status === 401) requireAuth()
+      else setFailure("未能确认标记结果，请稍后重试。")
     } finally {
-      setBusy(false)
+      if (pending.current === id) {
+        pending.current = null
+        setBusy(false)
+      }
     }
   }
 
@@ -130,8 +150,9 @@ export function MobileReviewCard({
         <View style={S.head}>
           <View style={{ flex: 1, minWidth: 0 }}>
             <Text style={S.meta}>
-              匿名评价者 · L{normalized.trustLevel} · {normalized.employment}
-              {normalized.verified ? " · 已验证员工" : ""}
+              匿名评价者 · L{normalized.trustLevel}
+              {normalized.employment && normalized.employment !== "未披露" ? " · " + normalized.employment : ""}
+              {normalized.verified ? " · 身份已核验" : ""}
             </Text>
             <Text style={S.title} numberOfLines={2}>{normalized.title}</Text>
           </View>
@@ -162,7 +183,7 @@ export function MobileReviewCard({
           </View>
         ) : null}
 
-        <Text style={S.footMeta}>{normalized.role}{normalized.city ? ` · ${normalized.city}` : ""} · {normalized.createdAt}</Text>
+        <Text style={S.footMeta}>{[normalized.role, normalized.city, normalized.createdAt].filter(Boolean).join(" · ")}</Text>
 
         <View style={S.actions}>
           <SolidButton
@@ -170,6 +191,7 @@ export function MobileReviewCard({
             variant={liked ? "primary" : "secondary"}
             size="sm"
             disabled={busy}
+            selected={liked}
             onPress={() => void handleToggleUseful()}
             testID={`useful-review-${review.id}`}
           />
@@ -186,25 +208,27 @@ export function MobileReviewCard({
               </TouchableOpacity>
             </Link>
           ) : null}
-          <MobileReportButton reviewId={review.id} mode={remote ? "remote" : "local"} onAuthRequired={requireAuth} />
+          {remote && <MobileReportButton review={review} onSessionChanged={recheck} />}
           {remote ? (
-            <MobileBlockAuthorButton reviewId={review.id} onBlocked={onBlocked} onAuthRequired={requireAuth} />
+            <MobileBlockAuthorButton review={review} onSessionChanged={recheck} onBlocked={onBlocked} onAuthRequired={requireAuth} />
           ) : null}
         </View>
+        {!!failure && <Text accessibilityRole="alert" style={S.failure}>{failure}</Text>}
       </View>
     </SolidCard>
   )
 }
 
-const S = StyleSheet.create({
+const useStyles = themed(COLORS => StyleSheet.create({
   card: { padding: 18 },
   inner: { gap: 13 },
   head: { flexDirection: "row", alignItems: "flex-start", gap: 12 },
   meta: { fontSize: 12, color: COLORS.muted, lineHeight: 18 },
   title: { marginTop: 4, fontSize: 16, fontWeight: "800", lineHeight: 22, color: COLORS.ink },
-  content: { fontSize: 14, lineHeight: 24, color: "#334155" },
+  content: { fontSize: 14, lineHeight: 24, color: COLORS.textSecondary },
   linkText: { fontSize: 13, fontWeight: "800", color: COLORS.primaryDark },
   tags: { flexDirection: "row", flexWrap: "wrap", gap: 7 },
   footMeta: { fontSize: 12, color: COLORS.muted },
-  actions: { flexDirection: "row", flexWrap: "wrap", gap: 10 },
-})
+  actions: { flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 4 },
+  failure: { color: COLORS.riskForeground, fontSize: 14, lineHeight: 20 },
+}))

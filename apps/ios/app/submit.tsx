@@ -1,1054 +1,515 @@
-import { useEffect, useState } from "react"
-import { ActivityIndicator, ScrollView, StyleSheet, Text, TouchableOpacity, View } from "react-native"
-import { router, useLocalSearchParams } from "expo-router"
-import { CheckCircle2, Shield, Sparkles, X } from "lucide-react-native"
-
-import { COLORS, RADIUS, SHADOWS } from "../theme"
-import { getCompany, getSession, searchCompanies, submitReview, type CompanyListItem } from "../lib/api"
-import { SolidButton } from "../components/SolidButton"
-import { SolidCard } from "../components/SolidCard"
+import { useCallback, useContext, useEffect, useRef, useState } from "react"
+import { ActivityIndicator, AppState, BackHandler, Keyboard, Modal, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native"
+import { router, useFocusEffect, useIsFocused, useLocalSearchParams } from "expo-router"
+import { Check, CheckCircle2, ChevronDown, ShieldCheck } from "lucide-react-native"
+import { themed, useColors } from "../components/Appearance"
+import { Action, useDirectoryStyles } from "../components/DirectoryUI"
+import { TabNavigationGuard } from "../lib/tabNavigation"
 import { SolidInput } from "../components/SolidInput"
-import { MetricPill, SolidTopbar, TagPill } from "../components/SinanPrimitives"
+import { SolidTopbar } from "../components/SinanPrimitives"
+import { ApiError, getCompany, getSession, onAccountChange, onExternalSessionChange, SessionChangedError, SessionVerificationError, searchCompanies, submitReview, type CompanyListItem } from "../lib/api"
+import {
+  dimensions, emptyDraft, forgetPausedReview, keepReviewsFor, pauseReview, roles, usePausedReview,
+  type Draft, type Role, type Scores,
+} from "../lib/reviewDraft"
 
-const relations = ["在职员工", "离职员工", "面试者", "实习生", "外包 / 派遣"] as const
-type RelationValue = (typeof relations)[number]
+type GateReason = "expired" | "changed" | "failed"
 
-interface DimensionDef {
-  key: string
-  label: string
-  description: string
-}
-
-const DIMENSIONS: DimensionDef[] = [
-  { key: "salary", label: "薪资兑现", description: "薪资区间、奖金兑现、调薪透明度" },
-  { key: "worklife", label: "工作生活平衡", description: "加班强度与恢复时间" },
-  { key: "management", label: "管理水平", description: "目标、汇报线、绩效反馈是否稳定" },
-  { key: "growth", label: "成长空间", description: "项目复杂度、学习密度、晋升通道" },
-  { key: "culture", label: "团队氛围", description: "同事关系、沟通方式、跨团队协作" },
-  { key: "stability", label: "稳定性", description: "组织调整节奏、HC 稳定性" },
-  { key: "integrity", label: "诚信度", description: "承诺兑现、招聘真实性" },
+const tags = [
+  "成长快", "项目含金量高", "流程清晰", "导师投入", "福利实在", "加班波动",
+  "跨部门成本", "管理混乱", "承诺不一致", "新人友好", "节奏密集", "技术氛围好",
 ]
-
-const QUICK_TAGS = [
-  "成长快", "项目含金量高", "流程清晰", "导师投入", "福利实在",
-  "加班波动", "跨部门成本", "管理混乱", "承诺不一致", "新人友好", "节奏密集", "技术氛围好",
+const checks = [
+  "没有出现真实姓名", "没有出现手机号、邮箱或住址", "没有出现直属领导姓名",
+  "没有上传公司内部文件或截图", "没有泄露商业秘密或客户信息", "内容基于我的真实经历或合理主观感受",
 ]
-
-interface FormState {
-  relation: RelationValue
-  role: string
-  directionScore: number
-  dimensions: Record<string, number>
-  shortComment: string
-  content: string
-  tags: string[]
-  salaryRange: string
-  safetyChecked: boolean
-  safetyItems: boolean[]
+const steps = ["公司与身份", "工作评分", "真实体验", "发布前确认"]
+function messageFor(error: unknown) {
+  if (error instanceof ApiError) {
+    if (error.status === 403 || error.status === 404) return "该公司目前无法评价，请返回第一步确认公司。"
+    if (error.status === 400) return "请检查短评、正文和岗位，去掉个人信息或不适合公开的内容。"
+    if (error.status === 429) return "提交过于频繁，请稍后再试。内容暂留在本页。"
+    if (/[一-鿿]/.test(error.message)) return error.message
+  }
+  return "评价提交失败，请检查网络后重试。"
 }
 
-const SAFETY_ITEMS = [
-  "没有出现真实姓名",
-  "没有出现手机号 / 邮箱 / 住址",
-  "没有出现直属领导姓名",
-  "没有上传公司内部文件 / 截图",
-  "没有泄露商业秘密 / 客户信息",
-  "内容基于我的真实经历或合理主观感受",
-]
-
-const INITIAL_DIMENSIONS: Record<string, number> = {
-  salary: 7,
-  worklife: 6,
-  management: 7,
-  growth: 7,
-  culture: 7,
-  stability: 7,
-  integrity: 7,
-}
-
-const INITIAL_FORM: FormState = {
-  relation: "离职员工",
-  role: "",
-  directionScore: 7,
-  dimensions: INITIAL_DIMENSIONS,
-  shortComment: "",
-  content: "",
-  tags: [],
-  salaryRange: "",
-  safetyChecked: false,
-  safetyItems: SAFETY_ITEMS.map(() => false),
-}
-
-interface StepDef {
-  key: "company" | "scores" | "short" | "content" | "tags" | "review" | "success"
-  title: string
-  description: string
-}
-
-const STEPS: StepDef[] = [
-  { key: "company", title: "选择公司与身份", description: "公司名 + 你的身份 + 岗位" },
-  { key: "scores", title: "方向评分", description: "综合方向分 + 7 维度评分" },
-  { key: "short", title: "一句话短评", description: "用一句话告诉后来者:适合谁 / 不适合谁" },
-  { key: "content", title: "真实体验", description: "写事实、流程、风险点" },
-  { key: "tags", title: "标签 + 薪资", description: "勾选印象标签,补充薪资区间(可跳)" },
-  { key: "review", title: "匿名安全检查", description: "发布前最后过一遍" },
-]
-
-type SubmitRouteParams = {
-  companyId?: string
-  companyName?: string
-  mode?: string
-  name?: string
-}
-
-function buildSubmitPath(params: SubmitRouteParams): string {
-  const query = Object.entries(params)
-    .filter((entry): entry is [string, string] => typeof entry[1] === "string" && entry[1].length > 0)
-    .map(([key, value]) => `${encodeURIComponent(key)}=${encodeURIComponent(value)}`)
-    .join("&")
-  return `/submit${query ? `?${query}` : ""}`
+function backFromReview() {
+  if (router.canGoBack()) router.back()
+  else router.replace("/me")
 }
 
 export default function SubmitScreen() {
-  const params = useLocalSearchParams<SubmitRouteParams>()
-  const [authState, setAuthState] = useState<"checking" | "authenticated" | "unauthenticated">("checking")
-  const nextPath = buildSubmitPath(params)
-
-  useEffect(() => {
-    let active = true
-    getSession()
-      .then((user) => { if (active) setAuthState(user ? "authenticated" : "unauthenticated") })
-      .catch(() => { if (active) setAuthState("unauthenticated") })
-    return () => { active = false }
-  }, [])
-
-  useEffect(() => {
-    if (authState === "unauthenticated") {
-      router.replace({ pathname: "/login", params: { next: nextPath } })
-    }
-  }, [authState, nextPath])
-
-  if (authState !== "authenticated") {
-    return (
-      <View style={S.authGate}>
-        <ActivityIndicator color={COLORS.primary} />
-        <Text style={S.authGateText}>{authState === "checking" ? "正在确认登录状态…" : "正在前往登录…"}</Text>
-      </View>
-    )
+  const S = useDirectoryStyles()
+  const colors = useColors()
+  const params = useLocalSearchParams<{ companyId?: string; name?: string; companyName?: string }>()
+  const companyId = typeof params.companyId === "string" ? params.companyId : ""
+  const initialQuery = params.name || params.companyName || ""
+  const next = companyId ? "/submit?companyId=" + encodeURIComponent(companyId) : "/submit"
+  const [gate, setGate] = useState<"checking" | "ready" | "failed">("checking")
+  const [owner, setOwner] = useState<string>()
+  const leaveReceipt = useCallback(() => setOwner(undefined), [])
+  const lastOwner = useRef<string | undefined>(undefined)
+  const [notice, setNotice] = useState("")
+  const [notVerified, setNotVerified] = useState(false)
+  const [retry, setRetry] = useState(0)
+  function recheck(reason?: GateReason) {
+    setNotVerified(reason === "failed")
+    if (reason === "failed") { setGate("failed"); return }
+    setGate("checking")
+    if (reason === "expired") {
+      router.replace({ pathname: "/login", params: { next } })
+    } else setRetry(n => n + 1)
   }
 
-  return <SubmitFormScreen />
+  // Keep a brief grace period for an expired session. An explicit sign-out
+  // removes the editor straight away, even if the tab is not on screen.
+  useEffect(() => onAccountChange(id => {
+    if (id === null || (lastOwner.current && lastOwner.current !== id)) {
+      if (!id) lastOwner.current = undefined
+      setOwner(undefined)
+      setGate("checking")
+    }
+  }), [])
+  useEffect(() => {
+    if (!owner || gate === "ready") return
+    const timer = setTimeout(() => setOwner(undefined), 15 * 60_000)
+    return () => clearTimeout(timer)
+  }, [owner, gate])
+
+  // Tabs remain mounted when a user leaves to change accounts. Hide the form on
+  // blur, then reveal the in-memory draft only after verifying the same owner.
+  useFocusEffect(useCallback(() => {
+    let revision = 0
+    const check = async () => {
+      const current = ++revision
+      setGate("checking")
+      try {
+        const user = await getSession()
+        if (current !== revision) return
+        if (!user) {
+          router.replace({ pathname: "/login", params: { next } })
+          return
+        }
+        keepReviewsFor(user.id)
+        if (lastOwner.current && lastOwner.current !== user.id) setNotice("账号已切换，未提交的上一份评价已清除。")
+        lastOwner.current = user.id
+        setOwner(user.id)
+        setGate("ready")
+      } catch {
+        if (current === revision) setGate("failed")
+      }
+    }
+    void check()
+    const subscription = AppState.addEventListener("change", state => {
+      if (state === "active") void check()
+      else if (state === "background") { ++revision; setGate("checking") }
+    })
+    const unsubscribe = onExternalSessionChange(check)
+    return () => {
+      ++revision
+      setGate("checking")
+      subscription.remove()
+      unsubscribe()
+    }
+  }, [next, retry]))
+
+  return <View style={S.screen}>
+    {gate !== "ready" && <>
+      <SolidTopbar title="写匿名评价" back />
+      <View style={S.body}>
+        {gate === "failed" ? <>
+          <Text accessibilityRole="alert" style={S.error}>{notVerified ? "本次评价尚未提交。请检查网络，重新确认账号后继续。" : "暂时无法确认登录状态，请检查网络。"}</Text>
+          <Action label="重新加载" onPress={() => recheck()} />
+        </> : <ActivityIndicator color={colors.muted} accessibilityLabel="正在确认登录状态" />}
+      </View>
+    </>}
+    {gate === "ready" && !!notice && <View style={[S.row, S.panel]}>
+      <Text style={[S.text, { flex: 1 }]} accessibilityRole="alert">{notice}</Text>
+      <Action label="知道了" onPress={() => setNotice("")} />
+    </View>}
+    {owner && <ReviewForm key={JSON.stringify([owner, companyId, initialQuery])} owner={owner}
+      companyId={companyId} initialQuery={initialQuery} active={gate === "ready"} recheck={recheck} leaveReceipt={leaveReceipt} />}
+  </View>
 }
 
-function SubmitFormScreen() {
-  const params = useLocalSearchParams<SubmitRouteParams>()
-  const addCompanyMode = params.mode === "add-company"
-  const initialQuery = params.name ?? params.companyName ?? ""
-
-  const [stepIndex, setStepIndex] = useState(0)
-  const [companyQuery, setCompanyQuery] = useState(initialQuery)
-  const [selectedCompany, setSelectedCompany] = useState<CompanyListItem | null>(null)
-  const [addingCompany, setAddingCompany] = useState(addCompanyMode)
-  const [newCompanyCity, setNewCompanyCity] = useState("")
-  const [newCompanyIndustry, setNewCompanyIndustry] = useState("")
-  const [form, setForm] = useState<FormState>(INITIAL_FORM)
-  const [submitted, setSubmitted] = useState(false)
-  const [submitError, setSubmitError] = useState("")
-  const [submitting, setSubmitting] = useState(false)
-  const [matchedCompanies, setMatchedCompanies] = useState<CompanyListItem[]>([])
+function ReviewForm({ owner, companyId, initialQuery, active, recheck, leaveReceipt }: {
+  owner: string; companyId: string; initialQuery: string; active: boolean; recheck: (reason: GateReason) => void
+  leaveReceipt: () => void
+}) {
+  const S = useDirectoryStyles()
+  const styles = useStyles()
+  const colors = useColors()
+  const scroll = useRef<ScrollView>(null)
+  const locked = useRef(false)
+  const [step, setStep] = useState(0)
+  const [query, setQuery] = useState(initialQuery)
+  const [target, setTarget] = useState(companyId)
+  const [company, setCompany] = useState<CompanyListItem>()
+  const [results, setResults] = useState<CompanyListItem[]>()
+  const [searchError, setSearchError] = useState(false)
+  const [retry, setRetry] = useState(0)
+  const [changing, setChanging] = useState(false)
+  const [draft, setDraft] = useState(emptyDraft)
+  const [checked, setChecked] = useState<boolean[]>([])
+  const [error, setError] = useState("")
+  const [busy, setBusy] = useState(false)
+  const [sent, setSent] = useState(false)
+  const focused = useIsFocused()
+  // Tabs retain the editor even after replace(). Discard a completed form on
+  // navigation only. Session checks and backgrounding must not drop a draft.
+  useEffect(() => {
+    if (sent && !focused) leaveReceipt()
+  }, [sent, focused, leaveReceipt])
+  const guard = useContext(TabNavigationGuard)
+  const [departure, setDeparture] = useState<{ navigate: () => void }>()
+  const [restoring, setRestoring] = useState(false)
+  const [discarding, setDiscarding] = useState(false)
+  const paused = usePausedReview(active ? owner : undefined)
+  const offered = paused && !query && !company && !target ? paused
+    : paused && (company?.id ?? target) === paused.companyId && draft === emptyDraft ? paused : undefined
+  const live = useRef(0)
+  useEffect(() => {
+    if (!active) {
+      setRestoring(false)
+      setDeparture(undefined)
+      setDiscarding(false)
+    }
+    return () => { live.current++ }
+  }, [active])
+  const { role, jobTitle, score, scores, content, title, salary } = draft
+  const ready = company?.reviewStatus === "reviewable" && role !== undefined
+  const validText = title.trim().length >= 2 && content.trim().length >= 20
+  const safe = checks.every((_, i) => checked[i])
+  const canContinue = [ready, score !== undefined, validText, safe][step]
 
   useEffect(() => {
-    let active = true
-    const timer = setTimeout(() => {
-      searchCompanies(companyQuery).then((items) => { if (active) setMatchedCompanies(items.slice(0, 4)) }).catch(() => { if (active) setMatchedCompanies([]) })
-    }, 250)
-    return () => { active = false; clearTimeout(timer) }
-  }, [companyQuery])
+    if (!active || company) return
+    let live = true
+    setSearchError(false)
+    setResults(undefined)
+    const timer = setTimeout(async () => {
+      try {
+        if (target) {
+          const item = await getCompany(target)
+          if (live) setCompany(item)
+        } else {
+          const items = await searchCompanies(query)
+          if (live) setResults(items.slice(0, query.trim() ? 8 : 4))
+        }
+      } catch { if (live) setSearchError(true) }
+    }, target || !query.trim() ? 0 : 280)
+    return () => { live = false; clearTimeout(timer) }
+  }, [target, company, query, retry, active])
 
-  useEffect(() => {
-    let active = true
-    if (!params.companyId) return
-    getCompany(params.companyId).then((company) => {
-      if (!active) return
-      setSelectedCompany(company)
-      setCompanyQuery(company.name)
-    }).catch(() => {})
-    return () => { active = false }
-  }, [params.companyId])
-  const totalSteps = STEPS.length
-  const progress = Math.round(((stepIndex + 1) / totalSteps) * 100)
-  const step = STEPS[stepIndex]
-
-  function canGoNext(): boolean {
-    if (step.key === "company") {
-      return Boolean(selectedCompany && form.role.trim())
-    }
-    if (step.key === "scores") {
-      return form.directionScore >= 0
-    }
-    if (step.key === "short") {
-      return form.shortComment.trim().length >= 6
-    }
-    if (step.key === "content") {
-      return form.content.trim().length >= 30
-    }
-    if (step.key === "tags") return true
-    if (step.key === "review") return form.safetyChecked
-    return false
+  function update(values: Partial<Draft>) {
+    setDraft(current => ({ ...current, ...values }))
+    setChecked([])
+    setError("")
   }
-
-  function setDimension(key: string, value: number) {
-    setForm((current) => ({ ...current, dimensions: { ...current.dimensions, [key]: value } }))
+  function go(index: number) {
+    Keyboard.dismiss()
+    setStep(index)
+    setError("")
+    scroll.current?.scrollTo({ y: 0, animated: false })
   }
-
-  function toggleTag(tag: string) {
-    setForm((current) => {
-      const next = current.tags.includes(tag)
-        ? current.tags.filter((t) => t !== tag)
-        : [...current.tags, tag]
-      return { ...current, tags: next }
+  function changeCompany() {
+    setQuery("")
+    setTarget("")
+    setResults(undefined)
+    setCompany(undefined)
+    setChanging(false)
+    setDraft(emptyDraft)
+    setChecked([])
+    setSent(false)
+    go(0)
+  }
+  const dirty = draft !== emptyDraft
+  const requestExit = useCallback((navigate: () => void) => {
+    if (busy || restoring) return
+    Keyboard.dismiss()
+    if (dirty) setDeparture({ navigate })
+    else navigate()
+  }, [dirty, busy, restoring])
+  useFocusEffect(useCallback(() => {
+    if (!active || sent || !guard || !(dirty || busy || restoring)) return
+    guard.current = requestExit
+    const back = BackHandler.addEventListener("hardwareBackPress", () => {
+      requestExit(backFromReview)
+      return true
     })
+    return () => {
+      if (guard.current === requestExit) guard.current = null
+      back.remove()
+    }
+  }, [active, sent, guard, dirty, busy, restoring, requestExit]))
+
+  function leave(keep: boolean) {
+    if (keep && company) {
+      pauseReview({ owner, companyId: company.id, companyName: company.name, step, draft })
+    }
+    setDeparture(undefined)
+    changeCompany()
+    setTarget(companyId)
+    departure?.navigate()
   }
 
-  function setSafetyItem(index: number, value: boolean) {
-    setForm((current) => {
-      const items = [...current.safetyItems]
-      items[index] = value
-      return { ...current, safetyItems: items, safetyChecked: value ? current.safetyChecked : current.safetyChecked }
-    })
+  async function resume() {
+    if (!offered || restoring) return
+    const revision = live.current
+    setRestoring(true)
+    setError("")
+    try {
+      const [session, current] = await Promise.all([getSession(), getCompany(offered.companyId)])
+      if (revision !== live.current) return
+      if (!session) return recheck("expired")
+      if (session.id !== owner) return recheck("changed")
+      if (offered.expires <= Date.now()) return setError("草稿已过期，请重新填写。")
+      if (current.id !== offered.companyId || current.reviewStatus !== "reviewable") {
+        return setError("暂时无法评价这家公司，草稿仍在。")
+      }
+      setCompany(current)
+      setTarget(current.id)
+      update(offered.draft)
+      go(offered.step)
+      forgetPausedReview()
+    } catch {
+      if (revision === live.current) setError("暂时无法恢复，请检查网络后重试。")
+    } finally {
+      if (revision === live.current) setRestoring(false)
+    }
   }
 
-  async function handleSubmit() {
-    if (!selectedCompany) return
-    setSubmitting(true)
-    setSubmitError("")
-    const roleMap: Record<RelationValue, string> = {
-      "在职员工": "current_employee", "离职员工": "former_employee", "面试者": "interviewee", "实习生": "intern", "外包 / 派遣": "contractor",
+  async function send() {
+    if (locked.current || !company || !ready || !role || score === undefined || !validText || !safe) return
+    const revision = live.current
+    locked.current = true
+    setBusy(true)
+    setError("")
+    const ratingDimensions: Parameters<typeof submitReview>[0]["ratingDimensions"] = {}
+    for (const [key, , metric] of dimensions) {
+      const value = scores[key]
+      if (metric && value !== undefined) ratingDimensions[metric] = Math.max(1, Math.round(value / 2))
     }
     try {
       await submitReview({
-        companyId: selectedCompany.id,
-        authorRole: roleMap[form.relation],
-        title: form.shortComment.trim(),
-        content: form.content.trim(),
-        directionScore: form.directionScore,
-        jobTitle: form.role.trim(),
-        city: selectedCompany.city,
-        employmentStatus: form.relation,
-        recommendToJoin: form.directionScore >= 7,
-        ratingDimensions: {
-          pay_worth: Math.max(1, Math.min(5, Math.round(form.dimensions.salary / 2))),
-          growth: Math.max(1, Math.min(5, Math.round(form.dimensions.growth / 2))),
-          leader: Math.max(1, Math.min(5, Math.round(form.dimensions.management / 2))),
-          overtime_truth: Math.max(1, Math.min(5, Math.round(form.dimensions.worklife / 2))),
-          promise_delivery: Math.max(1, Math.min(5, Math.round(form.dimensions.integrity / 2))),
-        },
-        questionnaire: {
-          tags: form.tags,
-          salaryRange: form.salaryRange.trim() || null,
-          // Keep the native payload identical to the Web questionnaire
-          // contract. The server and company profile algorithm read these
-          // fields at the top level.
-          salaryScore: form.dimensions.salary,
-          growthScore: form.dimensions.growth,
-          workLifeBalanceScore: form.dimensions.worklife,
-          managementClarityScore: form.dimensions.management,
-          collaborationScore: form.dimensions.culture,
-          stabilityScore: form.dimensions.stability,
-          integrityScore: form.dimensions.integrity,
-        },
-      })
-      setSubmitted(true)
+        companyId: company.id, authorRole: roles[role], title: title.trim(), content: content.trim(),
+        directionScore: score, jobTitle: jobTitle.trim(), city: company.city, employmentStatus: role,
+        recommendToJoin: score >= 7, ratingDimensions,
+        questionnaire: { ...scores, tags: draft.tags, salaryRange: salary.trim() || null },
+      }, owner)
+      setSent(true)
+      setDraft(emptyDraft)
+      setChecked([])
     } catch (cause) {
-      setSubmitError(cause instanceof Error ? cause.message : "评价提交失败")
+      if (cause instanceof SessionChangedError || cause instanceof SessionVerificationError) {
+        setError("本次评价尚未提交，请确认内容后重试。")
+        if (live.current === revision) recheck(cause instanceof SessionVerificationError ? "failed" : cause.reason)
+      } else setError(messageFor(cause))
     } finally {
-      setSubmitting(false)
+      locked.current = false
+      setBusy(false)
     }
   }
-
-  function resetForm() {
-    setForm(INITIAL_FORM)
-    setStepIndex(0)
-    setSubmitted(false)
-  }
-
-  // ── Success state ──────────────────────────────────────────────────────
-  if (submitted) {
-    return (
-      <ScrollView style={S.container} contentContainerStyle={S.successWrap}>
-        <SolidTopbar back title="已提交" subtitle="等待审核" />
-        <SolidCard variant="elevated" style={S.successCard}>
-          <View style={S.successIcon}>
-            <Sparkles size={24} color={COLORS.primaryForeground} />
-          </View>
-          <Text style={S.successTitle}>评价已进入匿名预览</Text>
-          <Text style={S.successText}>
-            你的评价会在审核后展示。正式版本会先完成匿名保护和真实性校验,再进入公开样本。
-          </Text>
-          <View style={S.rewardGrid}>
-            {["方向值 +20", "连续点灯 +1", "在场徽章进度 +1"].map((item) => (
-              <View key={item} style={S.rewardPill}>
-                <Text style={S.rewardText}>{item}</Text>
-              </View>
-            ))}
-          </View>
-          <View style={S.successActions}>
-            <SolidButton title="返回推荐" variant="primary" size="lg" onPress={() => router.push("/")} />
-            <SolidButton title="再写一条" variant="secondary" size="lg" onPress={resetForm} />
-          </View>
-        </SolidCard>
-
-        <SolidCard variant="subtle" style={S.verifyCard}>
-          <View style={S.verifyHead}>
-            <Shield size={16} color={COLORS.primary} />
-            <Text style={S.sectionTitle}>匿名真实性校验</Text>
-          </View>
-          <Text style={S.helperText}>你可以继续补充身份凭证(在职邮件、offer 截图等),凭证只用于匿名校验,不向公司端开放。</Text>
-          <View style={S.inlineButtons}>
-            <SolidButton title="稍后补充" variant="secondary" size="sm" />
-            <SolidButton title="立即验证" variant="primary" size="sm" />
-          </View>
-        </SolidCard>
-      </ScrollView>
-    )
-  }
-
-  // ── Form state ─────────────────────────────────────────────────────────
-  return (
-    <ScrollView style={S.container} contentContainerStyle={S.content}>
-      <SolidTopbar
-        back
-        title={addCompanyMode ? "添加未收录公司" : "发布评价"}
-        subtitle={`${stepIndex + 1} / ${totalSteps} · ${step.title}`}
-      />
-
-      {/* Progress strip */}
-      <View style={S.progressCard}>
-        <View style={S.formHead}>
-          <View style={{ flex: 1 }}>
-            <Text style={S.formTitle}>{step.title}</Text>
-            <Text style={S.helperText}>{step.description}</Text>
-          </View>
-          <Text style={S.stepCount}>{Math.round(progress)}%</Text>
-        </View>
-        <View style={S.progressTrack}>
-          <View style={[S.progressFill, { width: `${progress}%` }]} />
-        </View>
-        {/* step pill row */}
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={S.stepPillRow}
-          style={S.stepPillScroll}
-        >
-          {STEPS.map((entry, index) => {
-            const isCurrent = index === stepIndex
-            const isDone = index < stepIndex
-            return (
-              <TouchableOpacity
-                key={entry.key}
-                activeOpacity={0.85}
-                onPress={() => setStepIndex(index)}
-                style={[S.stepPill, isCurrent && S.stepPillCurrent, isDone && S.stepPillDone]}
-                testID={`submit-step-${entry.key}`}
-              >
-                {isDone ? (
-                  <CheckCircle2 size={12} color="#FFFFFF" />
-                ) : (
-                  <Text style={[S.stepPillIndex, isCurrent && S.stepPillIndexCurrent]}>
-                    {index + 1}
-                  </Text>
-                )}
-                <Text style={[S.stepPillLabel, isCurrent && S.stepPillLabelCurrent, isDone && S.stepPillLabelDone]}>
-                  {entry.title}
-                </Text>
-              </TouchableOpacity>
-            )
-          })}
+  if (!active) return null
+  if (sent && company) return <>
+    <SolidTopbar back title="匿名评价" />
+    <ScrollView contentContainerStyle={S.body}>
+      <CheckCircle2 color={colors.primary} size={38} />
+      <Text accessibilityRole="header" style={S.title}>评价已提交，等待审核</Text>
+      <Text style={S.text}>你对{company.name}的评价通过审核后才会公开。</Text>
+      <Action label="查看公司" active onPress={() => router.replace(`/company/${company.id}`)} />
+      <Action label="查看我的长评价" onPress={() => router.replace("/me/reviews")} />
+      <Action label="评价其他公司" onPress={changeCompany} />
+    </ScrollView>
+  </>
+  return <>
+    <SolidTopbar title="写匿名评价" back onBack={() => requestExit(backFromReview)} right={<Text style={S.meta}>第 {step + 1} / {steps.length} 步</Text>} />
+    <Modal transparent visible={!!departure} animationType="fade" onRequestClose={() => setDeparture(undefined)}>
+      <View style={styles.veil}>
+        <ScrollView style={styles.leaveSheet} contentContainerStyle={{ padding: 20, gap: 14 }}>
+          <Text accessibilityRole="header" style={S.name}>这份评价还没提交</Text>
+          <Text style={S.text}>暂存后，15 分钟内可从「我的」继续写。草稿只保留在本次打开的应用里，刷新、关闭或退出账号会清除。</Text>
+          {paused && paused.companyId !== company?.id && <Text style={S.emphasis}>暂存将替换之前的草稿。</Text>}
+          <Action active label="暂存并离开" onPress={() => leave(true)} />
+          <Action label="继续填写" onPress={() => setDeparture(undefined)} />
+          <Action label="放弃并离开" onPress={() => leave(false)} />
         </ScrollView>
       </View>
-
-      {/* Step body */}
-      <SolidCard variant="default" style={S.formCard}>
-        {step.key === "company" ? (
-          <CompanyStep
-            companyQuery={companyQuery}
-            setCompanyQuery={setCompanyQuery}
-            matchedCompanies={matchedCompanies}
-            selectedCompany={selectedCompany}
-            onSelectCompany={setSelectedCompany}
-            addingCompany={addingCompany}
-            setAddingCompany={setAddingCompany}
-            newCompanyCity={newCompanyCity}
-            setNewCompanyCity={setNewCompanyCity}
-            newCompanyIndustry={newCompanyIndustry}
-            setNewCompanyIndustry={setNewCompanyIndustry}
-            role={form.role}
-            setRole={(value) => setForm((c) => ({ ...c, role: value }))}
-            relation={form.relation}
-            setRelation={(value) => setForm((c) => ({ ...c, relation: value }))}
-          />
-        ) : null}
-
-        {step.key === "scores" ? (
-          <ScoresStep
-            directionScore={form.directionScore}
-            setDirectionScore={(value) => setForm((c) => ({ ...c, directionScore: value }))}
-            dimensions={form.dimensions}
-            setDimension={setDimension}
-            interviewDifficulty={
-              // kept in local state for back-compat — but not surfaced
-              INITIAL_FORM.directionScore
-            }
-            salaryRange={form.salaryRange}
-            setSalaryRange={(value) => setForm((c) => ({ ...c, salaryRange: value }))}
-          />
-        ) : null}
-
-        {step.key === "short" ? (
-          <ShortCommentStep
-            value={form.shortComment}
-            onChange={(value) => setForm((c) => ({ ...c, shortComment: value }))}
-          />
-        ) : null}
-
-        {step.key === "content" ? (
-          <ContentStep
-            value={form.content}
-            onChange={(value) => setForm((c) => ({ ...c, content: value }))}
-          />
-        ) : null}
-
-        {step.key === "tags" ? (
-          <TagsStep
-            tags={form.tags}
-            onToggle={toggleTag}
-            salaryRange={form.salaryRange}
-            onSalaryChange={(value) => setForm((c) => ({ ...c, salaryRange: value }))}
-          />
-        ) : null}
-
-        {step.key === "review" ? (
-          <ReviewStep
-            summary={{
-              company: selectedCompany?.name,
-              role: form.role,
-              relation: form.relation,
-              directionScore: form.directionScore,
-              shortComment: form.shortComment,
-              tagsCount: form.tags.length,
-              contentLength: form.content.length,
-              salaryRange: form.salaryRange,
-            }}
-            safetyChecked={form.safetyChecked}
-            setSafetyChecked={(value) => setForm((c) => ({ ...c, safetyChecked: value }))}
-            safetyItems={form.safetyItems}
-            onToggleSafetyItem={setSafetyItem}
-          />
-        ) : null}
-
-        <View style={S.navRow}>
-          {submitError ? <Text style={S.errorText}>{submitError}</Text> : null}
-          <SolidButton
-            title="上一步"
-            variant="secondary"
-            disabled={stepIndex === 0}
-            onPress={() => setStepIndex((value) => Math.max(0, value - 1))}
-            testID="submit-prev"
-          />
-          <SolidButton
-            title={stepIndex === STEPS.length - 1 ? (submitting ? "提交中…" : "提交评价") : "下一步"}
-            disabled={!canGoNext() || submitting}
-            onPress={() => {
-              if (stepIndex === STEPS.length - 1) void handleSubmit()
-              else setStepIndex((value) => Math.min(STEPS.length - 1, value + 1))
-            }}
-            testID="submit-next"
-          />
-        </View>
-      </SolidCard>
-    </ScrollView>
-  )
-}
-
-// ── Step 1: company + identity + role ────────────────────────────────────
-
-function CompanyStep(props: {
-  companyQuery: string
-  setCompanyQuery: (value: string) => void
-  matchedCompanies: CompanyListItem[]
-  selectedCompany: CompanyListItem | null
-  onSelectCompany: (company: CompanyListItem | null) => void
-  addingCompany: boolean
-  setAddingCompany: (value: boolean) => void
-  newCompanyCity: string
-  setNewCompanyCity: (value: string) => void
-  newCompanyIndustry: string
-  setNewCompanyIndustry: (value: string) => void
-  role: string
-  setRole: (value: string) => void
-  relation: RelationValue
-  setRelation: (value: RelationValue) => void
-}) {
-  function saveNewCompany() {
-    // Company creation requires the fuller Web verification form. Keeping
-    // this explicit prevents a local-only company from producing a fake id.
-    props.setAddingCompany(false)
-  }
-
-  return (
-    <View style={S.stepBody}>
-      <Text style={S.label}>公司名 *</Text>
-      <SolidInput
-        value={props.companyQuery}
-        onChangeText={(value) => {
-          props.setCompanyQuery(value)
-          if (props.selectedCompany?.name !== value) props.onSelectCompany(null)
-        }}
-        placeholder="输入公司名称"
-        style={S.input}
-        testID="submit-company-input"
-      />
-      {!props.addingCompany ? (
-        <View style={S.companyOptions}>
-          {props.matchedCompanies.map((company) => (
-            <SolidButton
-              key={company.id}
-              title={`${company.name} · ${company.industry} · ${company.city}`}
-              variant={props.selectedCompany?.id === company.id ? "dark" : "secondary"}
-              size="sm"
-              onPress={() => props.onSelectCompany(company)}
-              style={S.fullButton}
-              textStyle={S.optionButtonText}
-              testID={`submit-company-option-${company.id}`}
-            />
-          ))}
-        </View>
-      ) : null}
-      {!props.selectedCompany && !props.addingCompany && props.companyQuery.trim().length >= 2 ? (
-        <SolidCard variant="subtle" style={S.noResultCard}>
-          <Text style={S.noResultTitle}>还没有这家公司</Text>
-          <Text style={S.helperText}>你可以提交公司注册信息,审核通过后开放评价。</Text>
-          <SolidButton
-            title="添加未收录公司"
-            size="sm"
-            onPress={() => props.setAddingCompany(true)}
-            style={{ alignSelf: "flex-start", marginTop: 10 }}
-          />
-        </SolidCard>
-      ) : null}
-      {props.addingCompany ? (
-        <SolidCard variant="subtle" style={S.addCompanyCard}>
-          <Text style={S.sectionTitle}>添加未收录公司</Text>
-          <SolidInput
-            value={props.companyQuery}
-            onChangeText={props.setCompanyQuery}
-            placeholder="完整公司名称 *"
-            style={S.input}
-          />
-          <SolidInput
-            value={props.newCompanyCity}
-            onChangeText={props.setNewCompanyCity}
-            placeholder="注册城市 *"
-            style={S.input}
-          />
-          <SolidInput
-            value={props.newCompanyIndustry}
-            onChangeText={props.setNewCompanyIndustry}
-            placeholder="所属行业 *"
-            style={S.input}
-          />
-          <View style={S.inlineButtons}>
-            <SolidButton
-              title="提交公司信息"
-              size="sm"
-              onPress={saveNewCompany}
-              disabled={
-                !props.companyQuery.trim() || !props.newCompanyCity.trim() || !props.newCompanyIndustry.trim()
-              }
-            />
-            <SolidButton title="取消" variant="ghost" size="sm" onPress={() => props.setAddingCompany(false)} />
+    </Modal>
+    <ScrollView ref={scroll} style={S.screen} contentContainerStyle={S.body}
+      automaticallyAdjustKeyboardInsets keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
+      <View style={S.row} accessibilityRole="progressbar" accessibilityValue={{ min: 1, now: step + 1, max: steps.length }}>
+        {steps.map((name, i) => <View key={name} style={[styles.progress, i <= step && { backgroundColor: colors.primary }]} />)}
+      </View>
+      <Text accessibilityRole="header" accessibilityLiveRegion="polite" style={S.title}>{steps[step]}</Text>
+      {step === 0 && <>
+        {offered && <View style={S.panel}>
+          {!!error && <Text style={S.error} accessibilityRole="alert">{error}</Text>}
+          <Text style={S.name}>未提交的评价 · {offered.companyName}</Text>
+          <Text style={S.meta}>{steps[offered.step]} · 暂存 15 分钟，恢复后请重新确认匿名检查。</Text>
+          {discarding ? <>
+            <Text style={S.text}>确认放弃这份草稿？清除后无法找回。</Text>
+            <View style={[S.row, styles.wrap]}>
+              <Action label="保留草稿" onPress={() => setDiscarding(false)} />
+              <Action label="确认放弃" onPress={() => { setDiscarding(false); forgetPausedReview(); setError("") }} />
+            </View>
+          </> : <View style={[S.row, styles.wrap]}>
+            <Action label="放弃草稿" disabled={restoring} onPress={() => setDiscarding(true)} />
+            <Action label={restoring ? "正在核验…" : "恢复草稿"} active disabled={restoring} onPress={resume} />
+          </View>}
+        </View>}
+        {company ? <View style={S.card}>
+          <Text style={S.name}>{company.name}</Text>
+          <Text style={S.meta}>{[company.industry, company.city].filter(Boolean).join(" · ")}</Text>
+          {company.reviewStatus !== "reviewable" && <Text style={S.error}>暂未开放长评价，请选择其他公司。</Text>}
+          {changing ? <>
+            <Text style={S.text}>更换公司会清空当前评价，确定更换吗？</Text>
+            <View style={[S.row, styles.wrap]}>
+              <Action label="保留评价" onPress={() => setChanging(false)} />
+              <Action label="确认更换" onPress={changeCompany} />
+            </View>
+          </> : <Action label="更换公司" onPress={() => draft === emptyDraft ? changeCompany() : setChanging(true)} />}
+        </View> : <>
+          {!target && <SolidInput editable={!restoring} accessibilityLabel="搜索公司" placeholder="输入公司名称、品牌或股票代码" value={query}
+            maxLength={80} style={S.input} onChangeText={value => { setResults(undefined); setQuery(value) }} testID="submit-company-input" />}
+          {searchError ? <>
+            <Text accessibilityRole="alert" style={S.error}>无法加载公司，请重试或换个关键词。</Text>
+            <Action label="重新加载" onPress={() => setRetry(n => n + 1)} />
+            {!!target && <Action label="搜索其他公司" onPress={changeCompany} />}
+          </> : !results ? <ActivityIndicator accessibilityLabel="正在查找公司" color={colors.muted} /> :
+            !results.length ? <Text style={S.meta}>没有匹配的公司。试试公司全名、简称或股票代码。</Text> :
+              <View style={S.card}>{results.map(item => <Pressable key={item.id} disabled={restoring} accessibilityRole="button"
+                testID={`submit-company-option-${item.id}`} onPress={() => { Keyboard.dismiss(); setCompany(item) }} style={styles.option}>
+                <Text style={S.name}>{item.name}</Text>
+                <Text style={S.meta}>{[item.industry, item.city].filter(Boolean).join(" · ")}</Text>
+              </Pressable>)}</View>}
+        </>}
+        {company?.reviewStatus === "reviewable" && !changing && !offered && <>
+          <Text style={S.name}>你与这家公司的关系</Text>
+          <View style={styles.choices}>
+            {(Object.keys(roles) as Role[]).map(item => <Action key={item} label={item} active={role === item}
+              accessibilityState={{ selected: role === item }} onPress={() => update({ role: item })} testID={`submit-relation-${item}`} />)}
           </View>
-        </SolidCard>
-      ) : null}
-      {props.selectedCompany ? (
-        <View style={S.selectedPill}>
-          <Text style={S.selectedText}>
-            {props.selectedCompany.name} · {props.selectedCompany.city} · {props.selectedCompany.industry}
-          </Text>
+          <Text style={S.name}>岗位（选填）</Text>
+          <SolidInput value={jobTitle} onChangeText={value => update({ jobTitle: value })} maxLength={120} style={S.input}
+            accessibilityLabel="岗位" placeholder="例如前端工程师" testID="submit-role-input" />
+          <Text style={S.meta}>岗位会随评价公开。建议只写岗位类别，避免透露具体团队或项目。</Text>
+        </>}
+      </>}
+      {step === 1 && <>
+        <View style={S.card}>
+          <Text style={S.name}>方向分 · 满分 10 分</Text>
+          <Text style={S.meta}>与五星打分分开统计。7 分及以上代表推荐加入。</Text>
+          <Numbers label="方向分" value={score} onChange={value => update({ score: value })} prefix="submit-overall-score" />
         </View>
-      ) : null}
-
-      <Text style={S.label}>岗位 *</Text>
-      <SolidInput
-        value={props.role}
-        onChangeText={props.setRole}
-        placeholder="例如:前端工程师"
-        style={S.input}
-        testID="submit-role-input"
-      />
-
-      <Text style={S.label}>身份关系 *</Text>
-      <View style={S.chipWrap}>
-        {relations.map((item) => (
-          <SolidButton
-            key={item}
-            title={item}
-            variant={props.relation === item ? "dark" : "secondary"}
-            size="sm"
-            onPress={() => props.setRelation(item)}
-            testID={`submit-relation-${item}`}
-          />
-        ))}
-      </View>
-    </View>
-  )
-}
-
-// ── Step 2: scores + 7 dimensions ────────────────────────────────────────
-
-function ScoresStep(props: {
-  directionScore: number
-  setDirectionScore: (value: number) => void
-  dimensions: Record<string, number>
-  setDimension: (key: string, value: number) => void
-  interviewDifficulty: number
-  salaryRange: string
-  setSalaryRange: (value: string) => void
-}) {
-  return (
-    <View style={S.stepBody}>
-      <ScoreSelector
-        title="方向分"
-        description="结合薪资兑现、工作生活、管理、成长、氛围、稳定、诚信给出综合判断。"
-        value={props.directionScore}
-        onChange={props.setDirectionScore}
-        testID="submit-overall-score"
-      />
-      <View style={S.dimensionGrid}>
-        {DIMENSIONS.map((dim) => (
-          <DimensionRow
-            key={dim.key}
-            dimension={dim}
-            value={props.dimensions[dim.key] ?? 7}
-            onChange={(value) => props.setDimension(dim.key, value)}
-          />
-        ))}
-      </View>
-      <Text style={S.label}>薪资区间(可选)</Text>
-      <SolidInput
-        value={props.salaryRange}
-        onChangeText={props.setSalaryRange}
-        placeholder="例如:25k-42k x 14"
-        style={S.input}
-        testID="submit-salary-input"
-      />
-    </View>
-  )
-}
-
-function ScoreSelector(props: {
-  title: string
-  description: string
-  value: number
-  onChange: (value: number) => void
-  testID?: string
-}) {
-  return (
-    <View style={S.scoreBlock}>
-      <View>
-        <Text style={S.label}>{props.title}</Text>
-        <Text style={S.helperText}>{props.description}</Text>
-      </View>
-      <Text style={S.bigScore}>{props.value.toFixed(1)}</Text>
-      <View style={S.scoreGrid}>
-        {Array.from({ length: 11 }, (_, i) => i).map((item) => (
-          <TouchableOpacity
-            key={item}
-            activeOpacity={0.75}
-            onPress={() => props.onChange(item)}
-            style={[S.scoreButton, props.value === item && S.scoreButtonActive]}
-            testID={props.testID ? `${props.testID}-${item}` : undefined}
-          >
-            <Text style={[S.scoreButtonText, props.value === item && S.scoreButtonTextActive]}>{item}</Text>
-          </TouchableOpacity>
-        ))}
-      </View>
-    </View>
-  )
-}
-
-function DimensionRow(props: {
-  dimension: DimensionDef
-  value: number
-  onChange: (value: number) => void
-}) {
-  return (
-    <View style={S.dimensionRow}>
-      <View style={S.dimensionHead}>
-        <Text style={S.dimensionLabel}>{props.dimension.label}</Text>
-        <Text style={S.dimensionScore}>{props.value.toFixed(1)}</Text>
-      </View>
-      <Text style={S.dimensionDesc}>{props.dimension.description}</Text>
-      <View style={S.dimensionBar}>
-        {Array.from({ length: 11 }, (_, i) => i).map((item) => {
-          const active = item <= props.value
-          return (
-            <TouchableOpacity
-              key={item}
-              activeOpacity={0.7}
-              onPress={() => props.onChange(item)}
-              style={[S.dimensionTick, active && S.dimensionTickActive]}
-              testID={`submit-dim-${props.dimension.key}-${item}`}
-            >
-              {active ? <View style={S.dimensionTickInner} /> : null}
-            </TouchableOpacity>
-          )
-        })}
-      </View>
-    </View>
-  )
-}
-
-// ── Step 3: short comment ────────────────────────────────────────────────
-
-function ShortCommentStep(props: { value: string; onChange: (value: string) => void }) {
-  return (
-    <View style={S.stepBody}>
-      <Text style={S.label}>一句话告诉后来者 *</Text>
-      <Text style={S.helperText}>
-        用一句话回答"这家公司适合什么人 / 不适合什么人"。例:适合想快成长的人,不适合追求稳定和边界感的人。
-      </Text>
-      <SolidInput
-        value={props.value}
-        onChangeText={props.onChange}
-        placeholder="适合想快成长的人,但不适合追求稳定和边界感的人"
-        style={S.input}
-        maxLength={80}
-        testID="submit-short-input"
-      />
-      <Text style={S.helperText}>{props.value.length}/80 字</Text>
-    </View>
-  )
-}
-
-// ── Step 4: full content ─────────────────────────────────────────────────
-
-function ContentStep(props: { value: string; onChange: (value: string) => void }) {
-  return (
-    <View style={S.stepBody}>
-      <Text style={S.label}>真实体验 *</Text>
-      <Text style={S.helperText}>建议写事实、流程、风险点和你会问候选人的问题。至少 30 字。</Text>
-      <SolidInput
-        value={props.value}
-        onChangeText={props.onChange}
-        placeholder="比如:流程节奏、关键风险、你会问候选人的问题…"
-        multiline
-        style={[S.input, S.textarea]}
-        maxLength={1500}
-        testID="submit-content-input"
-      />
-      <Text style={S.helperText}>
-        {props.value.length}/1500 字 {props.value.length < 30 ? `· 还差 ${30 - props.value.length} 字到 30` : ""}
-      </Text>
-    </View>
-  )
-}
-
-// ── Step 5: tags + salary ────────────────────────────────────────────────
-
-function TagsStep(props: {
-  tags: string[]
-  onToggle: (tag: string) => void
-  salaryRange: string
-  onSalaryChange: (value: string) => void
-}) {
-  return (
-    <View style={S.stepBody}>
-      <Text style={S.label}>印象标签(多选,可跳)</Text>
-      <Text style={S.helperText}>勾选最贴切的标签,帮助后来者快速对齐预期。</Text>
-      <View style={S.tagGrid}>
-        {QUICK_TAGS.map((tag) => {
-          const active = props.tags.includes(tag)
-          return (
-            <TouchableOpacity
-              key={tag}
-              activeOpacity={0.85}
-              onPress={() => props.onToggle(tag)}
-              style={[S.tagChip, active && S.tagChipActive]}
-              testID={`submit-tag-${tag}`}
-            >
-              <Text style={[S.tagChipText, active && S.tagChipTextActive]}>{tag}</Text>
-            </TouchableOpacity>
-          )
-        })}
-      </View>
-
-      <Text style={S.label}>薪资区间(可跳)</Text>
-      <SolidInput
-        value={props.salaryRange}
-        onChangeText={props.onSalaryChange}
-        placeholder="例如:25k-42k x 14"
-        style={S.input}
-        testID="submit-tags-salary-input"
-      />
-    </View>
-  )
-}
-
-// ── Step 6: review + safety ──────────────────────────────────────────────
-
-function ReviewStep(props: {
-  summary: {
-    company?: string
-    role: string
-    relation: RelationValue
-    directionScore: number
-    shortComment: string
-    tagsCount: number
-    contentLength: number
-    salaryRange?: string
-  }
-  safetyChecked: boolean
-  setSafetyChecked: (value: boolean) => void
-  safetyItems: boolean[]
-  onToggleSafetyItem: (index: number, value: boolean) => void
-}) {
-  return (
-    <View style={S.stepBody}>
-      <Text style={S.label}>提交前确认</Text>
-      <View style={S.summaryCard}>
-        <SummaryRow label="公司" value={props.summary.company ?? "(未选)"} />
-        <SummaryRow label="身份" value={`${props.summary.relation} · ${props.summary.role || "(未填)"}`} />
-        <SummaryRow label="方向分" value={props.summary.directionScore.toFixed(1)} />
-        <SummaryRow label="短评" value={props.summary.shortComment || "(未填)"} />
-        <SummaryRow label="真实体验" value={`${props.summary.contentLength} 字`} />
-        <SummaryRow label="标签" value={`${props.summary.tagsCount} 个`} />
-        <SummaryRow label="薪资区间" value={props.summary.salaryRange || "(未填)"} />
-      </View>
-
-      <Text style={[S.label, S.safetyHead]}>匿名安全检查</Text>
-      <Text style={S.helperText}>逐条确认。在场会先做匿名保护 + 真实性校验,再公开。</Text>
-      <View style={S.safetyList}>
-        {SAFETY_ITEMS.map((item, index) => {
-          const checked = props.safetyItems[index]
-          return (
-            <TouchableOpacity
-              key={item}
-              activeOpacity={0.8}
-              onPress={() => props.onToggleSafetyItem(index, !checked)}
-              style={S.safetyRow}
-              testID={`submit-safety-${index}`}
-            >
-              <View style={[S.checkbox, checked && S.checkboxActive]}>
-                {checked ? <Text style={S.checkboxText}>✓</Text> : null}
-              </View>
-              <Text style={S.safetyRowText}>{item}</Text>
-            </TouchableOpacity>
-          )
-        })}
-      </View>
-
-      <TouchableOpacity
-        activeOpacity={0.85}
-        onPress={() => props.setSafetyChecked(!props.safetyChecked)}
-        style={S.safetyFinal}
-        testID="submit-safety-final"
-      >
-        <View style={[S.checkbox, props.safetyChecked && S.checkboxActive]}>
-          {props.safetyChecked ? <Text style={S.checkboxText}>✓</Text> : null}
+        <Text style={S.name}>分项评价（选填）</Text>
+        <Text style={S.meta}>只评你了解的方面，未评分的项目不会计入统计。</Text>
+        <Dimensions scores={scores} onChange={values => update({ scores: values })} />
+      </>}
+      {step === 2 && <>
+        <Text style={S.name}>一句话短评</Text>
+        <SolidInput accessibilityLabel="一句话短评" value={title} maxLength={80} onChangeText={value => update({ title: value })}
+          style={S.input} placeholder="这家公司适合怎样的人？" testID="submit-short-input" />
+        <Text style={S.meta}>至少 2 字 · {title.trim().length} / 80</Text>
+        <Text style={S.name}>工作或面试经历</Text>
+        <SolidInput accessibilityLabel="真实体验" multiline value={content} maxLength={3000} onChangeText={value => update({ content: value })}
+          style={[S.input, styles.textarea]} placeholder="写一件亲身经历，以及它对你的影响。" testID="submit-content-input" />
+        <Text style={S.meta}>至少 20 字 · {content.trim().length} / 3000</Text>
+        <Text style={S.name}>印象标签（选填，最多 8 个）</Text>
+        <View style={styles.choices}>
+          {tags.map(tag => {
+            const selected = draft.tags.includes(tag)
+            return <Action key={tag} label={tag} accessibilityState={{ selected }} active={selected} disabled={!selected && draft.tags.length >= 8}
+              onPress={() => update({ tags: selected ? draft.tags.filter(item => item !== tag) : [...draft.tags, tag] })} testID={`submit-tag-${tag}`} />
+          })}
         </View>
-        <View style={{ flex: 1 }}>
-          <Text style={S.safetyFinalTitle}>我确认上述内容已通过匿名安全检查</Text>
-          <Text style={S.helperText}>勾选后才会启用"提交评价"按钮。</Text>
+        <Text style={S.name}>薪资区间（选填）</Text>
+        <SolidInput accessibilityLabel="薪资区间" value={salary} maxLength={120} style={S.input}
+          onChangeText={value => update({ salary: value })} placeholder="例如 15k–20k，避免填写精确数额" testID="submit-tags-salary-input" />
+      </>}
+      {step === 3 && <>
+        <View style={S.card}>
+          <Text style={S.name}>{company?.name} · {score} / 10</Text>
+          <Text style={S.meta}>{[role, jobTitle.trim(), salary.trim()].filter(Boolean).join(" · ")}</Text>
+          <Text style={S.name}>{title.trim()}</Text>
+          <Text style={S.text}>{content.trim()}</Text>
+          {!!draft.tags.length && <Text style={S.meta}>{draft.tags.join(" · ")}</Text>}
+          {dimensions.map(([key, name]) => scores[key] !== undefined && <Text style={S.meta} key={key}>{name} {scores[key]} / 10</Text>)}
         </View>
-      </TouchableOpacity>
-    </View>
-  )
+        <View style={[S.row, { justifyContent: "flex-start" }]}>
+          <ShieldCheck size={19} color={colors.primaryForeground} />
+          <Text style={S.name}>匿名安全检查</Text>
+        </View>
+        <Text style={S.meta}>提交前请逐项确认。独特的经历和细节也可能让人认出你。</Text>
+        {checks.map((item, i) => <Pressable key={item} disabled={busy} accessibilityRole="checkbox" accessibilityLabel={item}
+          accessibilityState={{ checked: !!checked[i] }} aria-checked={!!checked[i]} style={styles.check} testID={`submit-safety-${i}`}
+          onPress={() => setChecked(current => checks.map((_, j) => i === j ? !current[j] : !!current[j]))}>
+          <View style={[styles.box, checked[i] && { backgroundColor: colors.primary, borderColor: colors.primary }]}>
+            {checked[i] && <Check color={colors.onPrimary} size={16} />}
+          </View>
+          <Text style={[S.text, { flex: 1 }]}>{item}</Text>
+        </Pressable>)}
+      </>}
+      {!!error && !(offered && step === 0) && <Text style={S.error} accessibilityRole="alert">{error}</Text>}
+      <View style={[S.row, styles.wrap]}>
+        {step > 0 && <Action label="上一步" disabled={busy} onPress={() => go(step - 1)} testID="submit-prev" />}
+        <Action wide active label={step === 3 ? busy ? "提交中…" : "提交评价" : "下一步"}
+          disabled={!canContinue || busy || changing} onPress={() => step === 3 ? void send() : go(step + 1)} testID="submit-next" />
+      </View>
+    </ScrollView>
+  </>
 }
 
-function SummaryRow({ label, value }: { label: string; value: string }) {
-  return (
-    <View style={S.summaryRow}>
-      <Text style={S.summaryLabel}>{label}</Text>
-      <Text style={S.summaryValue} numberOfLines={2}>
-        {value}
-      </Text>
-    </View>
-  )
+function Numbers({ label, value, prefix, onChange }: {
+  label: string; value?: number; prefix: string; onChange: (n: number) => void
+}) {
+  const S = useDirectoryStyles()
+  const styles = useStyles()
+  const { width } = useWindowDimensions()
+  // 4+4+3 on narrow phones, 6+5 on regular phones, one row on tablets.
+  const basis = width >= 628 ? "6%" : width >= 368 ? "14%" : "22%"
+  return <View style={styles.choices}>
+    {Array.from({ length: 11 }, (_, i) => <Pressable key={i} accessibilityRole="button" accessibilityLabel={`${label} ${i} 分`}
+      accessibilityState={{ selected: value === i }} aria-pressed={value === i} style={[styles.number, { flexBasis: basis }, value === i && S.active]}
+      testID={`${prefix}-${i}`} onPress={() => onChange(i)}>
+      <Text style={[S.action, value === i && S.selectedText]}>{i}</Text>
+    </Pressable>)}
+  </View>
 }
 
-const S = StyleSheet.create({
-  container: { flex: 1, backgroundColor: COLORS.bg },
-  authGate: { flex: 1, alignItems: "center", justifyContent: "center", gap: 12, backgroundColor: COLORS.bg },
-  authGateText: { fontSize: 13, color: COLORS.muted },
-  content: { paddingBottom: 96 },
-  progressCard: {
-    margin: 16,
-    marginBottom: 8,
-    padding: 16,
-    backgroundColor: COLORS.surfaceMuted,
-    borderRadius: RADIUS["2xl"],
-    borderWidth: 1,
-    borderColor: `${COLORS.border}99`,
-  },
-  formHead: { flexDirection: "row", alignItems: "flex-start", gap: 12 },
-  formTitle: { fontSize: 20, fontWeight: "800", color: COLORS.ink },
-  stepCount: { fontSize: 14, fontWeight: "800", color: COLORS.primary },
-  progressTrack: {
-    height: 8,
-    borderRadius: 999,
-    backgroundColor: COLORS.surfaceHover,
-    overflow: "hidden",
-    marginTop: 14,
-  },
-  progressFill: { height: "100%", borderRadius: 999, backgroundColor: COLORS.primary },
-  stepPillScroll: { marginTop: 12 },
-  stepPillRow: { gap: 8, paddingRight: 8 },
-  stepPill: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: 999,
-    backgroundColor: COLORS.surface,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-  },
-  stepPillCurrent: { backgroundColor: COLORS.dark, borderColor: COLORS.dark },
-  stepPillDone: { backgroundColor: COLORS.primarySoft, borderColor: COLORS.primarySoft },
-  stepPillIndex: { fontSize: 11, fontWeight: "900", color: COLORS.muted, minWidth: 12, textAlign: "center" },
-  stepPillIndexCurrent: { color: "#FFFFFF" },
-  stepPillLabel: { fontSize: 12, fontWeight: "800", color: COLORS.inkSoft },
-  stepPillLabelCurrent: { color: "#FFFFFF" },
-  stepPillLabelDone: { color: COLORS.primaryForeground },
-  formCard: { margin: 16, marginTop: 8, padding: 16 },
-  stepBody: { gap: 12 },
-  label: { fontSize: 14, fontWeight: "800", color: COLORS.inkSoft, marginTop: 6 },
-  safetyHead: { marginTop: 14 },
-  input: { backgroundColor: COLORS.surface, borderColor: COLORS.borderSoft, ...SHADOWS.cardSubtle },
-  textarea: { minHeight: 180, textAlignVertical: "top" },
-  companyOptions: { gap: 8 },
-  fullButton: { justifyContent: "flex-start", minHeight: 38 },
-  optionButtonText: { flexShrink: 1, textAlign: "left" },
-  noResultCard: { padding: 14 },
-  noResultTitle: { fontSize: 16, fontWeight: "800", color: COLORS.ink },
-  addCompanyCard: { gap: 10, padding: 14 },
-  selectedPill: { borderRadius: RADIUS.lg, backgroundColor: COLORS.surfaceHover, padding: 12 },
-  selectedText: { fontSize: 13, fontWeight: "700", color: COLORS.inkSoft },
-  pendingText: { fontSize: 12, color: COLORS.muted, marginTop: 4 },
-  errorText: { flexBasis: "100%", color: COLORS.danger, fontSize: 13, fontWeight: "700" },
-  chipWrap: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
-  inlineButtons: { flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 4 },
-  sectionTitle: { fontSize: 16, fontWeight: "800", color: COLORS.ink },
-  helperText: { fontSize: 13, color: COLORS.muted, lineHeight: 20 },
-  scoreBlock: { gap: 10 },
-  bigScore: { fontSize: 48, fontWeight: "900", color: COLORS.primary, textAlign: "center" },
-  scoreGrid: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
-  scoreButton: {
-    width: 42,
-    height: 42,
-    borderRadius: 14,
-    backgroundColor: COLORS.surfaceHover,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  scoreButtonActive: { backgroundColor: COLORS.dark, borderColor: COLORS.dark },
-  scoreButtonText: { fontSize: 14, fontWeight: "800", color: COLORS.ink },
-  scoreButtonTextActive: { color: "#FFFFFF" },
-  dimensionGrid: { gap: 12 },
-  dimensionRow: { gap: 6 },
-  dimensionHead: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
-  dimensionLabel: { fontSize: 13, fontWeight: "800", color: COLORS.ink },
-  dimensionScore: { fontSize: 13, fontWeight: "800", color: COLORS.primaryDark },
-  dimensionDesc: { fontSize: 11, color: COLORS.muted, lineHeight: 16 },
-  dimensionBar: { flexDirection: "row", gap: 4 },
-  dimensionTick: {
-    flex: 1,
-    height: 22,
-    borderRadius: 6,
-    backgroundColor: COLORS.surfaceHover,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  dimensionTickActive: { backgroundColor: COLORS.primary },
-  dimensionTickInner: { width: 6, height: 6, borderRadius: 3, backgroundColor: "#FFFFFF" },
-  tagGrid: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
-  tagChip: {
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderRadius: 999,
-    backgroundColor: COLORS.surfaceHover,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-  },
-  tagChipActive: { backgroundColor: COLORS.primary, borderColor: COLORS.primary },
-  tagChipText: { fontSize: 12, color: COLORS.inkSoft, fontWeight: "700" },
-  tagChipTextActive: { color: "#FFFFFF" },
-  summaryCard: {
-    backgroundColor: COLORS.surfaceMuted,
-    borderRadius: RADIUS.lg,
-    padding: 14,
-    gap: 6,
-  },
-  summaryRow: { flexDirection: "row", alignItems: "flex-start", gap: 12 },
-  summaryLabel: { fontSize: 12, color: COLORS.muted, width: 64, fontWeight: "700" },
-  summaryValue: { fontSize: 13, color: COLORS.ink, flex: 1, lineHeight: 18 },
-  safetyList: { gap: 8 },
-  safetyRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 10,
-    padding: 10,
-    borderRadius: RADIUS.md,
-    backgroundColor: COLORS.surface,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-  },
-  safetyRowText: { fontSize: 13, color: COLORS.ink, flex: 1, lineHeight: 18 },
-  checkbox: {
-    width: 22,
-    height: 22,
-    borderRadius: 6,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    alignItems: "center",
-    justifyContent: "center",
-    backgroundColor: COLORS.surface,
-  },
-  checkboxActive: { backgroundColor: COLORS.primary, borderColor: COLORS.primary },
-  checkboxText: { color: "#FFFFFF", fontWeight: "900", fontSize: 13 },
-  safetyFinal: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 12,
-    marginTop: 8,
-    padding: 12,
-    borderRadius: RADIUS.lg,
-    backgroundColor: COLORS.primarySoft,
-  },
-  safetyFinalTitle: { fontSize: 13, fontWeight: "800", color: COLORS.primaryForeground },
-  navRow: { flexDirection: "row", justifyContent: "space-between", gap: 10, marginTop: 18 },
-  successWrap: { padding: 16, paddingTop: 48, paddingBottom: 96 },
-  successCard: { padding: 22 },
-  successIcon: {
-    width: 56,
-    height: 56,
-    borderRadius: 18,
-    backgroundColor: COLORS.primarySoft,
-    alignItems: "center",
-    justifyContent: "center",
-    marginBottom: 14,
-  },
-  successTitle: { fontSize: 24, fontWeight: "900", color: COLORS.ink },
-  successText: { fontSize: 14, color: COLORS.muted, lineHeight: 22, marginTop: 10 },
-  rewardGrid: { gap: 10, marginTop: 18 },
-  rewardPill: { borderRadius: RADIUS.lg, backgroundColor: COLORS.surfaceHover, padding: 14 },
-  rewardText: { fontSize: 14, fontWeight: "800", color: COLORS.inkSoft },
-  successActions: { gap: 10, marginTop: 18 },
-  verifyCard: { padding: 16, marginTop: 16 },
-  verifyHead: { flexDirection: "row", alignItems: "center", gap: 6 },
-})
+function Dimensions({ scores, onChange }: { scores: Scores; onChange: (scores: Scores) => void }) {
+  const [expanded, setExpanded] = useState<string>()
+  const S = useDirectoryStyles()
+  const styles = useStyles()
+  const colors = useColors()
+  return <View style={S.card}>
+    {dimensions.map(([key, label]) => {
+      const open = expanded === key
+      return <View key={key}>
+        <Pressable accessibilityRole="button" accessibilityLabel={label} aria-expanded={open}
+          accessibilityState={{ expanded: open }} onPress={() => setExpanded(open ? undefined : key)} style={[S.row, styles.option]}>
+          <Text style={[S.text, { flex: 1 }]}>{label}</Text>
+          <Text style={S.meta}>{scores[key] === undefined ? "未评" : scores[key] + " 分"}</Text>
+          <ChevronDown color={colors.muted} size={16} style={{ transform: [{ rotate: open ? "180deg" : "0deg" }] }} />
+        </Pressable>
+        {open && <Numbers label={label} value={scores[key]} prefix={`submit-dim-${key}`}
+          onChange={value => { onChange({ ...scores, [key]: value }); setExpanded(undefined) }} />}
+        {open && scores[key] !== undefined && <Action label="清除此项" onPress={() => { onChange({ ...scores, [key]: undefined }); setExpanded(undefined) }} />}
+      </View>
+    })}
+  </View>
+}
+
+const useStyles = themed(colors => StyleSheet.create({
+  veil: { flex: 1, backgroundColor: "rgba(0,0,0,0.62)", padding: 16, justifyContent: "center", alignItems: "center" },
+  leaveSheet: { flexGrow: 0, maxHeight: "90%", width: "100%", maxWidth: 420, backgroundColor: colors.card, borderRadius: 22, borderWidth: 1, borderColor: colors.border },
+  progress: { height: 4, borderRadius: 2, flex: 1, backgroundColor: colors.surfaceHover },
+  choices: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+  wrap: { flexWrap: "wrap" },
+  option: { minHeight: 44, justifyContent: "center", paddingVertical: 5 },
+  textarea: { minHeight: 148, textAlignVertical: "top" },
+  number: { minWidth: 44, flexGrow: 1, height: 44, justifyContent: "center", alignItems: "center", borderRadius: 14, backgroundColor: colors.surfaceHover },
+  check: { flexDirection: "row", alignItems: "center", gap: 12, minHeight: 44 },
+  box: { width: 22, height: 22, borderWidth: 1, borderRadius: 7, borderColor: colors.muted, alignItems: "center", justifyContent: "center" },
+}))

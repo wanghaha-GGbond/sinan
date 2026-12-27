@@ -1,12 +1,23 @@
 import Link from "next/link"
+import styles from "./company-experience.module.css"
 
-export function CompanySectionNav({ id, active }: { id: string; active: "概览" | "评价" | "评分" | "承诺" | "论坛" }) {
+const sections = [
+  ["概览", ""],
+  ["评分", "/ratings"],
+  ["评价", "/reviews"],
+  ["社区", "/community"],
+  ["同事圈", "/colleagues"],
+  ["承诺", "/promises"],
+] as const
+export type CompanySection = typeof sections[number][0]
+
+export function CompanySectionNav({ id, active }: { id: string; active: CompanySection }) {
   const base = `/company/${encodeURIComponent(id)}`
   return (
-    <nav className="grid grid-cols-5 border-t border-border" aria-label="公司信息导航">
-      {([["概览", base], ["评价", `${base}/reviews`], ["评分", `${base}/ratings`], ["承诺", `${base}/promises`], ["论坛", `${base}/community`]] as const).map(([label, href]) => (
-        <Link prefetch={false} key={href} href={href} aria-current={label === active ? "page" : undefined}
-          className={`inline-flex min-h-12 items-center justify-center border-b-2 px-1 text-sm font-semibold focus-visible:outline-2 focus-visible:outline-ring ${label === active ? "border-primary text-foreground" : "border-transparent text-muted-foreground hover:bg-muted-hover hover:text-foreground"}`}>
+    <nav className={styles.tabs} aria-label="公司信息导航">
+      {sections.map(([label, path]) => (
+        <Link prefetch={false} key={label} href={base + path} aria-current={label === active ? "page" : undefined}
+          className="inline-flex min-h-12 items-center justify-center rounded-t-lg font-semibold focus-visible:outline-2 focus-visible:outline-ring">
           {label}
         </Link>
       ))}

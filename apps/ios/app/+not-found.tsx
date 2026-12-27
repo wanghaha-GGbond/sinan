@@ -2,12 +2,15 @@ import { View, Text, StyleSheet } from "react-native"
 import { Link } from "expo-router"
 import { Compass, Home, Search } from "lucide-react-native"
 
-import { COLORS, RADIUS } from "../theme"
+import { RADIUS } from "../theme"
+import { themed, useColors } from "../components/Appearance"
 import { SolidButton } from "../components/SolidButton"
 import { SolidCard } from "../components/SolidCard"
 import { SolidTopbar } from "../components/SinanPrimitives"
 
 export default function NotFoundScreen() {
+  const S = useStyles()
+  const COLORS = useColors()
   return (
     <View style={S.container}>
       <SolidTopbar title="在场" subtitle="404" />
@@ -24,7 +27,7 @@ export default function NotFoundScreen() {
           <View style={S.actions}>
             <Link href="/" asChild>
               <View style={S.primaryBtn}>
-                <Home size={14} color="#FFFFFF" />
+                <Home size={14} color={COLORS.onPrimary} />
                 <Text style={S.primaryText}>回到推荐流</Text>
               </View>
             </Link>
@@ -41,7 +44,7 @@ export default function NotFoundScreen() {
   )
 }
 
-const S = StyleSheet.create({
+const useStyles = themed(COLORS => StyleSheet.create({
   container: { flex: 1, backgroundColor: COLORS.bg },
   body: { flex: 1, alignItems: "center", justifyContent: "center", padding: 24 },
   card: {
@@ -77,7 +80,7 @@ const S = StyleSheet.create({
     borderRadius: RADIUS.md,
     backgroundColor: COLORS.primary,
   },
-  primaryText: { fontSize: 14, fontWeight: "800", color: "#FFFFFF" },
+  primaryText: { fontSize: 14, fontWeight: "800", color: COLORS.onPrimary },
   secondaryBtn: {
     flexDirection: "row",
     alignItems: "center",
@@ -88,4 +91,4 @@ const S = StyleSheet.create({
     backgroundColor: COLORS.surfaceHover,
   },
   secondaryText: { fontSize: 14, fontWeight: "800", color: COLORS.inkSoft },
-})
+}))

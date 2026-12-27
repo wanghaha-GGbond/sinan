@@ -2,7 +2,8 @@ import { useEffect, useMemo, useState } from "react"
 import { View, Text, StyleSheet, TouchableOpacity } from "react-native"
 import { MessageCircle } from "lucide-react-native"
 
-import { COLORS, RADIUS } from "../theme"
+import { RADIUS } from "../theme"
+import { themed, useColors } from "./Appearance"
 import { SolidButton } from "./SolidButton"
 import { MobileDiscussionCard } from "./MobileDiscussionCard"
 import { MobileDiscussionComposer } from "./MobileDiscussionComposer"
@@ -34,6 +35,8 @@ export function MobileDiscussionSection({
   initialDiscussions: ReviewDiscussion[]
   autoOpenComposer?: boolean
 }) {
+  const S = useStyles()
+  const COLORS = useColors()
   const [items, setItems] = useState<ReviewDiscussion[]>(initialDiscussions)
   const [sort, setSort] = useState<DiscussionSort>("useful")
   const [composerOpen, setComposerOpen] = useState(autoOpenComposer)
@@ -191,10 +194,10 @@ export function MobileDiscussionSection({
   )
 }
 
-const S = StyleSheet.create({
+const useStyles = themed(COLORS => StyleSheet.create({
   section: {
     borderRadius: RADIUS["2xl"],
-    backgroundColor: "#FFFFFF",
+    backgroundColor: COLORS.surface,
     borderWidth: 1,
     borderColor: `${COLORS.border}99`,
     overflow: "hidden",
@@ -206,7 +209,7 @@ const S = StyleSheet.create({
     paddingHorizontal: 14,
     paddingVertical: 12,
     borderBottomWidth: 1,
-    borderBottomColor: "#EFF1F2",
+    borderBottomColor: COLORS.borderSoft,
   },
   headerLeft: { flexDirection: "row", alignItems: "center", gap: 6 },
   headerTitle: { fontSize: 15, fontWeight: "800", color: COLORS.ink },
@@ -217,16 +220,16 @@ const S = StyleSheet.create({
     paddingVertical: 5,
     borderRadius: 999,
   },
-  sortPillActive: { backgroundColor: COLORS.dark },
+  sortPillActive: { backgroundColor: COLORS.primary },
   sortPillText: { fontSize: 12, fontWeight: "800", color: COLORS.muted },
-  sortPillTextActive: { color: "#FFFFFF" },
+  sortPillTextActive: { color: COLORS.onPrimary },
   composerTrigger: {
     flexDirection: "row",
     alignItems: "center",
     paddingHorizontal: 14,
     paddingVertical: 12,
     borderBottomWidth: 1,
-    borderBottomColor: "#EFF1F2",
+    borderBottomColor: COLORS.borderSoft,
     gap: 10,
   },
   triggerAvatar: {
@@ -243,7 +246,7 @@ const S = StyleSheet.create({
   emptyText: { fontSize: 13, color: COLORS.muted },
   myStatus: {
     borderTopWidth: 1,
-    borderTopColor: "#EFF1F2",
+    borderTopColor: COLORS.borderSoft,
     paddingVertical: 8,
   },
   myStatusTitle: {
@@ -255,4 +258,4 @@ const S = StyleSheet.create({
     color: COLORS.muted,
   },
   myStatusList: { gap: 0 },
-})
+}))

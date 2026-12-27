@@ -11,7 +11,7 @@ export default async function CompanyPromisesPage({ params }: { params: Promise<
   try { company = await getPublicCompanyDetail(id) }
   catch { return <ErrorState title="公司信息加载失败" message="请稍后重试。" /> }
   if (!company) notFound()
-  return <section className="min-h-[calc(100vh-160px)] bg-muted px-4 py-4 sm:px-8 sm:py-6"><div className="mx-auto w-full max-w-page">
+  return <section className="min-h-[calc(100vh-160px)] bg-background px-4 pb-6 pt-3 sm:px-8 sm:pt-2"><div className="mx-auto w-full max-w-page">
     <CompanyPageHeader company={company} active="承诺" />
     <div className="mt-6 grid items-start gap-6 min-[1200px]:grid-cols-2">
       <div className="min-w-0 rounded-xl border border-border bg-card p-5 sm:p-7"><PromiseRecords companyId={id} showEmpty /></div>

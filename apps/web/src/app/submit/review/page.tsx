@@ -30,6 +30,7 @@ import { withNext } from "@/lib/navigation"
 import { ratingDraftScore } from "@/lib/rating-navigation"
 import type { Company, CompanyListItem } from "@/lib/types"
 import { cn } from "@/lib/utils"
+import { useReviewDraft } from "./use-review-draft"
 
 const relations = ["在职员工", "离职员工", "面试者", "实习生", "外包 / 派遣"] as const
 const paceValues = ["very_fast", "fast", "stable", "very_stable"] as const
@@ -403,95 +404,31 @@ function SubmitReviewForm() {
     companySelection.selectedCompany?.reviewStatus === "reviewable"
   const canContinueCompanyStep = companySelection.selectedCompany !== null && selectedCompanyReviewable
 
-  // ─── Draft auto-save (SOTA form craft) ──────────────────────────
-  // Users in 2026 expect: if I close the tab, the next visit
-  // offers to restore what I'd typed. We save to localStorage on
-  // a 1s debounce; on mount, if a draft exists and is younger
-  // than 7 days, we surface a 'restore?' prompt instead of
-  // silently overwriting. The prompt dismisses if the user
-  // starts typing.
-  const DRAFT_KEY = `zaichang:review-draft:v2:${user!.id}`
-  const DRAFT_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000
-  const [draftAvailable, setDraftAvailable] = useState<null | { savedAt: number; values: Partial<ReviewForm> }>(null)
-  const [draftSavedAt, setDraftSavedAt] = useState<number | null>(null)
-
-  // On mount: look for a stored draft and offer to restore
-  useEffect(() => {
-    if (typeof window === "undefined") return
-    if (onboardingMode) return
-    // Defer setState via macrotask to satisfy react-hooks/set-state-in-effect
-    const handle = window.setTimeout(() => {
-      try {
-        const raw = window.localStorage.getItem(DRAFT_KEY)
-        if (!raw) return
-        const parsed = JSON.parse(raw) as { savedAt: number; values: Partial<ReviewForm> }
-        const values = draftSchema.safeParse(parsed.values)
-        if (!values.success || !Number.isFinite(parsed.savedAt) || parsed.savedAt > Date.now()) return
-        if (preselectCompanyId && values.data.companyId !== preselectCompanyId) return
-        if (Date.now() - parsed.savedAt > DRAFT_MAX_AGE_MS) {
-          window.localStorage.removeItem(DRAFT_KEY)
-          return
-        }
-        // Don't prompt if the user already typed something (means
-        // a previous session restored successfully and they're back)
-        if (watched.companyName) return
-        setDraftAvailable({ savedAt: parsed.savedAt, values: values.data })
-      } catch {}
-    }, 0)
-    return () => window.clearTimeout(handle)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [onboardingMode, DRAFT_KEY, preselectCompanyId])
-
-  // On every form change, debounce a write
-  useEffect(() => {
-    if (typeof window === "undefined" || !isDirty || success || draftAvailable) return
-    // Don't persist the fully-empty default state — that would
-    // pollute the slot and re-prompt on every visit. The form
-    // schema is flat (no nested scores object), so we probe a
-    // couple of the user-typed fields.
-    const isEmpty =
-      !watched.companyName &&
-      !watched.role &&
-      !watched.content &&
-      !watched.title
-    if (isEmpty) return
-    const handle = window.setTimeout(() => {
-      try {
-        const savedAt = Date.now()
-        window.localStorage.setItem(
-          DRAFT_KEY,
-          JSON.stringify({ savedAt, values: { ...watched, safetyChecked: undefined } })
-        )
-        setDraftSavedAt(savedAt)
-        setDraftAvailable(null) // user has typed, dismiss any pending prompt
-      } catch {}
-    }, 1000)
-    return () => window.clearTimeout(handle)
-  }, [watched, isDirty, success, draftAvailable, DRAFT_KEY])
+  const localDraft = useReviewDraft<Partial<ReviewForm>>(
+    user!.id, draftSchema, watched, preselectCompanyId, isDirty, onboardingMode || addCompanyMode || success
+  )
+  const { available: draftAvailable, savedAt: draftSavedAt, status: draftStatus, confirm, setConfirm } = localDraft
+  const [restoring, setRestoring] = useState(false)
 
   async function restoreDraft() {
-    if (!draftAvailable) return
+    if (!draftAvailable || restoring) return
     const draft = draftAvailable.values
     if (!draft.companyId) { toast.error("草稿未选择公司，请重新选择"); return }
-    const result = await getCompany(draft.companyId)
-    if (result.error || !result.data?.company) { toast.error("公司信息暂时不可用，草稿仍保留"); return }
+    setRestoring(true)
+    const result = await getCompany(draft.companyId).finally(() => setRestoring(false))
+    if (!localDraft.unchanged()) return
+    if (result.error || result.data?.company?.id !== draft.companyId) { toast.error("公司信息暂时不可用，草稿仍保留"); return }
     if (result.data.company.reviewStatus !== "reviewable") { toast.error("公司尚未开放评价"); return }
     Object.entries(draft).forEach(([key, value]) => {
       if (value !== undefined && key !== "safetyChecked") setValue(key as keyof ReviewForm, value as never, { shouldDirty: true })
     })
     selectCompany(result.data.company)
     setValue("safetyChecked", false)
-    setDraftAvailable(null)
+    localDraft.restored()
     toast.success("草稿已恢复")
   }
 
-  function discardDraft() {
-    try {
-      window.localStorage.removeItem(DRAFT_KEY)
-    } catch {}
-    setDraftAvailable(null)
-  }
-  const completion = Math.round((step / steps.length) * 100)
+  const completion = progress
 
   useEffect(() => {
     if (addCompanyMode && !addCompanyModeInitializedRef.current) {
@@ -631,13 +568,13 @@ function SubmitReviewForm() {
           overtimeLevel: values.overtimeLevel,
           promiseKeeping: values.promiseKeeping,
         },
-      })
+      }, user!.id)
       if (!result.ok) {
         setSubmitError(result.error)
         toast.error(result.error)
         return
       }
-      try { window.localStorage.removeItem(DRAFT_KEY) } catch {}
+      localDraft.finish()
       setSuccess(true)
       toast.success(result.message)
     } finally {
@@ -719,7 +656,7 @@ function SubmitReviewForm() {
             </CardDescription>
           </CardHeader>
           <CardContent className="flex flex-wrap gap-3">
-            <WebButton asChild><Link href="/me">我的评价</Link></WebButton>
+            <WebButton asChild><Link href="/me#my-reviews">我的评价</Link></WebButton>
             <WebButton asChild variant="secondary"><Link href="/companies">浏览公司</Link></WebButton>
           </CardContent>
         </Card>
@@ -730,38 +667,34 @@ function SubmitReviewForm() {
 
   return (
     <section className="mx-auto grid w-full max-w-7xl gap-6 px-4 py-8 sm:px-6 lg:grid-cols-[1fr_22rem]">
-      {draftAvailable ? (
-        <aside
-          role="status"
-          aria-live="polite"
-          data-testid="review-draft-restore"
-          className="col-span-full flex items-center justify-between gap-3 rounded-2xl border border-primary-surface-border bg-primary-tint px-4 py-3 text-sm"
-        >
+      {draftAvailable || (confirm && draftStatus === "ready") ? (
+        <aside data-testid="review-draft-restore" className="col-span-full flex flex-wrap items-center justify-between gap-x-3 gap-y-1 rounded-2xl border border-border bg-card px-4 py-3 text-sm">
           <div className="flex min-w-0 items-center gap-2.5">
-            <History className="size-4 shrink-0 text-primary-deep" />
-            <p className="truncate text-foreground">
-              <span className="font-semibold">上次没提交完</span>
-              <span className="ml-1.5 text-muted-foreground">
-                · {new Date(draftAvailable.savedAt).toLocaleString("zh-CN", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" })}
-              </span>
+            <History className="size-4 shrink-0 text-muted-foreground" />
+            <p aria-live="polite" className="text-foreground">
+              {confirm === "pause" ? "清除本机草稿并停止本次自动保存？已填写的内容会留在当前页面。" :
+                confirm === "discard" ? "确定放弃草稿？删除后无法恢复。" :
+                draftAvailable && <>有一份未提交的评价<span className="block text-xs text-muted-foreground">
+                  {new Date(draftAvailable.savedAt).toLocaleString("zh-CN", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" })} · 此浏览器保留 7 天
+                </span></>}
             </p>
           </div>
-          <div className="flex shrink-0 items-center gap-2">
-            <button
-              type="button"
-              onClick={restoreDraft}
-              className="min-h-11 rounded-full bg-primary-deep px-3.5 py-1.5 text-sm font-semibold text-white transition hover:bg-primary-hover"
-            >
-              恢复草稿
-            </button>
-            <button
-              type="button"
-              onClick={discardDraft}
-              aria-label="放弃草稿"
-              className="flex min-h-11 min-w-11 items-center justify-center rounded-full text-muted-foreground transition hover:bg-muted hover:text-foreground"
-            >
-              <X className="size-4" />
-            </button>
+          <div className="ml-auto flex shrink-0 items-center gap-2">
+            {confirm ? <>
+              <button type="button" className="min-h-11 px-3" onClick={() => setConfirm(null)}>保留草稿</button>
+              <button type="button" className="min-h-11 px-3 font-semibold text-destructive" onClick={localDraft.accept}>
+                {confirm === "pause" ? "清除并停用" : "确认放弃"}
+              </button>
+            </> : <>
+              <button type="button" onClick={restoreDraft} disabled={restoring}
+                className="min-h-11 rounded-full bg-foreground px-4 text-sm font-semibold text-background disabled:opacity-60">
+                {restoring ? "正在核对公司…" : "恢复草稿"}
+              </button>
+              <button type="button" onClick={() => setConfirm("discard")} disabled={restoring} aria-label="放弃草稿"
+                className="flex size-11 items-center justify-center rounded-full text-muted-foreground hover:bg-muted">
+                <X className="size-4" />
+              </button>
+            </>}
           </div>
         </aside>
       ) : null}
@@ -771,15 +704,21 @@ function SubmitReviewForm() {
             <h1 className="text-3xl font-semibold tracking-tight">
               {addCompanyMode ? "添加公司" : "写评价"}
             </h1>
-            {draftSavedAt ? (
-              <span
-                aria-live="polite"
-                data-testid="review-draft-saved"
-                className="hidden text-xs text-muted-foreground sm:inline-flex"
-              >
-                已自动保存草稿 · {new Date(draftSavedAt).toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" })}
-              </span>
-            ) : null}
+            {draftStatus === "ready" && draftSavedAt && !confirm && (
+              <div className="flex items-center gap-1 text-xs text-muted-foreground">
+                <span data-testid="review-draft-saved" className="text-right">
+                  已自动保存草稿
+                  <span className="block">{new Date(draftSavedAt).toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" })} · 本机保留 7 天</span>
+                </span>
+                <button type="button" onClick={() => setConfirm("pause")} className="min-h-11 min-w-11 underline underline-offset-4">停用</button>
+              </div>
+            )}
+          </div>
+          <div role="status" className="text-sm text-muted-foreground">
+            {draftStatus === "conflict" && "其他页面已更改草稿。此页已暂停自动保存，你仍可继续填写和提交。"}
+            {draftStatus === "other" && "本机有另一家公司的草稿。为保留它，本次评价不会自动保存。"}
+            {draftStatus === "unavailable" && "浏览器无法读写草稿。请在离开前完成评价。"}
+            {draftStatus === "paused" && "本次自动保存已停用，离开页面后内容将丢失。"}
           </div>
         </div>
 

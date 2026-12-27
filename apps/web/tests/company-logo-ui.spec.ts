@@ -20,12 +20,13 @@ test("completed logos survive homepage feed tab changes", async ({ page }) => {
 })
 
 for (const theme of ["light", "dark"]) for (const width of [390, 1280]) {
-  test(`reviewed logos render locally in ${theme} at ${width}px`, async ({ page }, testInfo) => {
+  test(`reviewed logos render locally in ${theme} at ${width}px`, async ({ page, baseURL }, testInfo) => {
     await page.setViewportSize({ width, height: 1000 })
     await page.addInitScript(theme => localStorage.setItem("sinan:theme", theme), theme)
+    const origin = new URL(baseURL!).origin
     const externalImages: string[] = []
     page.on("request", request => {
-      if (request.resourceType() === "image" && !request.url().startsWith("http://127.0.0.1:3108/")) externalImages.push(request.url())
+      if (request.resourceType() === "image" && new URL(request.url()).origin !== origin) externalImages.push(request.url())
     })
     await page.route("**/api/companies/search**", route => fulfillCompanySearch(route, { json: { companies } }))
     await page.goto("/companies")

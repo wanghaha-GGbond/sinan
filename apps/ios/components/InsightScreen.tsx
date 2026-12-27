@@ -1,6 +1,6 @@
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity } from "react-native"
 import { Link, router } from "expo-router"
-import { COLORS } from "../theme"
+import { themed } from "./Appearance"
 import { AppFooter, IntelNav } from "./AppShellBits"
 import { SolidButton } from "./SolidButton"
 import { SolidCard } from "./SolidCard"
@@ -40,6 +40,7 @@ export function InsightScreen({
   quickTags?: string[]
   items: InsightItem[]
 }) {
+  const S = useStyles()
   return (
     <View style={S.container}>
       <SolidTopbar back title={navTitle} subtitle={navSubtitle} />
@@ -105,12 +106,12 @@ export function InsightScreen({
   )
 }
 
-const S = StyleSheet.create({
+const useStyles = themed(COLORS => StyleSheet.create({
   container: { flex: 1, backgroundColor: COLORS.bg },
   scrollContent: { padding: 16, gap: 16 },
   hero: { padding: 20 },
   eyebrow: {
-    alignSelf: "flex-start", borderRadius: 999, backgroundColor: "#FFFFFF",
+    alignSelf: "flex-start", borderRadius: 999, backgroundColor: COLORS.surface,
     paddingHorizontal: 12, paddingVertical: 6,
   },
   eyebrowText: { fontSize: 12, fontWeight: "800", color: COLORS.primaryForeground },
@@ -126,4 +127,4 @@ const S = StyleSheet.create({
   body: { fontSize: 14, lineHeight: 22, color: COLORS.textSecondary },
   tags: { flexDirection: "row", flexWrap: "wrap", gap: 7, marginTop: 12 },
   cardFooter: { marginTop: 14, alignSelf: "flex-start" },
-})
+}))

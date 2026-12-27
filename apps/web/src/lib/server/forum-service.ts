@@ -1,5 +1,6 @@
 import { and, or, eq, inArray, isNull, desc, asc, lt, gt, ilike, sql, type SQL } from "drizzle-orm"
 import { forumPosts, forumReplies, forumVotes, forumFollows, forumReports, forumModerationEvents } from "@/db/schema/forum"
+import { forumPhotos } from "@/db/schema/workplace"
 import { companies } from "@/db/schema/companies"
 import { users } from "@/db/schema/users"
 import { ForumError, forumCursor, parseForumCursor, forumSearchPattern, type ForumFilters, type ForumPost, type ForumReply } from "@/lib/forum"
@@ -32,14 +33,18 @@ function safeContent(text: string) {
 }
 const usefulCount = sql<number>`(select count(*)::integer from forum_votes v where v.post_id = ${forumPosts.id})`
 
+const hasPhoto = sql<boolean>`exists(select 1 from forum_photos fp where fp.post_id = ${forumPosts.id})`
 function fields(viewer?: string) {
-  const replyCount = sql<number>`(select count(*)::integer from forum_replies r where r.post_id = ${forumPosts.id} and r.status = 'visible' and r.deleted_at is null and ${unblocked(viewer, sql`r.author_user_id`) ?? sql`true`})`
-  return { row: forumPosts, companyName: companies.name, usefulCount, replyCount,
+  const publicReply = sql`r.post_id = ${forumPosts.id} and r.status = 'visible' and r.deleted_at is null and ${unblocked(viewer, sql`r.author_user_id`) ?? sql`true`}`
+  const replyCount = sql<number>`(select count(*)::integer from forum_replies r where ${publicReply})`
+  const latestReply = sql<string | null>`(select left(r.content, 100) from forum_replies r
+    where ${publicReply} and ${forumPosts.status} = 'visible' order by r.created_at desc, r.id desc limit 1)`
+  return { row: forumPosts, latestReply, hasPhoto, companyName: companies.name, usefulCount, replyCount,
     isUseful: viewer ? sql<boolean>`exists(select 1 from forum_votes v where v.post_id = ${forumPosts.id} and v.user_id = ${viewer}::uuid)` : sql<boolean>`false` }
 }
-function postView(item: { row: PostRow; companyName: string; usefulCount: number; replyCount: number; isUseful: boolean }, viewer?: string): ForumPost {
+function postView(item: { row: PostRow; latestReply: string | null; hasPhoto: boolean; companyName: string; usefulCount: number; replyCount: number; isUseful: boolean }, viewer?: string): ForumPost {
   const r = item.row
-  return { id: r.id, companyId: r.companyId, companyName: item.companyName, category: r.category as ForumPost["category"],
+  return { ...(item.latestReply ? { latestReply: item.latestReply } : {}), ...(item.hasPhoto ? { hasPhoto: true } : {}), id: r.id, companyId: r.companyId, companyName: item.companyName, category: r.category as ForumPost["category"],
     title: r.title, content: r.content, status: r.status, authorLabel: "匿名成员", isMine: Boolean(viewer && r.authorUserId === viewer),
     usefulCount: Number(item.usefulCount), replyCount: Number(item.replyCount), isUseful: item.isUseful, createdAt: r.createdAt.toISOString() }
 }
@@ -68,6 +73,25 @@ export async function companyDiscussionPreview(companyId: string, viewer?: strin
       isNull(forumPosts.deletedAt), unblocked(viewer, forumPosts.authorUserId)))
     .orderBy(desc(forumPosts.createdAt), desc(forumPosts.id)).limit(3)
   return { posts }
+}
+
+// Never substitute editorial suggestions for anonymous posts or private feeds.
+export async function exploreCompanies(after?: string) {
+  const db = await database()
+  const rows = await db.select({ id: companies.id, name: companies.name, city: companies.city, industry: companies.industry })
+    .from(companies).where(and(companyVisible, after ? gt(companies.id, after) : undefined))
+    .orderBy(asc(companies.id)).limit(9)
+  return { companies: rows.slice(0, 8), nextCursor: rows.length > 8 ? rows[7].id : null }
+}
+
+export async function latestForumPost(companyId?: string, viewer?: string) {
+  const db = await database()
+  const [post] = await db.select({ id: forumPosts.id })
+    .from(forumPosts).innerJoin(companies, eq(companies.id, forumPosts.companyId))
+    .where(and(companyVisible, companyId ? eq(forumPosts.companyId, companyId) : undefined,
+      eq(forumPosts.status, "visible"), isNull(forumPosts.deletedAt), unblocked(viewer, forumPosts.authorUserId)))
+    .orderBy(desc(forumPosts.createdAt), desc(forumPosts.id)).limit(1)
+  return { id: post?.id ?? null }
 }
 
 export async function getForumFeed(filters: ForumFilters, viewer?: string) {
@@ -129,15 +153,39 @@ export async function getForumDetail(id: string, viewer?: string, cursor?: strin
     myReplies: my.map(r => replyView(r, item.row.authorUserId, viewer)), nextCursor: rows.length > 50 && last ? forumCursor(replyFilters, { ...last, usefulCount: 0 }) : null }
 }
 
+export async function readPostPhoto(id: string, viewer?: string, moderation = false) {
+  const db = await database()
+  if (moderation) {
+    if (!viewer) throw new ForumError(403, "没有审核权限")
+    const [user] = await db.select({ role: users.role }).from(users)
+      .where(and(eq(users.id, viewer), eq(users.status, "active"), isNull(users.deletedAt)))
+    if (!user || !["admin", "moderator"].includes(user.role)) throw new ForumError(403, "没有审核权限")
+  }
+  const [photo] = await db.select({ image: forumPhotos.image }).from(forumPhotos)
+    .innerJoin(forumPosts, eq(forumPosts.id, forumPhotos.postId)).innerJoin(companies, eq(companies.id, forumPosts.companyId))
+    .where(and(eq(forumPosts.id, id), isNull(forumPosts.deletedAt), moderation ? undefined : companyVisible,
+      moderation ? undefined : unblocked(viewer, forumPosts.authorUserId),
+      moderation ? undefined : or(eq(forumPosts.status, "visible"), viewer ? eq(forumPosts.authorUserId, viewer) : undefined)))
+  if (!photo) throw new ForumError(404, "图片暂不可见")
+  return photo
+}
+
 export async function createForumPost(userId: string, data: z.infer<typeof forumPostInput>) {
   safeContent(data.title + "\n" + data.content)
+  const { photo, ...fields } = data
+  const image = photo === undefined ? null : await (await import("./work-photo")).cleanPhoto(photo)
   const db = await database()
   return db.transaction(async tx => {
     await activeUser(tx, userId); await publicCompany(tx, data.companyId)
-    const [row] = await tx.insert(forumPosts).values({ ...data, authorUserId: userId, status: "pending_review" }).onConflictDoNothing().returning({ id: forumPosts.id, status: forumPosts.status })
-    if (row) return row
+    const [row] = await tx.insert(forumPosts).values({ ...fields, authorUserId: userId, status: "pending_review" }).onConflictDoNothing().returning({ id: forumPosts.id, status: forumPosts.status })
+    if (row) {
+      if (image) await tx.insert(forumPhotos).values({ postId: row.id, image })
+      return row
+    }
     const [existing] = await tx.select().from(forumPosts).where(and(eq(forumPosts.authorUserId, userId), eq(forumPosts.requestId, data.requestId))).limit(1)
     if (!existing || existing.deletedAt || existing.title !== data.title || existing.content !== data.content || existing.companyId !== data.companyId || existing.category !== data.category) throw new ForumError(409, "提交编号已使用，请刷新后重新发帖")
+    const [attachment] = await tx.select().from(forumPhotos).where(eq(forumPhotos.postId, existing.id))
+    if ((attachment?.image ?? null) !== image) throw new ForumError(409, "图片已更改，请重新提交")
     return { id: existing.id, status: existing.status }
   })
 }
@@ -180,11 +228,16 @@ export async function voteForum(userId: string, id: string, useful: boolean) {
     return { usefulCount: Number(result.count), isUseful: useful }
   })
 }
-export async function getForumFollows(userId: string) {
+export async function getForumFollows(userId: string, includeCompanies = false) {
   const db = await database()
-  const rows = await db.select({ id: forumFollows.companyId }).from(forumFollows).innerJoin(companies, eq(companies.id, forumFollows.companyId))
-    .where(and(eq(forumFollows.userId, userId), companyVisible))
-  return { companyIds: rows.map(r => r.id) }
+  // Membership is independent of public activity. Read labels and IDs in
+  // one snapshot, including companies without a single visible post.
+  const rows = await db.select({
+    id: forumFollows.companyId,
+    ...(includeCompanies ? { name: companies.name, shortName: companies.shortName } : {}),
+  }).from(forumFollows).innerJoin(companies, eq(companies.id, forumFollows.companyId))
+    .where(and(eq(forumFollows.userId, userId), companyVisible)).orderBy(asc(forumFollows.companyId))
+  return { companyIds: rows.map(r => r.id), ...(includeCompanies ? { companies: rows } : {}) }
 }
 export async function followForum(userId: string, companyId: string, following: boolean) {
   const db = await database()
@@ -220,29 +273,30 @@ export async function deleteForumContent(userId: string, id: string, replyId?: s
     const now = new Date()
     if (replyId) await tx.update(forumReplies).set({ status: "deleted", deletedAt: now, content: "内容已由作者删除" }).where(eq(forumReplies.id, replyId))
     else await tx.update(forumPosts).set({ status: "deleted", deletedAt: now, updatedAt: now, title: "内容已删除", content: "此内容已由作者删除，不再公开。" }).where(eq(forumPosts.id, id))
+    if (!replyId) await tx.delete(forumPhotos).where(eq(forumPhotos.postId, id))
     await tx.update(forumReports).set({ resolvedAt: now }).where(and(eq(forumReports.postId, id), replyId ? eq(forumReports.replyId, replyId) : undefined, isNull(forumReports.resolvedAt)))
     await tx.insert(forumModerationEvents).values({ postId: id, replyId: replyId ?? null, actorUserId: userId, fromStatus: target.status, toStatus: "deleted", reason: "author_deleted" })
     return { deleted: true }
   })
 }
 
-export type ForumQueueItem = { kind: "post" | "reply"; id: string; postId: string; companyName: string; title: string; content: string; status: string; reason?: string }
+export type ForumQueueItem = { kind: "post" | "reply"; id: string; postId: string; companyName: string; title: string; content: string; status: string; reason?: string; hasPhoto?: boolean }
 export async function getForumQueue() {
   const db = await database()
   const [posts, replies, reports] = await Promise.all([
-    db.select({ post: forumPosts, name: companies.name }).from(forumPosts).innerJoin(companies, eq(companies.id, forumPosts.companyId))
+    db.select({ post: forumPosts, hasPhoto, name: companies.name }).from(forumPosts).innerJoin(companies, eq(companies.id, forumPosts.companyId))
       .where(and(eq(forumPosts.status, "pending_review"), isNull(forumPosts.deletedAt))).orderBy(asc(forumPosts.createdAt)).limit(20),
     db.select({ reply: forumReplies, post: forumPosts, name: companies.name }).from(forumReplies).innerJoin(forumPosts, eq(forumPosts.id, forumReplies.postId)).innerJoin(companies, eq(companies.id, forumPosts.companyId))
       .where(and(eq(forumReplies.status, "pending_review"), isNull(forumReplies.deletedAt), isNull(forumPosts.deletedAt))).orderBy(asc(forumReplies.createdAt)).limit(20),
-    db.select({ report: forumReports, reply: forumReplies, post: forumPosts, name: companies.name }).from(forumReports).innerJoin(forumPosts, eq(forumPosts.id, forumReports.postId))
+    db.select({ report: forumReports, hasPhoto, reply: forumReplies, post: forumPosts, name: companies.name }).from(forumReports).innerJoin(forumPosts, eq(forumPosts.id, forumReports.postId))
       .innerJoin(companies, eq(companies.id, forumPosts.companyId)).leftJoin(forumReplies, eq(forumReplies.id, forumReports.replyId))
       .where(and(isNull(forumReports.resolvedAt), isNull(forumPosts.deletedAt))).orderBy(asc(forumReports.createdAt)).limit(20),
   ])
   const pending: ForumQueueItem[] = [
-    ...posts.map(({ post, name }) => ({ kind: "post" as const, id: post.id, postId: post.id, companyName: name, title: post.title, content: post.content, status: post.status })),
+    ...posts.map(({ post, name, hasPhoto }) => ({ hasPhoto, kind: "post" as const, id: post.id, postId: post.id, companyName: name, title: post.title, content: post.content, status: post.status })),
     ...replies.map(({ reply, post, name }) => ({ kind: "reply" as const, id: reply.id, postId: post.id, companyName: name, title: post.title, content: reply.content, status: reply.status })),
   ]
-  const reported: ForumQueueItem[] = reports.map(({ report, reply, post, name }) => ({ kind: report.replyId ? "reply" : "post", id: report.replyId ?? post.id,
+  const reported: ForumQueueItem[] = reports.map(({ report, reply, post, name, hasPhoto }) => ({ hasPhoto: !report.replyId && hasPhoto, kind: report.replyId ? "reply" : "post", id: report.replyId ?? post.id,
     postId: post.id, companyName: name, title: post.title, content: report.replyId ? reply?.content ?? "已删除" : post.content, status: reply?.status ?? post.status, reason: report.reason }))
   return { pending, reported }
 }

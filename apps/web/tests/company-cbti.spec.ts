@@ -1,6 +1,7 @@
-import { axes, badges, badgeRows, codes, isCode, planets } from "../src/lib/cbti-atlas"
-import { compareTypes, measure, questions } from "../src/lib/cbti-test"
-import { planetSvg } from "../src/app/cbti/planet"
+import { describeWorkStyle, isWorkStyle, workStyleQuestions } from "@sinan/shared"
+import { axes, badges, badgeRows, codes, isCode, planets } from "@sinan/shared/src/cbti-atlas"
+import { comparableCompanyCode, compareTypes, measure, questions } from "@sinan/shared/src/cbti-test"
+import { planetSvg } from "@sinan/shared/src/cbti-planet"
 import { expect, test } from "@playwright/test"
 
 import { analyzePublicCBTI, inferPublicCBTI } from "../src/lib/server/company-cbti"
@@ -128,4 +129,47 @@ test("four independent majorities; invalid input cannot produce a result", () =>
   expect(() => measure(Array(12).fill(2))).toThrow()
   expect(isCode("__proto__")).toBe(false)
   expect(compareTypes("RPGC","SFBI").count).toBe(0)
+})
+
+test("each observed style has a matching atlas entry and respects author privacy", () => {
+  expect(workStyleQuestions.map(q => q.key)).toEqual(["pace", "management", "growth", "collaboration"])
+  const reached = new Set<string>()
+  for (let mask = 0; mask < 16; mask++) {
+    const style = Object.fromEntries(workStyleQuestions.map((q, i) => [q.key, q.choices[(mask >> i) & 1].value]))
+    if (!isWorkStyle(style)) throw new Error("Invalid work style from the shared questionnaire")
+    const description = describeWorkStyle(style)
+    reached.add(description.code)
+    const sample = rows(5).map(({ authorUserId }) => ({ authorUserId, workStyle: style }))
+    for (const signals of [[...rows(5), ...sample], [...sample, ...rows(5)]]) {
+      const result = analyzePublicCBTI(signals)
+      expect(result.cbti?.code).toBe(description.code)
+      expect(JSON.stringify(result)).not.toMatch(/authorUserId|independent-author|workStyle|questionnaire/)
+    }
+  }
+  expect([...reached].sort()).toEqual([...codes].sort())
+})
+
+test("standalone and long-form answers cannot double count, break ties or expose sparse profiles", () => {
+  const workStyle = { pace: "S", management: "F", growth: "B", collaboration: "I" }
+  const sample = rows(4)
+  const vote = { authorUserId: sample[0].authorUserId, workStyle }
+  for (const extra of [vote, { workStyle }, { authorUserId: "new", workStyle: { ...workStyle, pace: "X" } }]) {
+    expect(analyzePublicCBTI([...sample, extra])).toEqual(analyzePublicCBTI(sample))
+  }
+  const tied = [...rows(3), ...[1, 2, 3].map(i => ({ authorUserId: "other" + i, workStyle }))]
+  const result = analyzePublicCBTI(tied)
+  expect(result.cbtiProgress.tied).toBe(true)
+  expect(result.cbti).toBeUndefined()
+})
+
+test("personal matching rejects made-up or inconsistent company profiles", () => {
+  const { cbti, cbtiProgress } = analyzePublicCBTI(rows(5))
+  expect(comparableCompanyCode(cbti, cbtiProgress)).toBe("RPGC")
+  for (const generatedBy of ["ai", "mock"]) {
+    expect(comparableCompanyCode({ ...cbti, generatedBy }, cbtiProgress)).toBeUndefined()
+  }
+  expect(comparableCompanyCode({ ...cbti, code: "SPGI" }, cbtiProgress)).toBeUndefined()
+  expect(comparableCompanyCode(cbti, { ...cbtiProgress, tied: true })).toBeUndefined()
+  expect(comparableCompanyCode(cbti, { ...cbtiProgress, minimum: 2 })).toBeUndefined()
+  expect(comparableCompanyCode(cbti, undefined)).toBeUndefined()
 })

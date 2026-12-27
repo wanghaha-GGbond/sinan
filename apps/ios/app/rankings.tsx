@@ -4,7 +4,8 @@ import { Link } from "expo-router"
 import { ArrowRight } from "lucide-react-native"
 
 import { companies, companySnapshot, type MobileCompany } from "../data"
-import { COLORS, RADIUS } from "../theme"
+import { RADIUS } from "../theme"
+import { themed, useColors } from "../components/Appearance"
 import { SolidButton } from "../components/SolidButton"
 import { SolidCard } from "../components/SolidCard"
 import { ScoreChip, SolidTopbar, TagPill } from "../components/SinanPrimitives"
@@ -23,6 +24,8 @@ const tabs: Array<{ key: RankTab; label: string; description: string }> = [
 type Snapshot = ReturnType<typeof companySnapshot>
 
 export default function RankingsScreen() {
+  const S = useStyles()
+  const COLORS = useColors()
   const [activeTab, setActiveTab] = useState<RankTab>("score")
 
   const snapshots = useMemo(() => {
@@ -174,7 +177,7 @@ export default function RankingsScreen() {
   )
 }
 
-const S = StyleSheet.create({
+const useStyles = themed(COLORS => StyleSheet.create({
   container: { flex: 1, backgroundColor: COLORS.bg },
   content: { padding: 16, gap: 16, paddingBottom: 32 },
   heroRow: { flexDirection: "row", alignItems: "flex-end" },
@@ -188,8 +191,8 @@ const S = StyleSheet.create({
   },
   tabIdle: { backgroundColor: COLORS.surfaceHover },
   tabActive: {
-    backgroundColor: COLORS.dark,
-    shadowColor: COLORS.dark,
+    backgroundColor: COLORS.primary,
+    shadowColor: COLORS.primary,
     shadowOffset: { width: 0, height: 3 },
     shadowOpacity: 0.18,
     shadowRadius: 0,
@@ -197,7 +200,7 @@ const S = StyleSheet.create({
   },
   tabText: { fontSize: 13, fontWeight: "800" },
   tabTextIdle: { color: COLORS.inkSoft },
-  tabTextActive: { color: "#FFFFFF" },
+  tabTextActive: { color: COLORS.onPrimary },
   activeDescription: { fontSize: 12, color: COLORS.muted },
   list: { gap: 12 },
   card: { padding: 14 },
@@ -218,4 +221,4 @@ const S = StyleSheet.create({
   cardRight: { alignItems: "flex-end", gap: 8 },
   cta: { flexDirection: "row", alignItems: "center", gap: 4 },
   ctaText: { fontSize: 12, fontWeight: "800", color: COLORS.primaryDark },
-})
+}))

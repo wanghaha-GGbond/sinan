@@ -55,6 +55,7 @@ export type RegisterParams = {
 // ── Context ────────────────────────────────────────────────────────────────
 
 const AuthContext = createContext<AuthState | null>(null)
+const sessionEvent = "sinan.web.session-change"
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<AuthUser | null>(null)
@@ -63,8 +64,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [loggingOut, setLoggingOut] = useState(false)
   const sessionRevision = useRef(0)
   const logoutLock = useRef(false)
+  const channel = useRef<BroadcastChannel | null>(null)
   const queryClient = useQueryClient()
   const router = useRouter()
+
+  // Only send an invalidation signal. Neither the user id nor any session
+  // credential belongs in browser messages, shared storage or a URL.
+  const announceChange = useCallback(() => {
+    try {
+      if (channel.current) {
+        channel.current.postMessage("refresh")
+        return
+      }
+      localStorage.setItem(sessionEvent, String(Date.now()))
+      localStorage.removeItem(sessionEvent)
+    } catch { /* Another tab may disallow storage. Write routes still check the editor. */ }
+  }, [])
 
   // Only call after a confirmed server-side sign-out or account deletion.
   const clearSession = useCallback(() => {
@@ -74,7 +89,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setUser(null)
     setSessionUnavailable(false)
     setLoading(false)
-  }, [queryClient])
+    announceChange()
+  }, [queryClient, announceChange])
 
   const refresh = useCallback(async () => {
     const revision = ++sessionRevision.current
@@ -95,14 +111,56 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, [])
 
-  // Check auth on mount. This is the canonical "fetch once on mount" pattern
-  // — React 19's set-state-in-effect rule flags it, but the alternative
-  // (useSyncExternalStore) requires a global store and the cascading render
-  // only happens once on first mount.
+  // The first refresh reserves revision 1 synchronously. React Strict Mode can
+  // replay mount effects, but it must not issue a second lookup or race login.
   useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    refresh()
+    if (sessionRevision.current === 0) void refresh()
   }, [refresh])
+
+  useEffect(() => {
+    function revalidate() {
+      // A cookie is shared across windows. Remove the old viewer and all
+      // private queries immediately, including if the new lookup fails.
+      setUser(null)
+      setSessionUnavailable(false)
+      void queryClient.cancelQueries()
+      queryClient.clear()
+      void refresh()
+    }
+    function storage(event: StorageEvent) {
+      if (event.key === sessionEvent && event.newValue !== null) revalidate()
+    }
+    function restored(event: PageTransitionEvent) {
+      if (event.persisted) revalidate()
+    }
+    try {
+      channel.current = new BroadcastChannel(sessionEvent)
+      channel.current.onmessage = event => { if (event.data === "refresh") revalidate() }
+    } catch { /* Use the storage event on older browsers. */ }
+    window.addEventListener("storage", storage)
+    window.addEventListener("pageshow", restored)
+    return () => {
+      channel.current?.close()
+      channel.current = null
+      window.removeEventListener("storage", storage)
+      window.removeEventListener("pageshow", restored)
+    }
+  }, [queryClient, refresh])
+
+  // An explicit sign-in here may resume a guest reply. A session change in
+  // another tab clears this memory-only marker and cannot claim that draft.
+  const acceptSession = useCallback(async (account: AuthUser) => {
+    if (!account?.id || typeof account.id !== "string") return { error: "未能确认登录账号，请重试" }
+    const revision = ++sessionRevision.current
+    await queryClient.cancelQueries()
+    if (revision !== sessionRevision.current) return { error: "登录状态已变化，请重试" }
+    queryClient.clear()
+    queryClient.setQueryData(["local-login"], account.id)
+    setUser(account)
+    setSessionUnavailable(false)
+    announceChange()
+    return {}
+  }, [queryClient, announceChange])
 
   const login = useCallback(async (params: LoginParams) => {
     try {
@@ -115,18 +173,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (!res.ok) {
         return { error: data.error ?? "登录失败" }
       }
-      ++sessionRevision.current
-      await queryClient.cancelQueries()
-      queryClient.clear()
-      setUser(data.user)
-      setSessionUnavailable(false)
-      return {}
+      return await acceptSession(data.user)
     } catch {
       return { error: "网络错误，请稍后重试" }
     } finally {
       setLoading(false)
     }
-  }, [queryClient])
+  }, [acceptSession])
 
   const register = useCallback(async (params: RegisterParams) => {
     try {
@@ -139,18 +192,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (!res.ok) {
         return { error: data.error ?? "注册失败" }
       }
-      ++sessionRevision.current
-      await queryClient.cancelQueries()
-      queryClient.clear()
-      setUser(data.user)
-      setSessionUnavailable(false)
-      return {}
+      return await acceptSession(data.user)
     } catch {
       return { error: "网络错误，请稍后重试" }
     } finally {
       setLoading(false)
     }
-  }, [queryClient])
+  }, [acceptSession])
 
   const logout = useCallback(async () => {
     if (logoutLock.current) return

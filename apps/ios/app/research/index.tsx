@@ -5,9 +5,11 @@ import { Link } from "expo-router"
 import { SolidCard } from "../../components/SolidCard"
 import { SolidTopbar } from "../../components/SinanPrimitives"
 import { getResearchReports, type ResearchListItem } from "../../lib/api"
-import { COLORS } from "../../theme"
+import { themed, useColors } from "../../components/Appearance"
 
 export default function ResearchScreen() {
+  const S = useStyles()
+  const COLORS = useColors()
   const [reports, setReports] = useState<ResearchListItem[]>([])
   const [summary, setSummary] = useState<{ observations: number; externalEvidence: number } | null>(null)
   const [error, setError] = useState("")
@@ -48,8 +50,8 @@ export default function ResearchScreen() {
   )
 }
 
-const S = StyleSheet.create({
+const useStyles = themed(COLORS => StyleSheet.create({
   container: { flex: 1, backgroundColor: COLORS.bg }, loader: { marginTop: 64 }, content: { padding: 16, paddingBottom: 88, gap: 12 },
   hero: { paddingVertical: 12 }, heroTitle: { fontSize: 28, fontWeight: "900", color: COLORS.ink }, heroText: { marginTop: 7, color: COLORS.muted }, error: { marginTop: 10, color: COLORS.danger }, empty: { padding: 24, color: COLORS.muted },
   card: { padding: 18 }, row: { flexDirection: "row", alignItems: "center", gap: 12 }, rank: { color: COLORS.muted, fontWeight: "800" }, main: { flex: 1 }, name: { fontSize: 18, fontWeight: "900", color: COLORS.ink }, meta: { marginTop: 4, fontSize: 12, color: COLORS.muted }, score: { fontSize: 24, fontWeight: "900", color: COLORS.primary }, line: { marginTop: 14, fontSize: 13, lineHeight: 20, color: COLORS.textSecondary }, confidence: { marginTop: 10, fontSize: 12, color: COLORS.muted },
-})
+}))

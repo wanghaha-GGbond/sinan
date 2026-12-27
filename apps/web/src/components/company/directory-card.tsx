@@ -1,22 +1,28 @@
 import Link from "next/link"
-import { ArrowRight, Star } from "lucide-react"
+import type { ReactNode } from "react"
 
-import { companyDisplayScore } from "./star-rating"
+import { CompanyRating, companyDisplayScore } from "./star-rating"
+import { CompanyTypeBadge, companyTypeLabel, companyTypeIsSample } from "./company-type-badge"
 import { CompanyLogo } from "./company-logo"
 
 import type { DirectoryCompany } from "@/lib/company-directory"
 import { FollowCompany } from "./follow-company"
+import styles from "./company-experience.module.css"
 import { companyRatingSampleCount } from "@/lib/company-rating-samples"
 
-export function DirectoryCard({ company, query = "" }: { company: DirectoryCompany; query?: string }) {
+export function DirectoryCard({ company, query = "", showRecommendation = false, discovery }: {
+  company: DirectoryCompany; query?: string; showRecommendation?: boolean; discovery?: ReactNode
+}) {
   const displayName = company.shortName ?? company.name
   const reviewCount = company.reviewCount ?? 0
   const score = company.employeeStars ?? companyDisplayScore(company.directionScore, companyRatingSampleCount(company))
+  const recommendation = showRecommendation && companyRatingSampleCount(company) > 0 &&
+    typeof company.recommendationRate === "number" && company.recommendationRate >= 0 && company.recommendationRate <= 100
+    ? company.recommendationRate : null
   const identity = company
   const code = identity.aliases?.find(term => /^\d{6}$/.test(term))
   const fullName = identity.registeredName !== displayName ? identity.registeredName : null
-  const school = company.industry.startsWith("教育 / ")
-  const summary = [fullName, code, company.description || company.highlights?.slice(0, 2).join(" · ")].filter(Boolean).join(" · ")
+  const summary = [fullName, code].filter(Boolean).join(" · ")
   const compact = (value: string) => value.normalize("NFKC").toLowerCase().replace(/\s+/g, "")
   const term = compact(query)
   const matchedAlias = term && !["国际学校", "在华外企", "科技独角兽", "上市公司", "央企", "大型国企", "独角兽", "国企", "外企"].includes(term) && !compact(displayName).includes(term)
@@ -24,33 +30,49 @@ export function DirectoryCard({ company, query = "" }: { company: DirectoryCompa
       ?? [identity.englishName, ...(identity.aliases ?? [])].find(alias => alias && alias !== code && alias !== fullName && compact(alias).includes(term))
     : null
 
+  const base = `/company/${company.id}`
+  const demo = companyTypeIsSample(company) || (process.env.NEXT_PUBLIC_DEMO_RATINGS === "true" && !!company.ratingCount)
   return (
-    <article className="discovery-card relative flex min-h-36 min-w-0 flex-col rounded-2xl border border-border bg-card p-4 sm:p-5">
+    <article className={`${styles.directoryCard} discovery-card relative flex min-w-0 flex-col pt-3`}>
       <Link
-        href={`/company/${company.id}`}
-        data-testid="company-directory-item"
-        className="group flex flex-1 flex-col text-foreground after:absolute after:inset-0 after:rounded-2xl focus-visible:outline-2 focus-visible:outline-ring"
-        aria-label={`查看${displayName}，${score === null ? "暂无评分" : `公司评分 ${score.toFixed(1)} 分（满分 5 分）`}，${reviewCount} 条评价`}
+        href={base}
+        data-testid={discovery ? "company-feed-item" : "company-directory-item"}
+        prefetch={false}
+        className="group flex min-h-11 min-w-0 flex-1 gap-2.5 pr-11 text-foreground after:absolute after:inset-0 after:rounded-2xl focus-visible:outline-2 focus-visible:outline-ring"
+        aria-label={`查看${displayName}，${score === null ? "暂无评分" : `公司评分 ${score.toFixed(1)} 分（满分 5 分）`}，${reviewCount} 条评价，公司 MBTI ${companyTypeLabel(company)}${demo ? "（含示例）" : ""}`}
       >
-        <div className="flex min-w-0 items-start gap-3 pr-9">
-          <CompanyLogo company={company} className="size-11 shrink-0" />
-          <div className="min-w-0 flex-1">
-            <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-              <h3 className="min-w-0 break-words text-base font-semibold leading-snug group-hover:underline sm:text-lg">{displayName}</h3>
-              {score === null ? <span className="sr-only">暂无评分</span> : <span className="inline-flex items-center gap-1 text-sm font-semibold tabular-nums"><span>{score.toFixed(1)}</span><Star className="size-3.5 fill-current text-primary" aria-hidden="true" /></span>}
-            </div>
-            <p className="mt-0.5 truncate text-sm text-muted-foreground">{company.industry} · {company.city}{company.size ? ` · ${company.size}` : ""}</p>
+        <CompanyLogo company={company} className="mt-0.5 size-9 shrink-0 rounded-lg p-1 sm:size-9" />
+        <div className="min-w-0 flex-1">
+          <div className="flex min-w-0 items-center gap-1.5">
+            <h3 className="min-w-0 truncate text-[15px] font-semibold leading-5 group-hover:underline sm:text-base" title={displayName}>{displayName}</h3>
+            <CompanyRating score={score} />
           </div>
-        </div>
-        {matchedAlias ? <p className="mt-2 break-words text-sm text-primary-deep">匹配名称 · {matchedAlias}</p> : null}
-        {summary ? <p className="mt-3 line-clamp-2 break-words text-sm leading-5 text-muted-foreground">{summary}</p> : null}
-        <div className="mt-auto flex items-center justify-between gap-3 pt-3">
-          <span className="text-xs text-muted-foreground">{company.ratingCount ? company.ratingCount + (process.env.NEXT_PUBLIC_DEMO_RATINGS === "true" ? " 份评分（含示例） · " : " 份评分 · ") : ""}{reviewCount ? `${reviewCount.toLocaleString()} 条评价` : "暂无评价"}</span>
-          <span className="inline-flex min-h-8 items-center gap-1 text-sm font-semibold text-primary-deep group-hover:underline">{school ? "查看学校" : "查看公司"}<ArrowRight className="size-4" aria-hidden="true" /></span>
+          <p className="mt-1 flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5 text-xs leading-4 text-muted-foreground">
+            <CompanyTypeBadge company={company} />
+            <span className="max-w-full truncate">{company.city} · {company.industry}</span>
+            {company.size && <span className="max-sm:hidden">{company.size}</span>}
+          </p>
+          {matchedAlias && <p className="mt-1 text-xs leading-5 text-muted-foreground [overflow-wrap:anywhere]">匹配名称 · {matchedAlias}</p>}
+          {discovery ?? (summary && <p className={`mt-1 truncate text-xs leading-5 text-muted-foreground ${!term && !code ? "max-sm:sr-only" : ""}`} title={summary}>{summary}</p>)}
+          {recommendation !== null && <p className="mt-1 text-xs text-muted-foreground">推荐率 {recommendation}%</p>}
         </div>
       </Link>
-      <div className="absolute top-2 right-2 sm:top-3 sm:right-3"><FollowCompany id={company.id} name={displayName} /></div>
-      <Link href={`/company/${company.id}/ratings`} aria-label={`给${displayName}打分`} className="relative mt-2 flex min-h-11 items-center justify-center gap-1.5 rounded-xl bg-primary-tint text-sm font-semibold text-primary-deep hover:bg-muted"><Star className="size-4" />给公司打分</Link>
+      <div className={`${styles.bookmark} absolute top-1 right-0`}><FollowCompany id={company.id} name={displayName} /></div>
+      <div className="relative flex flex-wrap items-center justify-between gap-x-1 text-xs text-muted-foreground">
+        <p className="flex min-w-0 flex-wrap items-center gap-x-2 py-1 tabular-nums">
+          {company.ratingCount ? <span>{company.ratingCount.toLocaleString("zh-CN")} 份评分</span> : null}
+          {reviewCount > 0 && <span>{reviewCount.toLocaleString("zh-CN")} 条评价</span>}
+          {demo && <span>含示例</span>}
+        </p>
+        <div className="ml-auto flex items-center gap-3 text-[13px] font-medium sm:gap-5">
+          <Link href={`${base}/community`} aria-label={`进入${displayName}公司社区`} className="inline-flex min-h-11 items-center hover:underline">
+            公司社区
+          </Link>
+          <Link href={`${base}/ratings`} aria-label={`给${displayName}打分`} className="inline-flex min-h-11 items-center text-[var(--orbit)] hover:underline">
+            给公司打分
+          </Link>
+        </div>
+      </div>
     </article>
   )
 }

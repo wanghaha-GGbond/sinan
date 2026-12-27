@@ -10,7 +10,7 @@ for (const width of [390, 1440]) {
     const directory = page.getByTestId("company-directory")
     await expect(directory.getByTestId("company-directory-item").first()).toBeVisible()
     await expect(directory.getByTestId("company-directory-item").first()).toHaveAccessibleName(/公司评分 \d\.\d 分（满分 5 分）/)
-    await expect(directory.getByTestId("company-directory-item").first()).toContainText("条评价")
+    await expect(directory.getByTestId("company-directory-item").first().locator("xpath=ancestor::article[1]")).toContainText("条评价")
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
 
     // Preserve PR6's layout assertions, but exercise the real API contract.

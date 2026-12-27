@@ -37,11 +37,8 @@ export async function notifyForumDecision(tx: Tx, thread: typeof post.$inferSele
   }
 }
 
-export async function forumInbox(userId: string, cursor?: string, countOnly = false) {
-  const { db } = await import("@/db/client")
+function availableNotices(db: DB, userId: string) {
   const parent = alias(reply, "quoted")
-  const filters: ForumFilters = { feed: "mine", sort: "latest", q: "inbox", cursor }
-  const position = parseForumCursor(filters)
   // Recheck access on *every* read, including the badge count and links from old messages.
   const allowed = and(eq(notice.recipientId, userId), eq(companies.reviewStatus, "reviewable"),
     isNull(companies.deletedAt), isNull(post.deletedAt), unblocked(userId, post.authorUserId),
@@ -54,7 +51,14 @@ export async function forumInbox(userId: string, cursor?: string, countOnly = fa
     .leftJoin(reply, and(eq(reply.id, notice.replyId), eq(reply.postId, post.id)))
     .leftJoin(parent, and(eq(parent.id, reply.parentReplyId), eq(parent.postId, post.id)))
     .where(allowed)
-  const matches = sql`${notice.id} in (${available})`
+  return sql`${notice.id} in (${available})`
+}
+
+export async function forumInbox(userId: string, cursor?: string, countOnly = false) {
+  const { db } = await import("@/db/client")
+  const filters: ForumFilters = { feed: "mine", sort: "latest", q: "inbox", cursor }
+  const position = parseForumCursor(filters)
+  const matches = availableNotices(db, userId)
   const [counts, rows] = await Promise.all([
     db.select({ count: sql<number>`count(*)::int` }).from(notice).where(and(matches, isNull(notice.readAt))),
     countOnly ? [] : db.select({ id: notice.id, kind: notice.kind, postId: notice.postId, replyId: notice.replyId,
@@ -72,6 +76,6 @@ export async function forumInbox(userId: string, cursor?: string, countOnly = fa
 export async function readForumNotice(userId: string, id?: string) {
   const { db } = await import("@/db/client")
   await db.update(notice).set({ readAt: new Date() }).where(and(eq(notice.recipientId, userId),
-    id ? eq(notice.id, id) : undefined, isNull(notice.readAt)))
-  return { ok: true }
+    id ? eq(notice.id, id) : undefined, isNull(notice.readAt), availableNotices(db, userId)))
+  return id ? { ok: true, id } : { ok: true, all: true }
 }

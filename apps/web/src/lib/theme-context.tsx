@@ -15,6 +15,7 @@ export type Theme = "light" | "dark" | "system"
 const STORAGE_KEY = "sinan:theme"
 
 type ThemeState = {
+  ready: boolean
   theme: Theme
   resolved: "light" | "dark"
   setTheme: (t: Theme) => void
@@ -23,90 +24,63 @@ type ThemeState = {
 
 const ThemeContext = createContext<ThemeState | null>(null)
 
-/**
- * Read the stored theme. Called both in the pre-hydration script (to
- * apply the class before paint and avoid flash) and on client mount
- * (to sync the context).
- *
- * "system" defers to `prefers-color-scheme` — there is no value to
- * persist for that branch beyond the literal string "system".
- */
+// A missing preference opens the black UI. Only an explicit "system" follows the OS.
 export function readStoredTheme(): Theme | null {
   if (typeof window === "undefined") return null
-  const raw = window.localStorage.getItem(STORAGE_KEY)
-  if (raw === "light" || raw === "dark" || raw === "system") return raw
-  return null
+  try {
+    const raw = window.localStorage.getItem(STORAGE_KEY)
+    return raw === "light" || raw === "dark" || raw === "system" ? raw : null
+  } catch {
+    return null
+  }
 }
 
-/**
- * Apply the theme by toggling `.dark` on <html>. The Tailwind v4
- * custom variant `@custom-variant dark (&:is(.dark *))` is the
- * single source of truth — components only need `dark:` variants,
- * never `useTheme()`.
- *
- * Called both pre-hydration (inline script in layout) and on every
- * theme change (this effect). Idempotent.
- */
 function applyThemeClass(theme: Theme): "light" | "dark" {
-  if (typeof document === "undefined") return "light"
-  const prefersDark = window.matchMedia("(prefers-color-scheme: dark)").matches
-  const resolved: "light" | "dark" =
-    theme === "system" ? (prefersDark ? "dark" : "light") : theme
+  const resolved = theme === "system"
+    ? window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"
+    : theme
   document.documentElement.classList.toggle("dark", resolved === "dark")
+  document.querySelector('meta[name="theme-color"]')?.setAttribute("content", resolved === "dark" ? "#0a0a0a" : "#ffffff")
   return resolved
 }
 
 export function ThemeProvider({ children }: { children: ReactNode }) {
-  // Default to "light" during SSR/SSG; the inline pre-hydration script
-  // will have set the real class before paint. The first client render
-  // matches SSR (no class on <html>), then the effect upgrades to
-  // the actual stored/system value.
-  const [theme, setThemeState] = useState<Theme>("light")
-  const [resolved, setResolved] = useState<"light" | "dark">("light")
+  const [theme, setThemeState] = useState<Theme | null>(null)
+  const [resolved, setResolved] = useState<"light" | "dark">("dark")
 
-  // On mount: read stored value, apply class, subscribe to system changes.
-  // We wrap the initial setState in setTimeout(0) to defer it out of the
-  // effect's synchronous body — otherwise React 19's
-  // `react-hooks/set-state-in-effect` rule flags it as a cascading render.
   useEffect(() => {
     const handle = window.setTimeout(() => {
-      const stored = readStoredTheme() ?? "light"
+      const stored = readStoredTheme() ?? "dark"
       setThemeState(stored)
       setResolved(applyThemeClass(stored))
     }, 0)
-
-    const mq = window.matchMedia("(prefers-color-scheme: dark)")
-    const onSystemChange = () => {
-      if (readStoredTheme() === "system" || readStoredTheme() === null) {
-        setResolved(applyThemeClass("system"))
-      }
-    }
-    mq.addEventListener("change", onSystemChange)
-    return () => {
-      window.clearTimeout(handle)
-      mq.removeEventListener("change", onSystemChange)
-    }
+    return () => window.clearTimeout(handle)
   }, [])
 
+  useEffect(() => {
+    if (theme !== "system") return
+    const mq = window.matchMedia("(prefers-color-scheme: dark)")
+    const onSystemChange = () => setResolved(applyThemeClass("system"))
+    mq.addEventListener("change", onSystemChange)
+    return () => mq.removeEventListener("change", onSystemChange)
+  }, [theme])
+
   const setTheme = useCallback((next: Theme) => {
-    setThemeState(next)
-    if (next === "system") {
-      window.localStorage.removeItem(STORAGE_KEY)
-    } else {
+    try {
       window.localStorage.setItem(STORAGE_KEY, next)
+    } catch {
+      // Private browsing may disallow storage. Still switch for this visit.
     }
+    setThemeState(next)
     setResolved(applyThemeClass(next))
   }, [])
 
   const toggle = useCallback(() => {
-    // From the user's perspective: light → dark → system → light.
-    // We resolve "system" to a concrete value before toggling so the
-    // click is predictable.
-    setTheme(theme === "dark" ? "light" : "dark")
-  }, [theme, setTheme])
+    setTheme(resolved === "dark" ? "light" : "dark")
+  }, [resolved, setTheme])
 
   const value = useMemo<ThemeState>(
-    () => ({ theme, resolved, setTheme, toggle }),
+    () => ({ ready: theme !== null, theme: theme ?? "dark", resolved, setTheme, toggle }),
     [theme, resolved, setTheme, toggle],
   )
 
@@ -119,8 +93,9 @@ export function useTheme(): ThemeState {
     // Allow the toggle button to be rendered outside a provider during
     // tests / isolated stories — fall back to a no-op default.
     return {
-      theme: "light",
-      resolved: "light",
+      ready: true,
+      theme: "dark",
+      resolved: "dark",
       setTheme: () => {},
       toggle: () => {},
     }
@@ -135,4 +110,8 @@ export function useTheme(): ThemeState {
  * Keep it small + self-contained — no module syntax, no closures
  * over page data, no console statements.
  */
-export const THEME_INIT_SCRIPT = `(function(){try{var t=localStorage.getItem("sinan:theme");var d=t==="dark"||(t==="system"&&window.matchMedia&&window.matchMedia("(prefers-color-scheme: dark)").matches);document.documentElement.classList.toggle("dark",d);}catch(e){}})();`
+export const THEME_INIT_SCRIPT = `(function(){try{
+  var t=localStorage.getItem("${STORAGE_KEY}");
+  var dark=t==="system"?matchMedia("(prefers-color-scheme: dark)").matches:t!=="light";
+  document.documentElement.classList.toggle("dark",dark);
+}catch(e){document.documentElement.classList.add("dark")}})();`

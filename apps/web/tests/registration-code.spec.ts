@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test"
 import { parseProfileInput, profileBasics } from "../src/lib/profile-basics"
+import { isRegistrationCodeReceipt, registrationRetryAfter } from "@sinan/shared"
 import { NextRequest } from "next/server"
 import { createRegistrationCode, isRegistrationCode, normalizeRegistrationEmail,
   registrationCodeHash, registrationEmailHash } from "../src/lib/server/registration-code-policy"
@@ -106,4 +107,18 @@ test("public registration fields are optional for old clients and reject contact
     expect(parseProfileInput({ ...name, displayName }).success).toBe(false)
   }
   expect(parseProfileInput({ ...name, jobBand: "user@example.test" }).success).toBe(false)
+})
+
+test("registration clients require a send receipt and use safe retry intervals", () => {
+  const receipt = { message: "验证码已发送", retryAfter: 45 }
+  expect(isRegistrationCodeReceipt(receipt, 202)).toBe(true)
+  expect(isRegistrationCodeReceipt(receipt, 200)).toBe(false)
+  expect(isRegistrationCodeReceipt({ ...receipt, error: "offline" }, 202)).toBe(false)
+  expect(isRegistrationCodeReceipt({ ...receipt, message: "  " }, 202)).toBe(false)
+  for (const retryAfter of [null, "60", 0, -1, 1.5, Infinity, 3601]) {
+    expect(isRegistrationCodeReceipt({ ...receipt, retryAfter }, 202)).toBe(false)
+  }
+  expect(registrationRetryAfter(" 23 ")).toBe(23)
+  expect(registrationRetryAfter("6000")).toBe(3600)
+  for (const header of [null, "", "0", "1.2", "-4", "Infinity"]) expect(registrationRetryAfter(header)).toBe(60)
 })

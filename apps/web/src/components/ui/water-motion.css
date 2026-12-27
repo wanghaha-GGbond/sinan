@@ -148,7 +148,7 @@
   min-height: 44px;
   border-radius: inherit;
 }
-.water-boards > [aria-current] { color: var(--lagoon); }
+.water-boards > [aria-current], [data-water="tabs"] > [aria-current] { color: var(--orbit); }
 
 @media (max-width: 639px) {
   .water-feed { border: none; border-radius: 0; box-shadow: none; }
@@ -207,7 +207,7 @@
   height: 28px;
   margin-inline: auto;
   border-radius: 999px;
-  background: linear-gradient(165deg, #ffffff20, transparent 54%, #8881), var(--primary-tint);
+  background: var(--orbit-soft);
   box-shadow: inset 0 1px 1px #ffffff38, inset 0 -1px 1px #8882;
 }
 

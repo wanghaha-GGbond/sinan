@@ -1,3 +1,194 @@
+/* Navigation & feed share the app's theme class; do not filter user content. */
+.planet-hub {--paper:var(--background);--s:var(--muted-foreground);--line:var(--border);--d:var(--s);--solid:var(--foreground);--field:var(--muted);--f:var(--solid);min-height:80vh}
+
+
+.planet-layout .os-space{display:flex;position:relative;align-items:center;flex-direction:column;justify-content:center;min-width:0;padding:0;height:auto;align-self:start}
+.os-stage{position:relative;width:100%;aspect-ratio:512/440;touch-action:pan-y pinch-zoom;user-select:none;isolation:isolate}
+.os-traces{position:absolute;inset:0;width:100%;height:100%;opacity:.28;pointer-events:none}
+.os-stage:before{content:"";position:absolute;inset:13%;background:radial-gradient(ellipse 50% 50%,#0002 12%,transparent 100%);transform:translate(1%,8%);z-index:-1}
+.dark .os-stage::before {
+  inset: 0;
+  transform: none;
+  background:
+    radial-gradient(ellipse 32% 35% at 43% 44%, #6c98c270 25%, transparent),
+    radial-gradient(ellipse 50% 47% at 52% 48%, #385c842e 20%, transparent);
+}
+.dark .os-traces { color: #aecdec; opacity: .46; }
+.dark .os-traces g[stroke] { opacity: .44; }
+.os-stage .os-orb { box-shadow: 0 0 32px #658bb825; }
+.planet-hub .os-orb{position:absolute;inset:25% 28.5%;border-radius:50%;outline-offset:6px}
+.os-orb canvas{position:absolute;left:50%;top:50%;width:233%;height:auto;max-width:none;translate:-50% -50%;pointer-events:none}
+.planet-hub .os-node{position:absolute;justify-content:flex-start;gap:10px;max-width:47%;text-align:left;min-height:46px}
+.planet-hub .os-node .satellite{width:36px;height:36px;border-radius:50%;box-shadow:0 0 0 4px var(--paper),0 0 0 5px var(--line)}
+.os-node > span:not(.satellite){display:grid;min-width:0;gap:1px;background:var(--paper);box-shadow:0 0 9px 3px var(--paper)}
+.os-node b{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:14px;font-weight:590}
+.os-node small{display:block;font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--s)}
+.os-n0{top:8%;left:10%}
+.os-n1{bottom:7%;right:3%}
+.os-n1 .satellite{order:1}
+.planet-hub .os-n1 span{text-align:right}
+.os-dial{display:flex;align-items:center;justify-content:space-between;width:min(78%,315px);margin-top:16px}
+.os-dial button{min-height:44px;min-width:44px}
+.planet-hub .os-dial button:not(.os-name){color:var(--s);border:1px solid var(--line);border-radius:50%}
+.planet-hub .os-name{display:grid;text-align:center;gap:4px}
+.os-name b{font-size:22px;line-height:1.35;letter-spacing:.035em;font-weight:590}
+.os-name span{font-size:13px;color:var(--orbit)}
+
+
+.os-orb,.os-node,.os-name,.os-dial button{display:flex;align-items:center;justify-content:center}
+.os-node .satellite{border-radius:50%;padding:6px;background:var(--paper);flex-shrink:0}
+.os-node .satellite[data-logo-state="ready"]{background:#fff}
+.os-dial button svg{width:18px;height:18px}
+.os-name{text-align:center;min-width:0}
+.os-space :is(a,button):focus-visible { outline: 2px solid var(--ring); outline-offset: 3px; }
+.planet-hub .os-name { min-height: 48px; }
+.planet-hub .os-name svg { display: inline-block; width: 14px; height: 14px; margin-left: 2px; vertical-align: -2px; }
+.os-name b { overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.planet-hub .os-node > span:not(.satellite) { flex: 1; }
+@media (hover:hover) {
+  .planet-hub .os-name:hover span, .planet-hub .os-node:hover small { color: var(--foreground); }
+  .planet-hub .os-dial button:hover { background: var(--muted); color: var(--foreground); }
+}
+.os-orb:has(canvas:not([data-surface])) {
+  background: radial-gradient(circle at 66% 67%, #050910 10%, #0c1725 44%, #517196 67%, #e6f2ff 82%, #f4ffff);
+  box-shadow: -6px -7px 14px #91bde345, inset 1px 1px 1px #f3ffff;
+}
+/* Keep the orbit legible while the surface is drawn or canvas is unavailable. */
+.os-orb:has(canvas:not([data-surface]))::after {
+  content: ""; position: absolute; pointer-events: none;
+  inset: 30% -42%; border-radius: 50%; transform: rotate(-22deg);
+  border: 1px solid #c5defa; box-shadow: 0 0 0 2px #7890b177, inset 0 0 0 1px #d5e6ff66;
+  clip-path: polygon(-5% -15%, 25% -15%, 25% 50%, 75% 50%, 75% -15%, 105% -15%, 105% 115%, -5% 115%);
+}
+@media(prefers-reduced-motion:no-preference) and (forced-colors:none){
+ @keyframes peer-float{from{transform:translateY(-3px)}to{transform:translateY(3px)}}
+ .os-name b{animation:surface-rise 320ms var(--flow-ease)}
+ .os-traces, .os-orb canvas {
+   transition: transform 460ms var(--flow-settle);
+   transform: translateX(calc(var(--drift, 0px) * .32));
+ }
+ .os-orb canvas { transform: translateX(var(--drift, 0px)); }
+ .os-stage[data-dragging] :is(.os-traces,canvas) { transition: none; }
+ .os-node .satellite{animation:peer-float 5s ease-in-out alternate infinite}
+ .os-n1 .satellite{animation-delay:-5s}
+ @media (hover:hover) {
+   .os-stage:not([data-dragging]) .os-orb:hover canvas{transform:scale(1.035) rotate(2deg)}
+ }
+}
+@media (prefers-reduced-motion:reduce), (forced-colors:active) {
+ .os-traces, .os-orb canvas { transition: none !important; }
+}
+@media(max-width:1023px){
+ .planet-layout{max-width:740px;margin:auto;display:flex;flex-direction:column;gap:0;padding-top:0}
+ .planet-layout>*{width:100%}
+  .planet-layout .os-space{display:flex;flex-direction:row;justify-content:space-evenly;gap:8px;padding:4px 0 8px}
+ .os-stage{width:53%;max-width:220px;flex-shrink:0}
+ .os-dial{display:grid;grid-template-columns:1fr 1fr;justify-items:center;gap:8px 2px;width:124px;flex-shrink:0;margin:0}
+ .planet-hub .os-name{grid-row:1;grid-column:1/3;width:100%}
+ .os-name b{font-size:17px;max-width:124px}
+ .planet-hub .os-node{min-width:46px;max-width:69%;gap:6px;justify-content:center}
+ .os-node small{display:none}
+ .os-node b{font-size:12px;font-weight:500;color:var(--s)}
+ .planet-hub .os-node .satellite{width:26px;height:26px;padding:4px;font-size:14px}
+ .os-n0{top:0;left:3%}.os-n1{bottom:0;right:3%}
+}
+@media(prefers-reduced-motion:no-preference) {
+ .board-strip a, .board-index a { transition:color .16s ease,background-color .18s ease }
+ .board-strip a[aria-current]::after { animation:board-enter .22s ease-out }
+ @keyframes board-enter { from { transform:scaleX(.4); opacity:.45 } }
+}
+
+/* Questions are launch points, visually separate from user-authored posts. */
+.starters {
+  padding: 0 clamp(16px, 4vw, 26px) 18px;
+  color: var(--foreground);
+}
+.starters :is(a, button):focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+.starters button:disabled { opacity: .55; cursor: progress; }
+.starter-heading, .starter-meta, .starter-question,
+.starter-refresh, .starter-company, .starter-rating, .starter-write {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  gap: 8px;
+}
+.starter-heading { justify-content: space-between; min-height: 60px; }
+.starter-heading h2 { font-size: 17px; font-weight: 600; line-height: 1.4; overflow-wrap: anywhere; }
+.starter-refresh, .starter-rating { font-size: 13px; flex-shrink: 0; color: var(--muted-foreground); gap: 6px; }
+.starter-item { padding: 9px 0 12px; border-top: 1px solid var(--border); }
+.starter-company { min-width: 0; gap: 8px; font-size: 14px; font-weight: 550; }
+.starter-company > span:not(.starter-logo) { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.starter-company svg { flex: none; margin-left: -6px; color: var(--muted-foreground); }
+.starters .starter-logo { border-radius: 50%; width: 32px; height: 32px; padding: 5px; font-size: 14px; }
+.starter-label { color: var(--muted-foreground); font-size: 13px; flex: none; }
+.starter-item > .starter-label { display: block; margin-top: 8px; }
+.starter-rating { margin-left: auto; }
+.starter-question { width: 100%; text-align: left; justify-content: space-between; font-size: clamp(16px, 4.3vw, 19px); font-weight: 550; line-height: 1.5; text-wrap: pretty; }
+.starter-chat { display: flex; align-items: center; flex: none; gap: 3px; font-size: 13px; font-weight: 500; }
+.starter-question svg { flex: none; color: var(--muted-foreground); }
+.starter-write { width: 100%; border-radius: 99px; background: var(--foreground); color: var(--background); justify-content: center; font-size: 14px; font-weight: 550; margin-top: 8px; }
+@media (max-width: 639px) {
+  .starters > .starter-heading { min-height: 54px; }
+  .starter-item { padding: 5px 0 7px; }
+  .starter-write { margin-top: 4px; }
+}
+.starters > .starter-meta { padding-bottom: 12px; }
+.starters :is(.starter-refresh, .starter-rating):hover, .starter-question:hover svg { color: var(--foreground); }
+.starters :is(.starter-company, .starter-question):hover > span:not(.starter-logo) { text-decoration: underline; text-underline-offset: 4px; }
+@media (max-width: 360px) {
+  .starter-chat svg { display: none; }
+}
+@media (prefers-reduced-motion:no-preference) {
+  .starter-question svg { transition: transform .22s; }
+  .starter-question:hover svg { transform: translate(2px,-2px); }
+  .starter-question:active { transform: translateY(1px); }
+}
+
+.forum-company-tools, .forum-company-actions, .forum-editor-trigger {
+  display: flex;
+  align-items: center;
+}
+.forum-company-tools, .planet-layout .forum-editor:has(details[open]) { border-bottom: 1px solid var(--border); }
+.forum-company-tools > :first-child { flex: 1; min-width: 0; }
+.forum-company-tools:has(#forum-composer[open]) .forum-company-actions { display: none; }
+.forum-company-actions { gap: 4px; padding-right: 5px; }
+.forum-editor-trigger {
+  list-style: none;
+  min-height: 60px;
+  gap: 10px;
+  padding: 0 16px;
+  font-size: 15px;
+  font-weight: 550;
+  cursor: pointer;
+}
+.forum-editor-trigger::-webkit-details-marker { display: none; }
+.forum-editor-trigger:focus-visible { outline: 2px solid var(--ring); outline-offset: -3px; }
+.forum-editor-trigger:hover { background: var(--muted); }
+.forum-editor #forum-composer { scroll-margin-top: 70px; }
+.forum-editor form { grid-template-columns: minmax(0, 1fr); }
+.forum-editor-target:not([hidden]) {
+  display: grid;
+  gap: 8px;
+  grid-template-columns: minmax(0, 1fr) minmax(112px, .55fr);
+}
+.forum-editor-target select { text-overflow: ellipsis; padding-inline: 8px; font-size: 16px; }
+.forum-editor-title {
+  min-width: 0;
+  min-height: 48px;
+  border-bottom: 1px solid var(--border);
+  padding: 0 4px;
+  font-size: 18px;
+  font-weight: 600;
+}
+.forum-editor .forum-editor-title:focus-visible, .forum-editor textarea:focus-visible {
+  box-shadow: none;
+  border-radius: 6px;
+}
+@media(max-width:360px) {
+  .forum-editor-trigger { gap: 6px; padding-inline: 12px; }
+  .forum-editor form { padding-inline: 12px; }
+}
+
 /* The switcher is part of the feed, not sticky global navigation. */
 .planet-hub { min-height:80vh }
 .planet-layout { display:grid; grid-template-columns:minmax(0,1fr) 302px; align-items:start; gap:0 28px; padding:20px 0 48px }
@@ -38,54 +229,6 @@
  .planet-feed article[data-testid=forum-post] h2 { font-size:18px }
  .planet-feed article[data-testid=forum-post]>a p { font-size:15px }
 }
-@media(prefers-reduced-motion:no-preference) {
- .board-strip a, .board-index a { transition:color .16s ease,background-color .18s ease }
- .board-strip a[aria-current]::after { animation:board-enter .22s ease-out }
- @keyframes board-enter { from { transform:scaleX(.4); opacity:.45 } }
-}
-
-/* Questions are launch points, visually separate from user-authored posts. */
-.starters {
-  padding: 0 clamp(16px, 4vw, 26px) 18px;
-  color: var(--foreground);
-}
-.starters :is(a, button):focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
-.starters button:disabled { opacity: .55; cursor: progress; }
-.starter-heading, .starter-meta, .starter-question,
-.starter-refresh, .starter-company, .starter-rating, .starter-write {
-  display: flex;
-  align-items: center;
-  min-height: 44px;
-  gap: 8px;
-}
-.starter-heading { justify-content: space-between; min-height: 60px; }
-.starter-heading h2 { font-size: 17px; font-weight: 600; line-height: 1.4; overflow-wrap: anywhere; }
-.starter-refresh, .starter-rating { font-size: 13px; flex-shrink: 0; color: var(--muted-foreground); gap: 6px; }
-.starter-item { padding: 9px 0 12px; border-top: 1px solid var(--border); }
-.starter-company { min-width: 0; gap: 8px; font-size: 14px; font-weight: 550; }
-.starter-company > span:not(.starter-logo) { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.starter-company svg { flex: none; margin-left: -6px; color: var(--muted-foreground); }
-.starters .starter-logo { border-radius: 50%; width: 32px; height: 32px; padding: 5px; filter: grayscale(1); font-size: 14px; }
-.starter-label { color: var(--muted-foreground); font-size: 13px; flex: none; }
-.starter-item > .starter-label { display: block; margin-top: 8px; }
-.starter-rating { margin-left: auto; }
-.starter-question { width: 100%; text-align: left; justify-content: space-between; font-size: clamp(16px, 4.3vw, 19px); font-weight: 550; line-height: 1.5; text-wrap: pretty; }
-.starter-chat { display: flex; align-items: center; flex: none; gap: 3px; font-size: 13px; font-weight: 500; }
-.starter-question svg { flex: none; color: var(--muted-foreground); }
-.starter-write { width: 100%; border-radius: 99px; background: var(--foreground); color: var(--background); justify-content: center; font-size: 14px; font-weight: 550; margin-top: 8px; }
-@media (max-width: 639px) {
-  .starters > .starter-heading { min-height: 54px; }
-  .starter-item { padding: 5px 0 7px; }
-  .starter-write { margin-top: 4px; }
-}
-.starters > .starter-meta { padding-bottom: 12px; }
-.starters :is(.starter-refresh, .starter-rating):hover, .starter-question:hover svg { color: var(--foreground); }
-.starters :is(.starter-company, .starter-question):hover > span:not(.starter-logo) { text-decoration: underline; text-underline-offset: 4px; }
-@media (max-width: 360px) {
-  .starter-chat svg { display: none; }
-}
-@media (prefers-reduced-motion:no-preference) {
-  .starter-question svg { transition: transform .22s; }
-  .starter-question:hover svg { transform: translate(2px,-2px); }
-  .starter-question:active { transform: translateY(1px); }
-}
+.planet-layout>.os-space{grid-column:1;width:100%}
+.planet-layout>.planet-feed[data-compact=true] [aria-label="动态排序"]{border:0}
+.planet-layout>.planet-feed[data-compact=true] [aria-label="动态排序"]>button:not(.fixed){display:none}

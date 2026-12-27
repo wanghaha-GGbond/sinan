@@ -4,6 +4,9 @@ import { publicCompanyWebsite } from "../src/lib/company-identity"
 
 test("original researched identities retain official sources without employee scores", () => {
   for (const fact of curatedCompanyFacts) {
+    expect(fact.description.trim()).not.toBe("")
+    expect(fact.englishName.trim()).not.toBe("")
+    expect(getCuratedCompany(fact.id)).toMatchObject({ englishName: fact.englishName, description: fact.description })
     const source = getCompanyFactSource(fact.id, fact.name)
     expect(publicCompanyWebsite(source)).not.toBeNull()
     expect(getCompanyFactSource(fact.id, "另一家公司")).toBeNull()

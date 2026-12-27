@@ -1,7 +1,7 @@
 import { ScrollView, StyleSheet, Text, View } from "react-native"
 import { Link, useLocalSearchParams } from "expo-router"
 import { getCompany, getCompanyReviews } from "../../../data"
-import { COLORS } from "../../../theme"
+import { themed } from "../../../components/Appearance"
 import { CompanyReviewFeed } from "../../../components/CompanyReviewFeed"
 import { AppFooter, IntelNav } from "../../../components/AppShellBits"
 import { SolidButton } from "../../../components/SolidButton"
@@ -9,6 +9,7 @@ import { SolidCard } from "../../../components/SolidCard"
 import { SolidTopbar } from "../../../components/SinanPrimitives"
 
 export default function CompanyReviewsScreen() {
+  const S = useStyles()
   const { id } = useLocalSearchParams<{ id: string }>()
   const company = getCompany(id ?? "")
   const reviews = getCompanyReviews(company.id)
@@ -44,7 +45,7 @@ export default function CompanyReviewsScreen() {
   )
 }
 
-const S = StyleSheet.create({
+const useStyles = themed(COLORS => StyleSheet.create({
   container: { flex: 1, backgroundColor: COLORS.bg },
   content: { padding: 16, gap: 16, paddingBottom: 96 },
   head: { gap: 8 },
@@ -55,4 +56,4 @@ const S = StyleSheet.create({
   emptyCard: { padding: 18 },
   emptyTitle: { fontSize: 16, fontWeight: "800", color: COLORS.ink },
   emptyDesc: { marginTop: 6, fontSize: 13, color: COLORS.muted },
-})
+}))

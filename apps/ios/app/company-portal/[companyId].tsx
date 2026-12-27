@@ -25,7 +25,8 @@ import {
   TrendingUp,
 } from "lucide-react-native"
 
-import { COLORS, RADIUS } from "../../theme"
+import { RADIUS } from "../../theme"
+import { themed, useColors } from "../../components/Appearance"
 import { SolidButton } from "../../components/SolidButton"
 import { SolidCard } from "../../components/SolidCard"
 import { ScoreChip, SolidTopbar, TagPill } from "../../components/SinanPrimitives"
@@ -46,6 +47,8 @@ import { companies, getCompanyReviews } from "../../data"
 const CLAIMED = new Set(["northstar-tech", "polaris-auto"])
 
 export default function CompanyPortalDetailScreen() {
+  const S = useStyles()
+  const COLORS = useColors()
   const params = useLocalSearchParams<{ companyId?: string }>()
   const companyId = params.companyId ?? ""
   const company = useMemo(() => companies.find((c) => c.id === companyId), [companyId])
@@ -353,6 +356,8 @@ function PortalStatCard({
   sub: string
   icon?: React.ReactNode
 }) {
+  const S = useStyles()
+  const COLORS = useColors()
   return (
     <SolidCard variant="subtle" style={S.statCard}>
       <View style={S.statHead}>
@@ -372,6 +377,8 @@ function CorrectionForm({
   company: { id: string; name: string; industry: string; city: string; size: string; stage: string }
   onSubmitted: (c: CompanyCorrection) => void
 }) {
+  const S = useStyles()
+  const COLORS = useColors()
   const [field, setField] = useState<CorrectionFieldId>("name")
   const [proposed, setProposed] = useState("")
   const [reason, setReason] = useState("")
@@ -486,6 +493,8 @@ function CorrectionForm({
 }
 
 function AppealButton({ companyId, reviewId }: { companyId: string; reviewId: string }) {
+  const S = useStyles()
+  const COLORS = useColors()
   const [open, setOpen] = useState(false)
   const [reason, setReason] = useState<AppealReasonId | "">("")
   const [note, setNote] = useState("")
@@ -570,6 +579,7 @@ function AppealButton({ companyId, reviewId }: { companyId: string; reviewId: st
 }
 
 function CompanyPortalBanner() {
+  const S = useStyles()
   return (
     <View style={S.banner}>
       <View style={S.bannerInner}>
@@ -587,7 +597,7 @@ function CompanyPortalBanner() {
   )
 }
 
-const S = StyleSheet.create({
+const useStyles = themed(COLORS => StyleSheet.create({
   container: { flex: 1, backgroundColor: COLORS.bg },
   content: { padding: 16, gap: 16, paddingBottom: 40 },
   banner: { backgroundColor: COLORS.dark, paddingVertical: 10 },
@@ -676,7 +686,7 @@ const S = StyleSheet.create({
     paddingHorizontal: 10,
     paddingVertical: 4,
     borderRadius: 999,
-    backgroundColor: "#FFFFFF",
+    backgroundColor: COLORS.surface,
   },
   scorePillText: { fontSize: 12, fontWeight: "800", color: COLORS.ink },
   reviewBody: { fontSize: 13, lineHeight: 20, color: COLORS.textSecondary },
@@ -716,7 +726,7 @@ const S = StyleSheet.create({
     borderRadius: RADIUS.md,
     borderWidth: 1,
     borderColor: COLORS.border,
-    backgroundColor: "#FFFFFF",
+    backgroundColor: COLORS.surface,
   },
   fieldInputBlock: { gap: 4 },
   fieldInput: {
@@ -724,7 +734,7 @@ const S = StyleSheet.create({
     borderRadius: RADIUS.md,
     borderWidth: 1,
     borderColor: COLORS.border,
-    backgroundColor: "#FFFFFF",
+    backgroundColor: COLORS.surface,
     fontSize: 13,
     color: COLORS.ink,
   },
@@ -737,7 +747,7 @@ const S = StyleSheet.create({
     borderRadius: RADIUS.md,
     borderWidth: 1,
     borderColor: COLORS.border,
-    backgroundColor: "#FFFFFF",
+    backgroundColor: COLORS.surface,
     fontSize: 13,
     color: COLORS.ink,
     textAlignVertical: "top",
@@ -757,7 +767,7 @@ const S = StyleSheet.create({
   submittedText: { fontSize: 12, color: COLORS.primaryForeground, fontWeight: "700" },
   backdrop: { flex: 1, backgroundColor: "rgba(17,24,39,0.32)", justifyContent: "flex-end" },
   sheet: {
-    backgroundColor: "#FFFFFF",
+    backgroundColor: COLORS.surface,
     borderTopLeftRadius: RADIUS["2xl"],
     borderTopRightRadius: RADIUS["2xl"],
     paddingHorizontal: 16,
@@ -803,7 +813,7 @@ const S = StyleSheet.create({
     borderRadius: RADIUS.md,
     borderWidth: 1,
     borderColor: COLORS.border,
-    backgroundColor: "#FFFFFF",
+    backgroundColor: COLORS.surface,
     gap: 8,
   },
   appealTitle: { fontSize: 13, fontWeight: "800", color: COLORS.ink },
@@ -815,7 +825,7 @@ const S = StyleSheet.create({
     borderRadius: RADIUS.sm,
     borderWidth: 1,
     borderColor: COLORS.border,
-    backgroundColor: "#FFFFFF",
+    backgroundColor: COLORS.surface,
   },
   appealOptionSelected: { borderColor: COLORS.risk, backgroundColor: COLORS.riskSoft },
   appealOptionText: { fontSize: 12, color: COLORS.textSecondary },
@@ -823,7 +833,7 @@ const S = StyleSheet.create({
   publicLinkCard: {
     padding: 14,
     borderRadius: RADIUS.md,
-    backgroundColor: "#FFFFFF",
+    backgroundColor: COLORS.surface,
     borderWidth: 1,
     borderColor: `${COLORS.border}99`,
   },
@@ -840,7 +850,7 @@ const S = StyleSheet.create({
     backgroundColor: COLORS.primary,
     marginTop: 4,
   },
-  primaryText: { fontSize: 14, fontWeight: "800", color: "#FFFFFF" },
+  primaryText: { fontSize: 14, fontWeight: "800", color: COLORS.onPrimary },
   muted: { fontSize: 12, color: COLORS.muted, lineHeight: 18 },
   footnote: { fontSize: 11, color: COLORS.muted, lineHeight: 18 },
-})
+}))

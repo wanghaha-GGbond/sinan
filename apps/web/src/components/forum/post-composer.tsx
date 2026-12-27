@@ -1,36 +1,57 @@
 "use client"
-import { useCallback, useEffect, useImperativeHandle, useRef, useState, type Ref } from "react"
-import Link from "next/link"
-import { useRouter } from "next/navigation"
-import { ZaichangIcon } from "@/components/ui/zaichang-icon"
+import { PhotoPicker } from "./photo"
+import { topicTitle } from "@/lib/cbti-topics"
+import { useCallback, useEffect, useEffectEvent, useImperativeHandle, useRef, useState, type Ref } from "react"
+import { ChevronUp, PenLine, Search } from "lucide-react"
+import { useRouter, useSearchParams } from "next/navigation"
+import { submitWithShortcut } from "./forum-keyboard"
 import { z } from "zod"
-import { clearGuestDraft, continueAfterLogin, restoreGuestDraft } from "./guest-draft"
+import { comparisonStarter } from "@sinan/shared/src/company-comparison"
+import { useGuestDraft } from "./guest-draft"
 import { useForumCompanies, type ForumCompany } from "./use-forum-companies"
 import { WebButton } from "@/components/ui/web-button"
 import { Textarea } from "@/components/ui/textarea"
 import { useAuth } from "@/lib/auth-context"
-import { withNext } from "@/lib/navigation"
-import { useUrlSearchParams } from "@/lib/use-url-search-params"
-import { forumCategories, forumCategorySchema, forumPostInput } from "@/lib/forum"
-import { topicTitle } from "@/lib/cbti-topics"
+import { forumCategories, forumCategorySchema, forumPostInput, forumReceipt } from "@/lib/forum"
+import { threadHref } from "./forum-path"
 import { forumFetch, forumBody } from "./forum-client"
 
 const draftSchema = z.object({ title: z.string().max(100), content: z.string().max(3000),
   companyId: z.union([z.uuid(), z.literal("")]), category: forumCategorySchema })
 export type DiscussionStarter = Pick<z.infer<typeof draftSchema>, "companyId" | "category" | "title">
 export type ComposerHandle = { open: (starter?: DiscussionStarter) => void }
-type Props = { composerRef: Ref<ComposerHandle>; inline: boolean; compact: boolean; companyId: string; selected?: ForumCompany; returnTo: string }
+type Props = { composerRef: Ref<ComposerHandle>; inline: boolean; companyId: string; selected?: ForumCompany; returnTo: string }
+
+// Focus synchronously for mobile keyboards, then scroll after <details> and
+// any template fields have settled. Never pull focus back from a newer action.
+function focusAndReveal(target?: HTMLElement | null, editor?: HTMLDetailsElement | null) {
+  if (!target) return
+  target.focus({ preventScroll: true })
+  requestAnimationFrame(() => {
+    if (document.activeElement !== target) return
+    if (editor?.open) editor.scrollIntoView({ block: "start", behavior: "instant" })
+    const viewport = window.visualViewport
+    const offset = viewport?.offsetTop ?? 0
+    const header = document.querySelector(".web-nav,.forum-header")?.getBoundingClientRect().bottom ?? 0
+    const tabs = document.querySelector('nav[data-water="tabs"]')?.getBoundingClientRect().top || window.innerHeight
+    const top = Math.max(header, offset) + 8
+    const bottom = Math.min(tabs, offset + (viewport?.height ?? window.innerHeight)) - 8
+    const box = target.getBoundingClientRect()
+    const shift = box.top < top ? box.top - top : Math.max(0, box.bottom - bottom)
+    if (shift) window.scrollBy({ top: shift, behavior: "instant" })
+  })
+}
 
 export function PostComposer(props: Props) {
   const { user, loading } = useAuth()
   if (loading) return props.inline && <div className="h-16 border-b border-border" aria-busy="true" />
-  return <BoardDrafts key={user?.id || "guest"} {...props} signedIn={!!user} />
+  return <BoardDrafts key={user?.id || "guest"} {...props} owner={user?.id} />
 }
 
 // In memory only. Switching boards must not send an unfinished post to a
 // different company. Unmounting the hub or changing account clears the buffer.
-type Draft = z.infer<typeof draftSchema>
-function BoardDrafts(props: Props & { signedIn: boolean }) {
+type Draft = z.infer<typeof draftSchema> & { photo?: string }
+function BoardDrafts(props: Props & { owner?: string }) {
   const [drafts, setDrafts] = useState<Map<string, Draft>>(() => new Map())
   const { companyId } = props
   const remember = useCallback((value?: Draft) => {
@@ -44,68 +65,82 @@ function BoardDrafts(props: Props & { signedIn: boolean }) {
   return <ComposerForm key={companyId} {...props} cached={drafts.get(companyId)} remember={remember} />
 }
 
-function ComposerForm({ composerRef, companyId: initialCompanyId, selected, returnTo, inline, compact, signedIn, cached, remember }:
-  Props & { signedIn: boolean; cached?: Draft; remember: (value?: Draft) => void }) {
-  const params = useUrlSearchParams()
+function ComposerForm({ composerRef, companyId: initialCompanyId, selected, returnTo, inline, owner, cached, remember }: Props & { owner?: string; cached?: Draft; remember: (value?: Draft) => void }) {
+  const signedIn = !!owner
+  // During a client transition window.location can still refer to the
+  // company overview. Read the incoming URL from the App Router instead.
+  const params = useSearchParams()
   const scope = "post:" + initialCompanyId
-  const [restoredGuest] = useState(() => signedIn ? restoreGuestDraft(scope, draftSchema) : undefined)
-  const [draft] = useState(() => restoredGuest ?? cached)
-  useEffect(() => { if (restoredGuest) clearGuestDraft() }, [restoredGuest])
-  const [open, setOpen] = useState(params.get("compose") === "1" || !!restoredGuest)
+  const { draft, continueAfterLogin } = useGuestDraft(scope, draftSchema, owner)
+  const requested = params.get("compose") === "1"
+  // The URL carries a topic, never the other company, a score or draft text.
+  // A restored draft is authoritative even if one of its fields is empty.
+  const [local] = useState(cached)
+  const initial = draft ?? local ?? (requested && initialCompanyId && !params.has("draft") && params.getAll("ask").length === 1
+    ? comparisonStarter(params.get("ask")) : undefined)
+  const [open, setOpen] = useState(requested || !!draft)
+  const openedBy = useRef<HTMLElement | null>(null)
   const [term, setTerm] = useState("")
   const picker = useForumCompanies(term, open && !initialCompanyId)
-  const restored = useForumCompanies("", !!draft?.companyId && !initialCompanyId, draft?.companyId)
   const router = useRouter(), busy = useRef(false)
   const submission = useRef<{ signature: string; id: string } | null>(null)
-  const [companyId, setCompanyId] = useState(initialCompanyId || draft?.companyId || "")
-  const [category, setCategory] = useState<keyof typeof forumCategories>(draft?.category ?? "question")
-  const [title, setTitle] = useState(draft?.title ?? topicTitle(params)), [content, setContent] = useState(draft?.content ?? "")
+  const [companyId, setCompanyId] = useState(initialCompanyId || draft?.companyId || local?.companyId || "")
+  const restored = useForumCompanies("", !!companyId && !initialCompanyId && !picker.data?.some(item => item.id === companyId), companyId)
+  // Follow filters only until a draft, explicit topic or first edit owns the choice.
+  const [selectedCategory, setSelectedCategory] = useState(initial?.category)
+  const category = selectedCategory ?? forumCategorySchema.safeParse(params.get("category")).data ?? "question"
+  const [title, setTitle] = useState(initial?.title ?? topicTitle(params)), [content, setContent] = useState(initial?.content ?? "")
   const [pending, setPending] = useState<DiscussionStarter>()
   const [folded, setFolded] = useState(false)
-  const edited = useRef(Boolean(draft))
+  const [photo, setPhoto] = useState<string | undefined>(draft ? undefined : local?.photo)
+  const edited = useRef(Boolean(draft || local))
   useEffect(() => {
-    if (edited.current) remember(title || content ? { companyId, category, title, content } : undefined)
-  }, [category, companyId, content, remember, title])
+    if (edited.current) remember(title || content || photo ? {companyId,category,title,content,photo} : undefined)
+  },[title,content,category,companyId,photo,remember])
   const details = useRef<HTMLDetailsElement>(null)
   const body = useRef<HTMLTextAreaElement>(null)
-  const [fromTopic] = useState(() => Boolean(topicTitle(params)))
-  useEffect(() => {
-    if (!fromTopic) return
-    const frame = requestAnimationFrame(() => details.current?.scrollIntoView({ block: "start", behavior: "instant" }))
-    return () => cancelAnimationFrame(frame)
-  }, [fromTopic])
   const heading = useRef<HTMLInputElement>(null)
   const companySelect = useRef<HTMLSelectElement>(null)
   const choices = selected ? [selected] : picker.data ?? []
   const current = restored.data?.find(c => c.id === companyId)
   const chosen = choices.find(c => c.id === companyId) ?? current
   const [error, setError] = useState(""), [saving, setSaving] = useState(false)
+  function focusEditor() {
+    const field = title ? body : companyId ? heading : companySelect
+    focusAndReveal(field.current, details.current)
+  }
+  const focusOnArrival = useEffectEvent(focusEditor)
+  useEffect(() => {
+    if ((!requested && !draft) || !details.current) return
+    details.current.open = true
+    focusOnArrival()
+  }, [requested, draft])
   function applyStarter(starter: DiscussionStarter) {
     setError("")
     setPending(undefined)
     setTerm("")
     setCompanyId(initialCompanyId || starter.companyId)
-    setCategory(starter.category)
+    setSelectedCategory(starter.category)
     setTitle(starter.title)
+    setPhoto(undefined)
     setContent("")
     setFolded(!!starter.companyId)
     edited.current = false
-    remember()
     const target = starter.title ? body : starter.companyId ? heading : companySelect
-    target.current?.focus()
+    focusAndReveal(target.current, details.current)
   }
 
   useImperativeHandle(composerRef, () => ({
     open(starter) {
       if (!details.current || busy.current) return
+      if (!details.current.open && document.activeElement instanceof HTMLElement) openedBy.current = document.activeElement
       details.current.open = true
       setOpen(true)
-      details.current.scrollIntoView({ block: "start", behavior: "instant" })
-      if (!starter || (!starter.title && (title || content || edited.current))) {
-        if (folded) body.current?.focus()
-        else companySelect.current?.focus()
-      } else if (edited.current && (title || content || term || companyId !== initialCompanyId)) {
+      if (!starter || (!starter.title && (inline || title || content || edited.current))) {
+        focusEditor()
+      } else if (edited.current && (photo || title || content || term || companyId !== initialCompanyId)) {
         // Never reassign someone's draft to another company implicitly.
+        details.current.scrollIntoView({ block: "start", behavior: "instant" })
         setPending(starter)
       } else {
         applyStarter(starter)
@@ -116,67 +151,111 @@ function ComposerForm({ composerRef, companyId: initialCompanyId, selected, retu
   async function submit(event: React.FormEvent) {
     event.preventDefault(); if (busy.current || pending) return
     if (!signedIn) {
-      try { router.push(continueAfterLogin(returnTo, scope, { companyId, category, title, content })) }
+      try { router.push(continueAfterLogin(returnTo, { companyId, category, title, content })) }
       catch { setError("无法暂存草稿，请复制内容后登录。") }
       return
     }
-    const signature = JSON.stringify({ companyId, category, title, content })
+    const signature = JSON.stringify({ companyId, category, title, content, photo })
     if (submission.current?.signature !== signature) submission.current = { signature, id: crypto.randomUUID() }
-    const parsed = forumPostInput.safeParse({ companyId, category, title, content, requestId: submission.current.id })
+    const parsed = forumPostInput.safeParse({ companyId, category, title, content, photo, requestId: submission.current.id })
     if (!parsed.success) { setError(parsed.error.issues[0].message); return }
     busy.current = true; setSaving(true); setError("")
     try {
-      const result = await forumFetch<{ post: { id: string; status: string } }>("/api/forum/posts", forumBody("POST", parsed.data))
-      if (!result.post?.id || !["pending_review", "visible", "hidden", "rejected"].includes(result.post.status)) throw new Error("未能确认发帖结果，请重试")
+      const result = await forumFetch<{ post: unknown }>("/api/forum/posts" + (photo ? "?photo=1" : ""), forumBody("POST", parsed.data, owner))
+      // The editor remounts on account or company changes. A late receipt
+      // belongs only to the form that submitted it.
+      if (!details.current) return
+      const receipt = forumReceipt.safeParse(result.post)
+      if (!receipt.success) throw new Error("未能确认发帖结果，请重试")
       remember()
-      router.push(`/community/${result.post.id}`)
+      router.push(threadHref(receipt.data.id, returnTo))
     } catch (e) { setError(e instanceof Error ? e.message : "发帖失败，请重试") }
     finally { busy.current = false; setSaving(false) }
   }
-  const field = "min-h-11 w-full rounded-lg border border-input bg-card px-3 text-base sm:text-sm text-foreground focus-visible:outline-2 focus-visible:outline-ring"
-  return <div className={inline || open ? "relative border-b border-border bg-card" : ""}>
-    <details ref={details} id="forum-composer" open={open} onToggle={e => { setOpen(e.currentTarget.open); if (!e.currentTarget.open) setPending(undefined) }} className={inline ? "scroll-mt-24" : "hidden scroll-mt-24 open:block"}>
-      {inline ? <summary className={`flex min-h-16 cursor-pointer list-none items-center gap-2 pl-4 py-2.5 text-sm text-muted-foreground focus-visible:outline-2 focus-visible:outline-ring sm:pl-6 ${compact ? "pr-16" : "pr-4"}`}>
-        <span className="grid size-9 shrink-0 place-items-center rounded-full bg-primary-tint text-primary-deep"><ZaichangIcon name="conversation" /></span>
-        <span className={signedIn || open ? "flex-1 truncate" : "flex-1 truncate pr-28"}>{open ? "收起编辑器" : title || "聊点什么？"}</span>
-        {(signedIn || open) && <span className="rounded-full bg-primary px-4 py-2 text-xs font-medium text-primary-foreground">{open ? "收起" : "发帖"}</span>}
-      </summary> : <summary className="flex min-h-11 cursor-pointer list-none items-center justify-end px-4 text-sm text-muted-foreground hover:text-foreground">收起编辑器</summary>}
+  const field = "min-h-11 w-full min-w-0 rounded-xl border border-input bg-card px-3 text-base sm:text-sm text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+  const companyLabel = chosen?.shortName || chosen?.name || "正在确认公司…"
+  return <div className="forum-editor">
+    <details ref={details} id="forum-composer" open={open}
+      onKeyDown={event => {
+        if (event.key !== "Escape" || event.nativeEvent.isComposing || pending) return
+        event.currentTarget.open = false
+        setOpen(false)
+      }}
+      onToggle={event => {
+        const expanded = event.currentTarget.open
+        setOpen(expanded)
+        if (expanded && !open) focusEditor()
+        if (!expanded) {
+          setPending(undefined)
+          const trigger = openedBy.current
+          openedBy.current = null
+          if (trigger?.isConnected) focusAndReveal(trigger)
+          else if (inline) focusAndReveal(details.current?.querySelector("summary"))
+        }
+      }} className={inline ? "" : "hidden open:block"}>
+      <summary className="forum-editor-trigger">
+        <PenLine size={17} aria-hidden />
+        <span className="min-w-0 flex-1 truncate">{open ? "发起讨论" : title || "发帖"}</span>
+        {open && <span className="flex shrink-0 items-center gap-1 text-xs text-muted-foreground">收起编辑器<ChevronUp size={16} aria-hidden /></span>}
+      </summary>
     {pending && <div role="alert" className="mx-4 mb-4 rounded-xl bg-muted p-4 text-sm">
       <p>你有未发出的内容。要丢弃草稿，换个话题吗？</p>
       <div className="mt-2 flex flex-wrap gap-2">
-        <WebButton type="button" autoFocus onClick={() => { setPending(undefined); body.current?.focus() }}>继续原草稿</WebButton>
+        <WebButton type="button" autoFocus onClick={() => { setPending(undefined); focusEditor() }}>继续原草稿</WebButton>
         <WebButton type="button" variant="secondary" onClick={() => applyStarter(pending)}>丢弃并切换</WebButton>
       </div>
     </div>}
-    <form onChange={() => { edited.current = true }} onSubmit={submit} className="grid gap-4 px-4 pb-5 sm:px-6">
+    <form onChange={() => {
+      if (!edited.current) setSelectedCategory(previous => previous ?? category)
+      edited.current = true
+      setError("")
+    }} onSubmit={submit} className="grid gap-3 px-4 pb-4 sm:px-5">
       {folded && <button type="button" onClick={() => setFolded(false)}
         className="flex min-h-11 items-center gap-2 rounded-xl bg-muted px-3 text-sm focus-visible:outline-2 focus-visible:outline-ring">
-        <span className="truncate font-medium">{chosen?.shortName || chosen?.name || "正在确认公司…"}</span>
+        <span className="truncate font-medium">{companyLabel}</span>
         <span className="shrink-0 text-muted-foreground">· {forumCategories[category]}</span>
         <span className="ml-auto shrink-0 underline underline-offset-4">更改</span>
       </button>}
-      <div hidden={folded} className="grid items-end gap-3 sm:grid-cols-2">
-        <div className="grid gap-2 text-sm">
-          {!initialCompanyId && <input type="search" aria-label="按品牌、公司或证券代码查找" className={field} placeholder="公司名、品牌或证券代码" maxLength={80}
-            value={term} onChange={e => { setTerm(e.target.value); setCompanyId("") }} />}
-          {picker.isError && !initialCompanyId && <button type="button" onClick={() => void picker.refetch()}>公司加载失败，重试</button>}
+      <div hidden={folded} className="forum-editor-target">
+        {!initialCompanyId && <label className="relative col-span-full flex items-center">
+          <Search size={16} className="pointer-events-none absolute left-3 text-muted-foreground" aria-hidden />
+          <input type="search" aria-label="按品牌、公司或证券代码查找" className={field + " pl-9"} placeholder="搜索公司、品牌或证券代码" maxLength={80}
+            value={term} onChange={e => { setTerm(e.target.value); setCompanyId("") }} />
+        </label>}
+        {picker.isError && !initialCompanyId && <button type="button" className="col-span-full min-h-11 text-sm" onClick={() => void picker.refetch()}>公司加载失败，重试</button>}
+        {initialCompanyId ? <div className="flex min-h-11 min-w-0 items-center gap-2 text-sm font-medium">
+          <input type="hidden" aria-label="发帖公司" value={companyId} />
+          <span className="truncate" title={chosen?.name}>{companyLabel}</span>
+        </div> :
           <select ref={companySelect} className={field} aria-label="发帖公司" value={companyId} onChange={e => setCompanyId(e.target.value)} required>
-            <option value="">{!initialCompanyId && picker.waiting ? "查找中…" : term && !choices.length ? "没有匹配的公司" : "选择公司"}</option>
+            <option value="">{picker.waiting ? "查找中…" : term && !choices.length ? "没有匹配的公司" : "选择公司"}</option>
             {companyId && !choices.some(c => c.id === companyId) && <option value={companyId}>{current?.name || "正在确认公司…"}</option>}
             {choices.map(c => <option key={c.id} value={c.id}>{c.name}{c.city ? " · " + c.city : ""}</option>)}
-          </select>
-        </div>
-        <label className="grid gap-2 text-sm">话题<select className={field} value={category} onChange={e => setCategory(e.target.value as keyof typeof forumCategories)}>{Object.entries(forumCategories).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
+          </select>}
+        <select aria-label="话题" className={field} value={category} onChange={e => setSelectedCategory(e.target.value as keyof typeof forumCategories)}>
+          {Object.entries(forumCategories).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+        </select>
       </div>
-      <label className="grid gap-2 text-sm">标题<input ref={heading} className={field} value={title} onChange={e => setTitle(e.target.value)} minLength={4} maxLength={100} required placeholder="你想讨论什么？" /></label>
-      <label className="grid gap-2 text-sm">正文<Textarea ref={body} value={content} onChange={e => setContent(e.target.value)} minLength={10} maxLength={3000} required className="min-h-36" placeholder="分享经历，或说说你正在面对的问题。" /></label>
-      <p className="text-xs text-muted-foreground">匿名展示，审核后公开。请勿填写他人姓名、联系方式。</p>
+      <input ref={heading} aria-label="标题" className="forum-editor-title" value={title} onChange={e => setTitle(e.target.value)}
+        minLength={4} maxLength={100} required placeholder="标题，想聊点什么？" />
+      <Textarea ref={body} aria-label="正文" value={content} onChange={e => setContent(e.target.value)}
+        onKeyDown={submitWithShortcut} minLength={10} maxLength={3000} required
+        className="max-h-[45dvh] min-h-28 resize-none border-none bg-transparent p-1 text-base leading-7 shadow-none dark:bg-transparent"
+        placeholder="分享经历，或说说你正在面对的问题。" />
+      {signedIn && process.env.NEXT_PUBLIC_NATIVE_PHOTOS !== "off" && <PhotoPicker value={photo} disabled={saving} change={value => { edited.current = true; setPhoto(value) }} />}
+      <div className="text-xs leading-5 text-muted-foreground">
+        <div className="flex items-start justify-between gap-2">
+          <p>匿名发布，审核后公开。<br />请隐去姓名和联系方式。</p>
+          <span className="shrink-0 tabular-nums">{content.length < 10 ? "至少 10 字" : content.length + "/3000"}</span>
+        </div>
+        {!signedIn && <p id="post-login-hint" className="mt-1">仅当前标签页暂存 15 分钟，刷新即清除。</p>}
+      </div>
       {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
-      <WebButton type="submit" formNoValidate={!signedIn} disabled={!!pending || saving || (signedIn && !!companyId && !chosen)}>
+      <WebButton type="submit" className="scroll-mb-20 rounded-full" aria-describedby={signedIn ? undefined : "post-login-hint"}
+        formNoValidate={!signedIn} disabled={!!pending || saving || (signedIn && !!companyId && !chosen)}>
         {!signedIn ? "登录并保留草稿" : saving ? "正在提交…" : "提交帖子"}
       </WebButton>
     </form>
     </details>
-    {inline && !signedIn && !open && <Link href={withNext("/login", returnTo)} className={`absolute top-2.5 inline-flex min-h-11 items-center rounded-full bg-primary-tint px-3 text-sm font-semibold text-primary-deep ${compact ? "right-14" : "right-3"}`}>登录后发帖</Link>}
   </div>
 }

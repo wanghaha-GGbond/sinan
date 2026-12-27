@@ -1,3 +1,4 @@
+import type { CBTIProfile, CBTIProgress, ReviewRelation, WorkStyle } from "@sinan/shared"
 export type CompanyRiskLevel = "低" | "中" | "高"
 export type CompanyReviewStatus = "pending_review" | "reviewable" | "rejected"
 
@@ -40,6 +41,8 @@ export type CompanyListItem = {
   reviewCount?: number
   ratingSampleCount?: number
   employeeStars?: number | null
+  ratingBreakdown?: import("@sinan/shared").RatingBreakdown
+  ratingDimensionCounts?: import("@sinan/shared").RatingDimensionCounts
   ratingCount?: number
   salaryRange?: string | null
   riskLevel?: string
@@ -89,7 +92,7 @@ export type Review = {
   id: string
   companyId: string
   role: string
-  relation: "在职员工" | "离职员工" | "面试者" | "实习生" | "外包 / 派遣"
+  relation: ReviewRelation
   tenure: string
   score: number
   title: string
@@ -99,7 +102,7 @@ export type Review = {
   commentCount: number
   shortComment: string
   jobCategory: string
-  employmentStatus: "在职员工" | "离职员工" | "面试者" | "实习生" | "外包 / 派遣"
+  employmentStatus: ReviewRelation
   trustLevel: number
   city: string
   comments: Array<{ id: string; author: string; content: string }>
@@ -211,29 +214,8 @@ export type ReviewQuestionnaire = {
   promiseKeeping?: "mostly_kept" | "partially_kept" | "often_changed" | "unknown"
 }
 
-export type CBTIAxis = {
-  pace: "R" | "S"
-  management: "F" | "P"
-  growth: "G" | "B"
-  collaboration: "C" | "I"
-}
-
-export type CBTIProgress = {
-  minimum: number
-  // Published only as threshold flags, never individual responses or small counts.
-  ready: Record<keyof CBTIAxis, boolean>
-  tied: boolean
-}
-
-export type CBTIProfile = {
-  code: string
-  title: string
-  summary: string
-  axes: CBTIAxis
-  confidence: number
-  generatedBy: "mock" | "ai" | "derived"
-  updatedAt: string
-}
+export type CBTIAxis = WorkStyle
+export type { CBTIProfile, CBTIProgress } from "@sinan/shared"
 
 export type CompanyVibeTag = {
   id: string

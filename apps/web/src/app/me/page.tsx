@@ -1,16 +1,20 @@
 "use client"
 
 import Link from "next/link"
-import React, { useEffect, useRef, useState } from "react"
+import React, { useEffect, useRef, useState, useSyncExternalStore } from "react"
 import {
   Award,
   BadgeCheck,
   Bookmark,
   ChevronRight,
   Lock,
-  LogIn,
+  Bell,
+  Building2,
+  CircleHelp,
+  MessageCircle,
+  UserRound,
+  type LucideIcon,
   LogOut,
-  Navigation,
   ShieldAlert,
   ShieldCheck,
   Star,
@@ -19,6 +23,9 @@ import {
   Check,
 } from "lucide-react"
 
+import { planetUrl } from "@sinan/shared/src/cbti-planet"
+import { MyRatings } from "./my-ratings"
+import { usePendingPersonalReturn, usePersonalReading } from "./personal-reading"
 import { WebButton } from "@/components/ui/web-button"
 import { WebSurface } from "@/components/ui/web-surface"
 import { WebEmptyState } from "@/components/ui/web-empty-state"
@@ -26,9 +33,9 @@ import { SessionUnavailable } from "@/components/common/session-unavailable"
 import { Progress } from "@/components/ui/progress"
 import { Badge } from "@/components/ui/badge"
 import { useAuth } from "@/lib/auth-context"
-import { getFavoritedCompanyIds } from "@/lib/favorites-storage"
+import { formHeaders } from "@/lib/form-owner"
 import { getMeDashboard } from "@/lib/api/me"
-import type { MyReview, MyReviewPage } from "@/lib/my-reviews"
+import { isMyReviewPage, myReviewPresentation, type MyReview } from "@sinan/shared"
 import { ProfileFields, ProfileLine } from "@/components/identity/profile-fields"
 import { parseProfileInput } from "@/lib/profile-basics"
 import { IdentityCard, type IdentityCardData } from "@/components/identity/identity-card"
@@ -62,12 +69,6 @@ type Badge = {
   unlocked: boolean
   progress?: number
   target?: number
-}
-
-type FavoriteCompany = {
-  companyId: string
-  companyName: string
-  createdAt: string
 }
 
 type VerificationSummary = {
@@ -113,7 +114,6 @@ type DashboardData = {
   badges: Badge[]
   myReviews: MyReview[]
   myReviewsNextCursor?: string | null
-  favoriteCompanies: FavoriteCompany[]
   verifications: VerificationSummary[]
   invites: InviteStats
 }
@@ -122,21 +122,52 @@ type DashboardData = {
 const DEFAULT_TASKS: DailyTask[] = []
 const DEFAULT_BADGES: Badge[] = []
 
+const personaArt = `url("${planetUrl("RPGC")}")`
+
+function PersonaEntry() {
+  return (
+    <Link href="/cbti" prefetch={false} aria-label="测测我的工位人设"
+      className="group flex min-h-20 items-center gap-3 overflow-hidden rounded-2xl border border-white/10 bg-gradient-to-br from-[#303237] via-[#1c1d21] to-[#0d0e10] px-3 py-2 text-white sm:gap-4 sm:px-5">
+      <span aria-hidden className="size-16 shrink-0 bg-contain bg-no-repeat motion-safe:transition-transform motion-safe:group-hover:rotate-6 sm:size-20"
+        style={{ backgroundImage: personaArt }} />
+      <span className="flex-1">
+        <span className="block text-base font-semibold">测测我的工位人设</span>
+        <span className="mt-1 block text-xs leading-5 text-white/75">12 道题 · 约 2 分钟 · 16 种人设</span>
+      </span>
+      <ChevronRight aria-hidden size={19} className="shrink-0" />
+    </Link>
+  )
+}
+
+function Shortcut({ href, label, icon: Icon }: { href: string; label: string; icon: LucideIcon }) {
+  return <Link href={href} className="group flex min-h-14 min-w-0 items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring">
+    <Icon className="size-[18px] shrink-0" aria-hidden />
+    <span className="flex-1">{label}</span>
+    <ChevronRight className="size-4 shrink-0 text-muted-foreground group-hover:text-foreground" aria-hidden />
+  </Link>
+}
+
+function subscribeToFragment(notify: () => void) {
+  window.addEventListener("hashchange", notify)
+  return () => window.removeEventListener("hashchange", notify)
+}
+
+function useMyReviewsRequested() {
+  return useSyncExternalStore(subscribeToFragment, () => window.location.hash === "#my-reviews", () => false)
+}
+
 export default function MePage() {
+  usePendingPersonalReturn()
   const workRecordsRequested = useWorkRecordsRequested()
+  const reviewsRequested = useMyReviewsRequested()
   const { user: authUser, loading: authLoading, sessionUnavailable } = useAuth()
   const [snapshot, setSnapshot] = useState<{ owner: string; data: DashboardData } | null>(null)
   const dashboard = snapshot && snapshot.owner === authUser?.id ? snapshot.data : null
   const [dashboardLoading, setDashboardLoading] = useState(true)
   const [dashboardError, setDashboardError] = useState<string | null>(null)
-  const [hydrated, setHydrated] = useState(false)
-  const [extraFavoriteIds, setExtraFavoriteIds] = useState<string[]>([])
-
-  // Hydrate client-only state (localStorage) after mount
+  // Old mock bookmarks had no owner. Never attribute them to a signed-in account.
   useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    setExtraFavoriteIds(getFavoritedCompanyIds())
-    setHydrated(true)
+    try { localStorage.removeItem("sinan_favorite_companies") } catch { /* Storage may be disabled. */ }
   }, [])
 
   // Fetch dashboard data when auth user is available
@@ -155,10 +186,11 @@ export default function MePage() {
     setDashboardError(null)
 
     async function load() {
-      const result = await getMeDashboard()
+      const result = await getMeDashboard(owner)
       if (cancelled) return
 
       if (result.loading || result.error) {
+        setSnapshot(null)
         setDashboardError(result.error ?? "加载失败")
         setDashboardLoading(false)
         return
@@ -178,24 +210,38 @@ export default function MePage() {
 
   // ── Not logged in ──────────────────────────────────────────────────────
   if (!authLoading && !authUser) {
+    const next = workRecordsRequested ? "/me#work-records" : reviewsRequested ? "/me#my-reviews" : "/me"
     return (
-      <section className="mx-auto flex w-full max-w-5xl flex-col gap-6 px-4 py-8 sm:px-6">
-        <h1 className="text-2xl font-semibold tracking-tight">我的</h1>
-        <WebSurface variant="elevated" className="mx-auto w-full max-w-card p-8 text-center">
-          <div className="mx-auto mb-5 flex size-16 items-center justify-center rounded-2xl bg-muted">
-            <Navigation className="size-8 text-muted-foreground" />
+      <section className="mx-auto flex w-full max-w-2xl flex-col gap-6 px-4 py-5 sm:px-8 sm:py-10">
+        <h1 className="text-[26px] font-bold tracking-tight sm:text-3xl">我的</h1>
+        <div className="flex items-center gap-4">
+          <div className="grid size-14 shrink-0 place-items-center rounded-full bg-muted sm:size-16">
+            <UserRound className="size-7" strokeWidth={1.65} aria-hidden />
           </div>
-          <h2 className="text-lg font-semibold text-foreground">登录在场</h2>
-          <WebButton asChild variant="primary" size="lg" className="mt-6 w-full">
-            <Link href={withNext("/login", workRecordsRequested ? "/me#work-records" : "/me")}>
-              <LogIn className="size-4" />
-              {workRecordsRequested ? "登录后记录今天" : "登录 / 注册"}
+          <div>
+            <h2 className="text-xl font-semibold">登录在场</h2>
+            <p className="mt-1 text-sm leading-6 text-muted-foreground">关注公司，参与讨论，管理你的打分。</p>
+          </div>
+        </div>
+        <div className="grid grid-cols-2 gap-3">
+          <WebButton asChild className="rounded-full px-2">
+            <Link href={withNext("/login", next)} aria-label={workRecordsRequested ? "登录后记录今天" : "登录 / 注册"}>
+              {workRecordsRequested ? "登录后记录今天" : "登录"}
             </Link>
           </WebButton>
-          <WebButton asChild variant="secondary" className="mt-3 w-full">
-            <Link href="/cbti">测测我的工位人设</Link>
+          <WebButton asChild variant="secondary" className="rounded-full px-2">
+            <Link href={withNext("/register", next)}>注册</Link>
           </WebButton>
-        </WebSurface>
+        </div>
+        <PersonaEntry />
+        <nav aria-label="探索在场" className="rounded-2xl border border-border bg-card p-1">
+          <Shortcut href="/rate" label="给我的公司打分" icon={Star} />
+          <Shortcut href="/community?view=companies" label="发现公司社区" icon={MessageCircle} />
+        </nav>
+        <nav aria-label="支持与隐私" className="rounded-2xl border border-border bg-card p-1">
+          <Shortcut href="/support" label="帮助与内容安全" icon={CircleHelp} />
+          <Shortcut href="/legal/privacy" label="了解匿名与隐私" icon={ShieldCheck} />
+        </nav>
       </section>
     )
   }
@@ -206,7 +252,7 @@ export default function MePage() {
     // cards, 2 wide sections (tasks + badges, side by side),
     // 3 review rows. CLS = 0 when the data lands.
     return (
-      <section className="mx-auto flex w-full max-w-5xl flex-col gap-6 px-4 py-8 sm:px-6">
+      <section className="mx-auto flex w-full max-w-4xl flex-col gap-5 px-4 py-5 sm:px-8 sm:py-9">
         <div className="flex items-center gap-3">
           <div className="size-12 animate-pulse rounded-full bg-muted" />
           <div className="flex-1 space-y-2">
@@ -258,19 +304,11 @@ export default function MePage() {
   const dailyTasks = dashboard.dailyTasks ?? DEFAULT_TASKS
   const badges = dashboard.badges ?? DEFAULT_BADGES
   const myReviews = dashboard.myReviews ?? []
-  const favoriteCompanies = dashboard.favoriteCompanies ?? []
   const verifications = dashboard.verifications ?? []
   const invites = dashboard.invites ?? { total: 0, used: 0, unused: [] }
 
   const displayName = dashboard.user?.displayName ?? authUser?.displayName ?? "指路人"
   const trustLevel = dashboard.user?.trustLevel ?? authUser?.trustLevel ?? 0
-
-  // Merge API favorites with localStorage favorites
-  const allFavoriteIds = new Set([
-    ...favoriteCompanies.map((f) => f.companyId),
-    ...extraFavoriteIds,
-  ])
-  const favoriteSet = allFavoriteIds
 
   return (
     <MeContent
@@ -281,10 +319,6 @@ export default function MePage() {
       myReviews={myReviews}
       myReviewsNextCursor={dashboard.myReviewsNextCursor ?? null}
       badges={badges}
-      favoriteCompanies={favoriteCompanies}
-      favoriteSet={favoriteSet}
-      hydrated={hydrated}
-      extraFavoriteIds={extraFavoriteIds}
       verifications={verifications}
       invites={invites}
       identity={{
@@ -312,10 +346,6 @@ type MeContentProps = {
   myReviews: MyReview[]
   myReviewsNextCursor: string | null
   badges: Badge[]
-  favoriteCompanies: FavoriteCompany[]
-  favoriteSet: Set<string>
-  hydrated: boolean
-  extraFavoriteIds?: string[]
   verifications?: VerificationSummary[]
   invites?: InviteStats
   identity: IdentityCardData
@@ -335,6 +365,47 @@ const PROOF_LABELS: Record<string, string> = {
   salary_proof: "薪资流水",
 }
 
+function MyReviewItem({ review, remember }: { review: MyReview; remember: (targetId: string) => void }) {
+  const targetId = "personal-review-" + review.id
+  const { title, summary, label, approved, canOpen } = myReviewPresentation(review)
+  const content = (
+    <>
+      <div className="flex items-start justify-between gap-2">
+        <p className="min-w-0 text-sm leading-5 text-muted-foreground">{review.companyName}</p>
+        <span className="shrink-0 rounded-full bg-muted px-2 text-xs font-medium leading-5 text-foreground">
+          {label}
+        </span>
+      </div>
+      <h3 className="mt-1.5 text-base font-semibold leading-6 text-foreground">{title}</h3>
+      {summary && (
+        <p className="mt-1 line-clamp-2 text-sm leading-5 text-muted-foreground">{summary}</p>
+      )}
+      <div className="mt-2 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs leading-5 text-muted-foreground min-[360px]:gap-x-3">
+        <time dateTime={review.createdAt}>{new Date(review.createdAt).toLocaleDateString("zh-CN")}</time>
+        <span>方向分 {review.score}/10</span>
+        {review.helpful > 0 && <span>有用 {review.helpful}</span>}
+        {canOpen ? (
+          <span className="ml-auto inline-flex items-center gap-0.5 font-medium text-foreground">
+            查看公开版<ChevronRight className="hidden size-3.5 min-[360px]:block" aria-hidden />
+          </span>
+        ) : approved ? <span>公开版暂不可查看</span> : null}
+      </div>
+    </>
+  )
+
+  return (
+    <article className="min-w-0 rounded-2xl border border-border bg-card [overflow-wrap:anywhere]">
+      {canOpen ? (
+        <Link href={`/company/${encodeURIComponent(review.companyId)}/reviews/${encodeURIComponent(review.id)}`}
+          prefetch={false} id={targetId} onNavigate={() => remember(targetId)}
+          className="block rounded-2xl p-3.5 hover:bg-muted-hover focus-visible:outline-2 focus-visible:outline-offset-2 sm:p-4">
+          {content}
+        </Link>
+      ) : <div className="p-3.5 sm:p-4">{content}</div>}
+    </article>
+  )
+}
+
 function MeContent({
   displayName,
   trustLevel,
@@ -342,16 +413,11 @@ function MeContent({
   myReviews,
   myReviewsNextCursor,
   badges,
-  favoriteCompanies,
-  favoriteSet,
-  hydrated,
-  extraFavoriteIds = [],
   verifications = [],
   invites = { total: 0, used: 0, unused: [] },
   identity,
 }: MeContentProps) {
-  const { logout, loggingOut } = useAuth()
-  const [favoritesOpen, setFavoritesOpen] = useState(false)
+  const { user, logout, loggingOut, refresh } = useAuth()
   const [badgesOpen, setBadgesOpen] = useState(false)
   const [copiedCode, setCopiedCode] = useState<string | null>(null)
   const [cardData, setCardData] = useState(identity)
@@ -360,24 +426,52 @@ function MeContent({
   const [loadingOlder, setLoadingOlder] = useState(false)
   const [olderError, setOlderError] = useState(false)
   const olderRequest = useRef(false)
+  const reviewHeading = useRef<HTMLHeadingElement>(null)
+  const [reviewDepth, setReviewDepth] = useState(1)
+  const reading = usePersonalReading("review", user?.id, {
+    pageCount: reviewDepth, hasNextPage: !!nextCursor, fetchNextPage: loadOlderReviews,
+    isFetching: loadingOlder, isError: olderError,
+  })
+
+  // The dashboard arrives after navigation, when the browser has already tried the fragment.
+  useEffect(() => {
+    if (reading.hasOrigin || window.location.hash !== "#my-reviews") return
+    reviewHeading.current?.focus({ preventScroll: true })
+    reviewHeading.current?.scrollIntoView({ block: "start", behavior: "instant" })
+  }, [reading.hasOrigin])
 
   async function loadOlderReviews() {
-    if (!nextCursor || olderRequest.current) return
+    if (!user || !nextCursor || olderRequest.current) return
     olderRequest.current = true
     setLoadingOlder(true)
     setOlderError(false)
     try {
-      const response = await fetch(`/api/me/reviews?cursor=${encodeURIComponent(nextCursor)}`, { cache: "no-store" })
+      const response = await fetch(`/api/me/reviews?cursor=${encodeURIComponent(nextCursor)}`, {
+        cache: "no-store",
+        headers: formHeaders(user.id),
+      })
+      if (response.status === 401 || response.status === 409) {
+        reading.cancel()
+        await refresh()
+        return
+      }
       if (!response.ok) throw new Error("Page unavailable")
-      const page = await response.json() as MyReviewPage
-      if (!Array.isArray(page.reviews) || (page.nextCursor !== null && typeof page.nextCursor !== "string") || page.nextCursor === nextCursor) {
+      const page: unknown = await response.json()
+      if (!isMyReviewPage(page) || page.nextCursor === nextCursor) {
         throw new Error("Invalid review page")
       }
       setOlderReviews(previous => {
         const seen = new Set([...myReviews, ...previous].map(review => review.id))
-        return [...previous, ...page.reviews.filter(review => !seen.has(review.id))]
+        const next = [...previous]
+        for (const review of page.reviews) {
+          if (seen.has(review.id)) continue
+          seen.add(review.id)
+          next.push(review)
+        }
+        return next
       })
       setNextCursor(page.nextCursor)
+      setReviewDepth(depth => depth + 1)
     } catch {
       setOlderError(true)
     } finally {
@@ -398,7 +492,7 @@ function MeContent({
   const visibleTasks = isNewUser ? dailyTasks.slice(0, 2) : dailyTasks
 
   return (
-    <section className="mx-auto flex w-full max-w-5xl flex-col gap-6 px-4 py-8 sm:px-6">
+    <section className="mx-auto flex w-full max-w-4xl flex-col gap-5 px-4 py-5 sm:px-8 sm:py-9">
       {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
@@ -423,42 +517,33 @@ function MeContent({
           onSaved={(next) => setCardData((current) => ({ ...current, ...next }))}
         />
       </div>
-      {pulseEnabled ? <MyWorkRecords /> : null}
-      <nav aria-label="我的社区" className="flex flex-wrap gap-2 text-sm">
-        <WebButton asChild variant="secondary"><Link href="/cbti">我的工作人格</Link></WebButton>
-        <WebButton asChild variant="secondary"><Link href="/me/notifications">消息与审核结果</Link></WebButton>
-        <WebButton asChild variant="secondary"><Link href="/community?feed=mine">我的帖子</Link></WebButton>
-        <WebButton asChild variant="secondary"><Link href="/community?feed=following">关注的公司动态</Link></WebButton>
-        {dialogueEnabled({ NEXT_PUBLIC_DIALOGUE_ENABLED: process.env.NEXT_PUBLIC_DIALOGUE_ENABLED }) ? <WebButton asChild variant="secondary"><Link href="/me/dialogues">我的对话报名</Link></WebButton> : null}
-        {pointsEnabled() ? <WebButton asChild variant="secondary"><Link href="/me/points">积分与任务</Link></WebButton> : null}
+      <Link href="/me/workplaces" className="flex min-h-16 items-center gap-3 rounded-2xl border border-border bg-card px-4 py-3">
+        <ShieldCheck aria-hidden className="text-[var(--orbit)]" />
+        <span className="flex-1 text-sm font-semibold">任职认证与同事圈<span className="mt-1 block text-xs font-normal text-muted-foreground">管理在职和过往经历，和同事匿名交流</span></span>
+        <ChevronRight size={18} aria-hidden />
+      </Link>
+      <PersonaEntry />
+      <MyRatings />
+      <nav aria-label="我的社区" className="grid rounded-2xl border border-border bg-card p-1 sm:grid-cols-2">
+        <Shortcut href="/me/notifications" label="消息与审核结果" icon={Bell} />
+        <Shortcut href="/community?feed=mine" label="我的帖子" icon={MessageCircle} />
+        <Shortcut href="/me/following" label="我关注的公司" icon={Bookmark} />
+        <Shortcut href="/community?feed=following" label="关注的公司动态" icon={Building2} />
+        {dialogueEnabled({ NEXT_PUBLIC_DIALOGUE_ENABLED: process.env.NEXT_PUBLIC_DIALOGUE_ENABLED }) ? <Shortcut href="/me/dialogues" label="我的对话报名" icon={Ticket} /> : null}
+        {pointsEnabled() ? <Shortcut href="/me/points" label="积分与任务" icon={Award} /> : null}
       </nav>
+      {pulseEnabled ? <MyWorkRecords /> : null}
 
       <div className="flex justify-center border-y border-border py-6 sm:justify-start">
         <IdentityCard data={cardData} className="max-w-full" />
       </div>
 
       <nav aria-label="个人功能" className="flex flex-wrap gap-2 border-b border-border pb-5">
-        <WebButton asChild variant="secondary"><Link href="#my-reviews">我的评价</Link></WebButton>
+        <WebButton asChild variant="secondary"><a href="#my-reviews">查看长评价</a></WebButton>
         <WebButton asChild variant="secondary"><Link href="/me/skills">我的技能</Link></WebButton>
         <WebButton asChild variant="secondary"><Link href="/me/highlights">我的高光</Link></WebButton>
         <WebButton asChild variant="secondary"><Link href="/company-verification">身份认证</Link></WebButton>
       </nav>
-
-      {isNewUser ? (
-        <section className="flex flex-col gap-4 border-y border-border py-6 sm:flex-row sm:items-center sm:justify-between">
-          <div className="max-w-prose-sm">
-            <h2 className="text-xl font-semibold text-foreground">我的评价</h2>
-          </div>
-          <div className="flex shrink-0 flex-wrap gap-2">
-            <WebButton asChild>
-              <Link href="/submit/review">写第一条评价</Link>
-            </WebButton>
-            <WebButton asChild variant="secondary">
-              <Link href="/search">先看看公司</Link>
-            </WebButton>
-          </div>
-        </section>
-      ) : null}
 
       {/* Verification status */}
       <section className="border-t border-border pt-6">
@@ -617,14 +702,14 @@ function MeContent({
       {/* My reviews */}
       <section className="border-t border-border pt-6">
         <div className="mb-4 flex items-center justify-between">
-          <h2 id="my-reviews" className="text-base font-semibold text-foreground">我的评价</h2>
-          <Link href="/submit/review" className="inline-flex min-h-11 items-center text-sm font-medium text-primary hover:underline">
+          <h2 id="my-reviews" ref={reviewHeading} tabIndex={-1} className="scroll-mt-24 text-base font-semibold text-foreground outline-none">我的评价</h2>
+          {myReviews.length > 0 && <Link href="/submit/review" className="inline-flex min-h-11 items-center text-sm font-medium text-primary hover:underline">
             写新评价 →
-          </Link>
+          </Link>}
         </div>
         {myReviews.length === 0 ? (
           <WebEmptyState
-            title="还没有评价"
+            title="还没有写过长评价"
             action={
               <WebButton asChild variant="primary" size="sm">
                 <Link href="/submit/review">写第一条评价</Link>
@@ -632,27 +717,9 @@ function MeContent({
             }
           />
         ) : (
-          <div className="grid gap-3" data-testid="me-my-reviews">
+          <div className="grid grid-cols-1 gap-3" data-testid="me-my-reviews">
             {[...myReviews, ...olderReviews].map((review) => (
-              <Link
-                key={review.id}
-                href={`/company/${review.companyId}`}
-                className="block rounded-2xl border border-border/60 bg-card p-4 transition hover:border-primary/50 hover:bg-muted-hover"
-              >
-                <div className="flex items-center justify-between gap-3">
-                  <p className="truncate text-sm font-semibold text-foreground">{review.companyName}</p>
-                  <div className="flex shrink-0 items-center gap-2 text-xs text-muted-foreground">
-                    <Star className="size-3.5 fill-[#19C37D] text-primary" />
-                    {review.score} 分
-                  </div>
-                </div>
-                <p className="mt-2 line-clamp-2 text-sm leading-6 text-foreground">{review.shortComment}</p>
-                <p className="mt-2 flex flex-wrap gap-x-2.5 gap-y-1 text-xs text-muted-foreground">
-                  <span>有用 {review.helpful}</span>
-                  <span>追问 {review.commentCount}</span>
-                  <span>{new Date(review.createdAt).toLocaleDateString("zh-CN")}</span>
-                </p>
-              </Link>
+              <MyReviewItem key={review.id} review={review} remember={reading.remember} />
             ))}
             {olderError ? <p role="alert" className="text-sm text-destructive">更早的评价暂时无法加载。</p> : null}
             {nextCursor ? (
@@ -662,70 +729,6 @@ function MeContent({
             ) : null}
           </div>
         )}
-      </section>
-
-      {/* My favorites — localStorage hybrid (API favoriteCompanies service not yet implemented).
-          Distilled: collapsed by default since most visitors come here for the dashboard,
-          not to re-scan their saved companies. Tap to expand. */}
-      <section className="border-t border-border py-2">
-        <button
-          type="button"
-          className="flex min-h-11 w-full items-center justify-between text-left"
-          onClick={() => setFavoritesOpen((v) => !v)}
-          aria-expanded={favoritesOpen}
-          aria-controls="me-my-favorites"
-          data-testid="me-toggle-favorites"
-        >
-          <h2 className="text-base font-semibold text-foreground">我的收藏</h2>
-          <span className="flex items-center gap-2 text-xs text-muted-foreground" data-testid="me-favorites-count">
-            共 {favoriteSet.size} 家公司
-            <ChevronRight
-              className={`size-3.5 transition-transform ${favoritesOpen ? "rotate-90" : ""}`}
-            />
-          </span>
-        </button>
-        {favoritesOpen ? (
-          <div id="me-my-favorites" className="mt-4">
-            {favoriteSet.size === 0 && hydrated ? (
-              <WebEmptyState
-                title="还没有收藏公司"
-                action={
-                  <WebButton asChild variant="secondary" size="sm">
-                    <Link href="/search">去发现公司</Link>
-                  </WebButton>
-                }
-              />
-            ) : (
-              <div className="grid gap-3 sm:grid-cols-2" data-testid="me-my-favorites">
-                {favoriteCompanies.map((fav) => (
-                  <Link
-                    key={fav.companyId}
-                    href={`/company/${fav.companyId}`}
-                    className="flex items-center justify-between gap-3 rounded-2xl border border-border/60 bg-card p-4 transition hover:border-primary/50 hover:bg-muted-hover"
-                  >
-                    <div className="min-w-0">
-                      <p className="truncate text-sm font-semibold text-foreground">{fav.companyName}</p>
-                      <p className="mt-1 text-xs text-muted-foreground">已收藏公司</p>
-                    </div>
-                    <div className="flex shrink-0 items-center gap-1 text-primary">
-                      <Bookmark className="size-4 fill-current" />
-                    </div>
-                  </Link>
-                ))}
-                {extraFavoriteIds
-                  .filter((id) => !favoriteCompanies.some((f) => f.companyId === id))
-                  .map((id) => (
-                    <div key={id} className="flex items-center justify-between gap-3 rounded-2xl border border-border/60 bg-card p-4">
-                      <p className="truncate text-sm font-semibold text-foreground">{id}</p>
-                      <div className="flex shrink-0 items-center gap-1 text-primary">
-                        <Bookmark className="size-4 fill-current" />
-                      </div>
-                    </div>
-                  ))}
-              </div>
-            )}
-          </div>
-        ) : null}
       </section>
 
       {/* Badges — also distilled (collapsed by default, summary count visible). */}
@@ -872,7 +875,7 @@ function ProfileEditor({
               onChange={(event) => setHighlight(event.target.value)}
               maxLength={120}
               placeholder="一件能代表你判断力或执行力的事"
-              className="mt-1.5 h-11 w-full border border-input bg-card px-3 font-normal outline-none focus-visible:border-ring"
+              className="mt-1.5 h-11 w-full rounded-xl border border-input bg-card px-3 text-base font-normal outline-none focus-visible:border-ring"
             />
           </label>
           <label className="text-sm font-medium text-foreground sm:col-span-2">
@@ -882,7 +885,7 @@ function ProfileEditor({
               onChange={(event) => setDeclinedOffer(event.target.value)}
               maxLength={120}
               placeholder="例如：拒绝某大厂高薪，选择创业"
-              className="mt-1.5 h-11 w-full border border-input bg-card px-3 font-normal outline-none focus-visible:border-ring"
+              className="mt-1.5 h-11 w-full rounded-xl border border-input bg-card px-3 text-base font-normal outline-none focus-visible:border-ring"
             />
           </label>
           <div className="flex items-center gap-3 sm:col-span-2">

@@ -2,13 +2,16 @@ import { View, Text, StyleSheet, ScrollView, TouchableOpacity } from "react-nati
 import { Link } from "expo-router"
 import { ArrowRight, Building2, ShieldCheck, Star, Users } from "lucide-react-native"
 
-import { COLORS, RADIUS } from "../../theme"
+import { RADIUS } from "../../theme"
+import { themed, useColors } from "../../components/Appearance"
 import { SolidButton } from "../../components/SolidButton"
 import { SolidCard } from "../../components/SolidCard"
 import { ScoreChip, SolidTopbar, TagPill } from "../../components/SinanPrimitives"
 import { claimedCompanyIds, companies } from "../../data"
 
 export default function CompanyPortalIndexScreen() {
+  const S = useStyles()
+  const COLORS = useColors()
   const claimed = companies.filter((c) => claimedCompanyIds.includes(c.id))
   const unbound = companies.filter((c) => !claimedCompanyIds.includes(c.id)).slice(0, 3)
 
@@ -125,6 +128,7 @@ export default function CompanyPortalIndexScreen() {
 }
 
 function CapLine({ icon, text }: { icon: React.ReactNode; text: string }) {
+  const S = useStyles()
   return (
     <View style={S.capLine}>
       {icon}
@@ -134,6 +138,7 @@ function CapLine({ icon, text }: { icon: React.ReactNode; text: string }) {
 }
 
 function CompanyPortalBanner() {
+  const S = useStyles()
   return (
     <View style={S.banner}>
       <View style={S.bannerInner}>
@@ -151,7 +156,7 @@ function CompanyPortalBanner() {
   )
 }
 
-const S = StyleSheet.create({
+const useStyles = themed(COLORS => StyleSheet.create({
   container: { flex: 1, backgroundColor: COLORS.bg },
   content: { padding: 16, gap: 16, paddingBottom: 32 },
   banner: {
@@ -218,4 +223,4 @@ const S = StyleSheet.create({
     backgroundColor: COLORS.surfaceHover,
   },
   ghostText: { fontSize: 13, fontWeight: "800", color: COLORS.inkSoft },
-})
+}))

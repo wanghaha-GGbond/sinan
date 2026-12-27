@@ -64,6 +64,21 @@ test("multi-dimensional review keeps company, zero scores and answers through qu
   await expect(page.getByTestId("submit-review-success")).toBeVisible()
   await expect.poll(() => page.evaluate(() => localStorage.getItem("zaichang:review-draft:v2:score-user"))).toBeNull()
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  await page.route("**/api/me", route => route.fulfill({ json: {
+    user: { id: "score-user", role: "user", displayName: "测试用户" },
+    stats: { directionPoints: 0, nextLevelPoints: 100, streakDays: 0, helpedCount: 0 },
+    myReviews: [{
+      id: "fixture-review", companyId: company.id, companyName: company.name, score: 0, helpful: 0,
+      shortComment: "", title: "工作节奏和成长机会的真实经历", status: "pending_review",
+      canOpenPublicDetail: false, createdAt: "2026-12-17T08:00:00Z", commentCount: 0,
+    }],
+    dailyTasks: [], badges: [], favoriteCompanies: [], verifications: [], invites: { total: 0, used: 0, unused: [] },
+  } }))
+  await page.getByTestId("submit-review-success").getByRole("link", { name: "我的评价" }).click()
+  await expect(page).toHaveURL(/\/me#my-reviews$/)
+  const list = page.getByTestId("me-my-reviews")
+  await expect(list.getByText("工作节奏和成长机会的真实经历")).toBeInViewport()
+  await expect(list.locator('a[href*="/reviews/fixture-review"]')).toHaveCount(0)
 })
 
 test("step validation never defaults to seven or traps a hidden role error", async ({ page }) => {
@@ -134,4 +149,58 @@ test("company query is debounced and selecting another company is not reset by U
   await page.waitForTimeout(400)
   await expect(page.getByTestId("selected-company-pill")).not.toContainText(company.name)
   expect(queries).toEqual(["另一家公司"])
+})
+
+const draftKey = "zaichang:review-draft:v2:score-user"
+
+test("mobile draft status and opting out keep the editor intact without saving again", async ({ page }) => {
+  await fixture(page)
+  await page.setViewportSize({ width: 320, height: 568 })
+  await page.goto("/submit/review?companyId=score-company")
+  const role = page.getByLabel("岗位", { exact: false })
+  await role.fill("用户研究员")
+  await expect(page.getByTestId("review-draft-saved")).toContainText("本机保留 7 天")
+  await page.getByRole("button", { name: "停用", exact: true }).click()
+  await page.getByRole("button", { name: "保留草稿" }).click()
+  await expect(role).toHaveValue("用户研究员")
+  await page.getByRole("button", { name: "停用", exact: true }).click()
+  await page.getByRole("button", { name: "清除并停用" }).click()
+  await expect(page.getByText(/本次自动保存已停用/)).toBeVisible()
+  await expect(role).toHaveValue("用户研究员")
+  await role.fill("体验设计师")
+  await page.waitForTimeout(1200)
+  expect(await page.evaluate(k => localStorage.getItem(k), draftKey)).toBeNull()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+})
+
+test("a second tab cannot overwrite or discard a newer draft in the first tab", async ({ page, context }) => {
+  await fixture(page)
+  await page.goto("/submit/review?companyId=score-company")
+  const role = page.getByLabel("岗位", { exact: false })
+  await role.fill("设计师")
+  await expect(page.getByTestId("review-draft-saved")).toBeVisible()
+  const second = await context.newPage()
+  await fixture(second)
+  await second.goto("/submit/review")
+  await second.getByRole("button", { name: "放弃草稿" }).click()
+  await expect(second.getByRole("button", { name: "确认放弃" })).toBeVisible()
+  await role.fill("内容设计师")
+  await expect(second.getByText(/其他页面已更改草稿/)).toBeVisible()
+  await expect(second.getByRole("button", { name: "确认放弃" })).toHaveCount(0)
+  await second.getByTestId("company-search-input").fill("评分")
+  await second.waitForTimeout(1200)
+  expect(await second.evaluate(k => JSON.parse(localStorage.getItem(k)!).values.role, draftKey)).toBe("内容设计师")
+  await second.close()
+})
+
+test("a different company does not replace a pending draft", async ({ page }) => {
+  await fixture(page)
+  await page.addInitScript(k => localStorage.setItem(k, JSON.stringify({
+    savedAt: Date.now(), values: { companyId: "other", companyName: "其他公司", title: "上一份填写的评价" },
+  })), draftKey)
+  await page.goto("/submit/review?companyId=score-company")
+  await expect(page.getByText(/本机有另一家公司的草稿/)).toBeVisible()
+  await page.getByLabel("岗位", { exact: false }).fill("平台工程师")
+  await page.waitForTimeout(1200)
+  expect(await page.evaluate(k => JSON.parse(localStorage.getItem(k)!).values.companyId, draftKey)).toBe("other")
 })

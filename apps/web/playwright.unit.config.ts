@@ -13,6 +13,7 @@ export default defineConfig({
     "registration-code.spec.ts",
     "company-rating.spec.ts",
     "company-directory.spec.ts",
+    "company-comparison.spec.ts",
     "rating-navigation.spec.ts",
     "readiness-schema.spec.ts",
     "password-recovery.spec.ts",

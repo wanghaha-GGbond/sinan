@@ -105,49 +105,10 @@ export async function getFavoritedCompanyIdsAsync(): Promise<string[]> {
 
 // ── Review reports ──────────────────────────────────────────────────────
 
-const REPORT_KEY = "sinan_review_reports"
-
-export const REPORT_REASONS = [
-  { id: "personal_attack", label: "人身攻击 / 辱骂" },
-  { id: "privacy", label: "泄露个人隐私或商业秘密" },
-  { id: "rumor", label: "恶意造谣 / 与事实明显不符" },
-  { id: "mob", label: "煽动网暴 / 群体对立" },
-  { id: "leader_dox", label: "公开领导姓名 / 联系方式" },
-  { id: "ai_spam", label: "AI 批量垃圾内容" },
-  { id: "competitor", label: "竞品恶意刷评" },
-  { id: "company_astro", label: "公司控评 / 水军" },
-  { id: "duplicate", label: "重复内容" },
-  { id: "other", label: "其它(自由填写)" },
-] as const
-
-export type ReportReasonId = (typeof REPORT_REASONS)[number]["id"]
-
-export type ReviewReport = {
-  reviewId: string
-  reason: ReportReasonId
-  note?: string
-  createdAt: string
-}
-
-export async function getReportForReviewAsync(reviewId: string): Promise<ReviewReport | null> {
-  const reports = await readJson<ReviewReport[]>(REPORT_KEY, [])
-  return reports.find((r) => r.reviewId === reviewId) ?? null
-}
-
-export async function submitReportAsync(input: {
-  reviewId: string
-  reason: ReportReasonId
-  note?: string
-}): Promise<ReviewReport> {
-  const report: ReviewReport = {
-    reviewId: input.reviewId,
-    reason: input.reason,
-    note: input.note?.trim() || undefined,
-    createdAt: new Date().toISOString(),
-  }
-  const existing = await readJson<ReviewReport[]>(REPORT_KEY, [])
-  await writeJson(REPORT_KEY, [...existing.filter((r) => r.reviewId !== report.reviewId), report])
-  return report
+// Never read legacy reports: they contain private reasons and free text
+// without any account boundary. New reports go directly to the server.
+export async function clearLegacyReviewReports() {
+  try { await storage.removeItem("sinan_review_reports") } catch { /* Storage disabled. */ }
 }
 
 // ── Company portal submissions ──────────────────────────────────────────

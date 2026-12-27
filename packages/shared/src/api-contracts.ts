@@ -4,6 +4,8 @@
 // A server response that changes shape must fail as an API error instead of
 // silently rendering partial or fabricated content in the native app.
 
+import { isCBTIProfile, isCBTIProgress, isWorkStyle, workStyleQuestions, type CBTIProfile, type CBTIProgress, type WorkStyle } from "./work-style"
+
 export type ApiUser = {
   id: string
   displayName: string | null
@@ -16,7 +18,115 @@ export type AuthApiResponse = {
   token?: string
 }
 
+export type RegistrationCodeReceipt = { message: string; retryAfter: number }
+
+export function isRegistrationCodeReceipt(value: unknown, status: number): value is RegistrationCodeReceipt {
+  return status === 202 && isRecord(value) && !("error" in value) &&
+    isString(value.message) && !!value.message.trim() &&
+    isNumber(value.retryAfter) && Number.isSafeInteger(value.retryAfter) &&
+    value.retryAfter > 0 && value.retryAfter <= 3600
+}
+
+// The registration endpoint returns Retry-After in seconds. Fall back to
+// its normal resend interval when a proxy omits that header.
+export function registrationRetryAfter(header: string | null) {
+  const raw = header?.trim()
+  if (!raw || !/^\d+$/.test(raw)) return 60
+  const seconds = Number(raw)
+  return seconds > 0 ? Math.min(seconds, 3600) : 60
+}
+
+export type FollowedCompany = { id: string; name: string; shortName: string | null }
+export type ForumFollows = { companyIds: string[]; companies?: FollowedCompany[] }
+const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
+
+export function isForumFollows(data: unknown): data is ForumFollows {
+  if (!isRecord(data) || "error" in data) return false
+  const { companyIds, companies } = data
+  if (!Array.isArray(companyIds) || !companyIds.every(id => isString(id) && uuidPattern.test(id)) ||
+      new Set(companyIds).size !== companyIds.length) return false
+  // The optional projection must match the authenticated ID list exactly.
+  return companies === undefined || (Array.isArray(companies) && companies.length === companyIds.length &&
+    companies.every((item, index) => isRecord(item) && item.id === companyIds[index] &&
+      isString(item.name) && item.name.trim().length > 0 && isNullableString(item.shortName)))
+}
+
+export function isFollowReceipt(data: unknown, companyId: string, following: boolean): data is { companyId: string; following: boolean } {
+  return isRecord(data) && !("error" in data) && uuidPattern.test(companyId) &&
+    data.companyId === companyId && data.following === following
+}
+
+export const feedbackLabels = {
+  privacy: "请移除姓名、联系方式等可识别个人的信息。",
+  conduct: "请描述具体事件，避免对个人作攻击性评价。",
+  context: "请补充亲身经历，或把不确定的内容改成具体问题。",
+  promotion: "请移除广告、引流链接或重复推广内容。",
+}
+
+export type ForumNotice = {
+  id: string; postId: string; replyId: string | null; title: string; kind: "moderation" | "reply"
+  status: string; feedback: keyof typeof feedbackLabels | null; createdAt: string; readAt: string | null
+}
+export type ForumInbox = { items: ForumNotice[]; unreadCount: number; nextCursor: string | null }
+
+export function isForumBadge(data: unknown): data is Record<string, unknown> & { unreadCount: number } {
+  return isRecord(data) && !("error" in data) && isNumber(data.unreadCount) &&
+    Number.isSafeInteger(data.unreadCount) && data.unreadCount >= 0
+}
+
+function noticeId(id: unknown): id is string {
+  return isString(id) && /^[a-z0-9_-]{1,128}$/i.test(id)
+}
+
+function noticeDate(date: unknown) {
+  return isString(date) && /^\d{4}-\d{2}-\d{2}T/.test(date) && Number.isFinite(Date.parse(date))
+}
+
+export function isForumInbox(data: unknown): data is ForumInbox {
+  if (!isForumBadge(data) || !Array.isArray(data.items)) return false
+  const cursor = data.nextCursor
+  if (cursor !== null && (!isString(cursor) || !cursor.trim() || cursor.length > 1024 || !data.items.length)) return false
+  const seen = new Set<string>()
+  return data.items.every(item => {
+    if (!isRecord(item) || !noticeId(item.id) || seen.has(item.id) || !noticeId(item.postId)) return false
+    seen.add(item.id)
+    if (!isString(item.title) || !item.title.trim() || !noticeDate(item.createdAt) ||
+        (item.readAt !== null && !noticeDate(item.readAt))) return false
+    if (item.kind === "reply") return item.status === "visible" && noticeId(item.replyId) && item.feedback === null
+    return item.kind === "moderation" && (item.replyId === null || noticeId(item.replyId)) &&
+      isString(item.status) && ["visible", "hidden", "rejected", "pending_review"].includes(item.status) &&
+      (item.feedback === null || (isString(item.feedback) && Object.hasOwn(feedbackLabels, item.feedback)))
+  })
+}
+
+// Earlier servers only returned ok. If a target is present it must match
+// the exact requested action, including the distinction between one and all.
+export function isForumReadReceipt(data: unknown, id?: string): data is { ok: true } {
+  if (!isRecord(data) || "error" in data || data.ok !== true) return false
+  if (!("id" in data) && !("all" in data)) return true
+  return id === undefined ? data.all === true && !("id" in data) : data.id === id && !("all" in data)
+}
+
+export const ratingDimensionKeys = ["pay_worth", "growth", "leader", "overtime_truth", "promise_delivery"] as const
+type RatingKey = (typeof ratingDimensionKeys)[number]
+export type RatingBreakdown = Partial<Record<RatingKey, number | null>>
+export type RatingDimensionCounts = Partial<Record<RatingKey, number>>
+export type EmployeeRating = {
+  workStyle?: WorkStyle | null
+  role: "current_employee" | "former_employee" | "intern"
+  stars: number
+  dimensions: Record<RatingKey, number>
+}
+export type CompanyRatingResult = {
+  mine: EmployeeRating | null
+  summary: { count: number; stars: number | null; dimensionCounts?: RatingDimensionCounts } & RatingBreakdown
+}
+
 export type CompanyApiItem = {
+  cbti?: CBTIProfile
+  cbtiProgress?: CBTIProgress
+  ratingBreakdown?: RatingBreakdown
+  ratingDimensionCounts?: RatingDimensionCounts
   employeeStars?: number | null
   ratingCount?: number
   id: string
@@ -198,6 +308,67 @@ export function isAuthApiResponse(value: unknown): value is AuthApiResponse {
   return value.token === undefined || isString(value.token)
 }
 
+// Aggregates may be fractional and older servers can omit the breakdown.
+// A personal rating always contains all five integer answers.
+function validBreakdown(value: Record<string, unknown>) {
+  return ratingDimensionKeys.every(key => {
+    const score = value[key]
+    return score == null || (isNumber(score) && score >= 1 && score <= 5)
+  })
+}
+
+// A long review can skip questions. Only compare a count with the score
+// for the same dimension, never infer it from the overall sample size.
+function validDimensionCounts(counts: unknown, total: unknown, scores: unknown) {
+  if (counts === undefined) return true
+  if (!isRecord(counts) || !isNumber(total) || !Number.isSafeInteger(total) || total < 0 || !isRecord(scores)) return false
+  return ratingDimensionKeys.every(key => {
+    const size = counts[key]
+    return size === undefined || (isNumber(size) && Number.isSafeInteger(size) && size >= 0 &&
+      size <= total && (size === 0) === (scores[key] == null))
+  })
+}
+
+function isStar(value: unknown) {
+  return isNumber(value) && Number.isInteger(value) && value >= 1 && value <= 5
+}
+
+export function isCompanyRatingResult(value: unknown): value is CompanyRatingResult {
+  if (!isRecord(value) || !isRecord(value.summary)) return false
+  const { summary, mine } = value
+  const { count, stars } = summary
+  if (!isNumber(count) || !Number.isSafeInteger(count) || count < 0 || !validBreakdown(summary)) return false
+  if (!validDimensionCounts(summary.dimensionCounts, count, summary)) return false
+  if (!count) return stars === null && mine === null && ratingDimensionKeys.every(key => summary[key] == null)
+  // A zero direction score from a long review contributes a legitimate zero.
+  if (!isNumber(stars) || stars < 0 || stars > 5) return false
+  if (mine === null) return true
+  if (!isRecord(mine) || !isStar(mine.stars) || (mine.workStyle != null && !isWorkStyle(mine.workStyle)) ||
+      !isString(mine.role) || !["current_employee", "former_employee", "intern"].includes(mine.role)) return false
+  const answers = mine.dimensions
+  return isRecord(answers) && ratingDimensionKeys.every(key => isStar(answers[key]))
+}
+
+// Long reviews may omit dimensions. Never label the overall number of
+// voters as the number who answered an individual question.
+export function ratingComparison({ mine, summary }: CompanyRatingResult) {
+  if (!mine) return []
+  return ratingDimensionKeys.map(key => {
+    const count = summary.dimensionCounts?.[key] ?? null
+    const average = summary.count < 2 || (count !== null && count < 2) ? null : summary[key] ?? null
+    return { key, mine: mine.dimensions[key], average, count }
+  })
+}
+
+export function confirmsRating(value: unknown, input: { role: string; stars: number; dimensions: Partial<EmployeeRating["dimensions"]>; workStyle?: WorkStyle | null }): value is CompanyRatingResult {
+  if (!isCompanyRatingResult(value)) return false
+  const { mine } = value
+  return mine !== null && mine.role === input.role && mine.stars === input.stars &&
+    ratingDimensionKeys.every(key => mine.dimensions[key] === input.dimensions[key]) &&
+    (input.workStyle === undefined || (input.workStyle === null ? mine.workStyle === null
+      : workStyleQuestions.every(({ key }) => mine.workStyle?.[key] === input.workStyle?.[key])))
+}
+
 export function isCompanyApiItem(value: unknown): value is CompanyApiItem {
   if (!isRecord(value)) return false
 
@@ -206,6 +377,10 @@ export function isCompanyApiItem(value: unknown): value is CompanyApiItem {
   const validSource = ["platform_seed", "user_added", "platform_verified", "import"].includes(String(value.source))
 
   return (
+    (value.cbti === undefined || isCBTIProfile(value.cbti)) &&
+    (value.cbtiProgress === undefined || isCBTIProgress(value.cbtiProgress)) &&
+    (value.ratingBreakdown === undefined || (isRecord(value.ratingBreakdown) && validBreakdown(value.ratingBreakdown))) &&
+    validDimensionCounts(value.ratingDimensionCounts, value.ratingCount, value.ratingBreakdown) &&
     (value.employeeStars == null || (typeof value.employeeStars === "number" && value.employeeStars >= 0 && value.employeeStars <= 5)) &&
     (value.ratingCount === undefined || (Number.isSafeInteger(value.ratingCount) && Number(value.ratingCount) >= 0)) &&
     hasString(value, "id") &&
@@ -299,8 +474,43 @@ export function isReviewDetailApiResponse(value: unknown): value is ReviewDetail
   return isRecord(value) && isReviewApiItem(value.review)
 }
 
+export const REPORT_REASONS = [
+  { id: "personal_attack", label: "人身攻击 / 辱骂" },
+  { id: "privacy", label: "泄露个人隐私或商业秘密" },
+  { id: "rumor", label: "恶意造谣 / 与事实明显不符" },
+  { id: "mob", label: "煽动网暴 / 群体对立" },
+  { id: "leader_dox", label: "公开领导姓名 / 联系方式" },
+  { id: "ai_spam", label: "AI 批量垃圾内容" },
+  { id: "competitor", label: "竞品恶意刷评" },
+  { id: "company_astro", label: "公司控评 / 水军" },
+  { id: "duplicate", label: "重复内容" },
+  { id: "other", label: "其他原因" },
+] as const
+
+export type ReportReasonId = (typeof REPORT_REASONS)[number]["id"]
+
+// A transport success is not proof that the current report was accepted.
+// Legacy servers may omit reviewId. A shared device is not proof of the
+// first reporter's identity, so a duplicate guest receipt may omit reason.
+export function reviewReportOutcome(
+  data: unknown, status: number, expected: { reviewId: string; reason: ReportReasonId; anonymous: boolean },
+): "submitted" | "duplicate" | null {
+  if (!isRecord(data) || "error" in data ||
+      typeof data.id !== "string" || !uuidPattern.test(data.id) ||
+      (data.reviewId !== undefined && data.reviewId !== expected.reviewId) ||
+      typeof data.createdAt !== "string" || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z$/.test(data.createdAt) ||
+      !Number.isFinite(Date.parse(data.createdAt)) ||
+      new Date(data.createdAt).toISOString().slice(0, 19) !== data.createdAt.slice(0, 19)) return null
+  if (status === 201 && (data.alreadyReported === undefined || data.alreadyReported === false) &&
+      data.status === "open" && data.reason === expected.reason) return "submitted"
+  if (status === 200 && data.alreadyReported === true &&
+      typeof data.status === "string" && ["open", "reviewing", "actioned", "dismissed"].includes(data.status) &&
+      ((expected.anonymous && data.reason === undefined) || REPORT_REASONS.some(item => item.id === data.reason))) return "duplicate"
+  return null
+}
+
 export function isReviewUsefulApiResponse(value: unknown): value is ReviewUsefulApiResponse {
-  return isRecord(value) && isNumber(value.usefulCount) && isBoolean(value.isUsefulByCurrentUser)
+  return isRecord(value) && !("error" in value) && isNumber(value.usefulCount) && Number.isSafeInteger(value.usefulCount) && value.usefulCount >= 0 && isBoolean(value.isUsefulByCurrentUser)
 }
 
 export function isReviewMutationApiResponse(value: unknown): value is ReviewMutationApiResponse {
@@ -380,4 +590,61 @@ export function isResearchDetailApiResponse(value: unknown): value is ResearchRe
 
 export function isDeleteAccountApiResponse(value: unknown): value is DeleteAccountApiResponse {
   return isRecord(value) && value.success === true
+}
+
+// URL cursors are opaque, but an empty page with a next link cannot make progress.
+function validHistoryCursor(cursor: unknown, count: number) {
+  return cursor === null || (count > 0 && isString(cursor) && /^[a-zA-Z0-9_-]{1,240}$/.test(cursor))
+}
+
+export type MyReview = {
+  id: string
+  companyId: string
+  companyName: string
+  title: string
+  // Older dashboard responses include neither field. They cannot vouch for a public link.
+  status?: string
+  canOpenPublicDetail?: boolean
+  score: number
+  shortComment: string
+  helpful: number
+  commentCount: number
+  createdAt: string
+}
+
+export type MyReviewPage = { reviews: MyReview[]; nextCursor: string | null }
+
+export function isMyReviewPage(value: unknown): value is MyReviewPage {
+  return isRecord(value) && !("error" in value) && Array.isArray(value.reviews)
+    && validHistoryCursor(value.nextCursor, value.reviews.length) && value.reviews.every(item =>
+      isRecord(item) && isString(item.id) && !!item.id.trim()
+      && isString(item.companyId) && !!item.companyId.trim()
+      && isString(item.companyName) && isString(item.title) && isString(item.shortComment)
+      && (item.status === undefined || isString(item.status))
+      && (item.canOpenPublicDetail === undefined || isBoolean(item.canOpenPublicDetail))
+      && isNumber(item.score) && item.score >= 0 && item.score <= 10
+      && isNumber(item.helpful) && Number.isSafeInteger(item.helpful) && item.helpful >= 0
+      && isNumber(item.commentCount) && Number.isSafeInteger(item.commentCount) && item.commentCount >= 0
+      && isString(item.createdAt) && Number.isFinite(Date.parse(item.createdAt)))
+}
+
+// History is private. Do not include roles, employment details or author IDs.
+export type MyCompanyRating = {
+  companyId: string
+  companyName: string
+  stars: number
+  updatedAt: string
+}
+
+export type MyRatingsPage = {
+  ratings: MyCompanyRating[]
+  nextCursor: string | null
+}
+
+export function isMyRatingsPage(value: unknown): value is MyRatingsPage {
+  return isRecord(value) && !("error" in value) && Array.isArray(value.ratings)
+    && validHistoryCursor(value.nextCursor, value.ratings.length) && value.ratings.every(item =>
+      isRecord(item) && isString(item.companyId) && !!item.companyId.trim() && isString(item.companyName)
+      && isNumber(item.stars) && Number.isInteger(item.stars) && item.stars >= 1 && item.stars <= 5
+      && isString(item.updatedAt) && Number.isFinite(Date.parse(item.updatedAt)))
 }

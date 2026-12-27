@@ -59,7 +59,14 @@ function CheckInForm({ data, refresh }: { data: Report; refresh: () => Promise<u
 function PersonalReport({ userId }: { userId: string }) {
   const [message, setMessage] = useState(""), [confirmClear, setConfirmClear] = useState(false), [clearing, setClearing] = useState(false), [revision, setRevision] = useState(0)
   const report = useQuery<Report>({ queryKey: ["personal-pulse", userId], staleTime: 0,
-    queryFn: async ({ signal }) => { const response = await fetch("/api/me/pulse", { signal, cache: "no-store" }); if (!response.ok) throw new Error("记录加载失败"); return response.json() },
+    queryFn: async ({ signal }) => {
+      // Let a synchronous close or Strict Mode remount cancel before sending.
+      await Promise.resolve()
+      if (signal.aborted) throw new DOMException("Aborted", "AbortError")
+      const response = await fetch("/api/me/pulse", { signal, cache: "no-store" })
+      if (!response.ok) throw new Error("记录加载失败")
+      return response.json()
+    },
   })
   async function share() {
     const summary = report.data?.summary

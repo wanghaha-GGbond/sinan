@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server"
 import { getAuthUserFromRequest } from "@/lib/server/auth"
+import { matchesFormOwner, ownerChanged } from "@/lib/form-owner"
 import { checkRateLimit, getRateLimitKey } from "@/lib/server/rate-limit"
 import { getMyReviewPage } from "@/lib/server/my-reviews"
 import type { MyReview } from "@/lib/my-reviews"
@@ -146,6 +147,10 @@ export async function GET(request: NextRequest) {
 
   if (!authUser) {
     return NextResponse.json(emptyResponse(), { headers })
+  }
+
+  if (!matchesFormOwner(request, authUser.userId)) {
+    return NextResponse.json({ error: ownerChanged }, { status: 409, headers })
   }
 
   let dbUser: DashboardUser | null = null

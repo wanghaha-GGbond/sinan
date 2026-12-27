@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server"
 
+import { matchesFormOwner, ownerChanged } from "@/lib/form-owner"
 import { requireAuthUser } from "@/lib/server/auth"
 import { setReviewUseful } from "@/lib/server/review-useful"
 
@@ -15,6 +16,10 @@ export async function POST(
   } catch (error) {
     if (error instanceof Response) return error
     throw error
+  }
+
+  if (!matchesFormOwner(request, authUser.userId)) {
+    return NextResponse.json({ error: ownerChanged }, { status: 409 })
   }
 
   let body: unknown

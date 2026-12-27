@@ -1,10 +1,13 @@
+import { BrandMark } from "./BrandMark"
 import { ReactNode } from "react"
 import { View, Text, StyleSheet, TouchableOpacity, type ViewStyle } from "react-native"
 import { router } from "expo-router"
 import { useSafeAreaInsets } from "react-native-safe-area-context"
-import { COLORS, RADIUS, SHADOWS } from "../theme"
+import { RADIUS } from "../theme"
+import { themed } from "./Appearance"
 
 export function ScoreChip({ score, compact }: { score: number | string; compact?: boolean }) {
+  const S = useStyles()
   return (
     <View style={[S.scoreChip, compact && S.scoreChipCompact]}>
       <Text style={[S.scoreText, compact && S.scoreTextCompact]}>{score}</Text>
@@ -13,6 +16,7 @@ export function ScoreChip({ score, compact }: { score: number | string; compact?
 }
 
 export function MetricPill({ label, value, style }: { label: string; value: string | number; style?: ViewStyle }) {
+  const S = useStyles()
   return (
     <View style={[S.metricPill, style]}>
       <Text style={S.metricLabel}>{label}</Text>
@@ -22,6 +26,9 @@ export function MetricPill({ label, value, style }: { label: string; value: stri
 }
 
 export function TagPill({ children, tone = "neutral" }: { children: ReactNode; tone?: "match" | "neutral" | "risk" | "positive" }) {
+  const tagStyles = useTagStyles()
+  const tagTextStyles = useTagTextStyles()
+  const S = useStyles()
   return (
     <View style={[S.tag, tagStyles[tone]]}>
       <Text style={[S.tagText, tagTextStyles[tone]]}>{children}</Text>
@@ -34,12 +41,15 @@ export function SolidTopbar({
   subtitle,
   right,
   back,
+  onBack,
 }: {
   title: string
   subtitle?: string
   right?: ReactNode
   back?: boolean
+  onBack?: () => void
 }) {
+  const S = useStyles()
   const insets = useSafeAreaInsets()
 
   return (
@@ -49,15 +59,13 @@ export function SolidTopbar({
           <TouchableOpacity
             accessibilityRole="button"
             accessibilityLabel="返回"
-            onPress={() => router.canGoBack() ? router.back() : router.replace("/")}
+            onPress={onBack ?? (() => router.canGoBack() ? router.back() : router.replace("/"))}
             style={S.backButton}
           >
             <Text style={S.backText}>‹</Text>
           </TouchableOpacity>
         ) : (
-          <View style={S.brandMark}>
-            <Text style={S.brandText}>Z</Text>
-          </View>
+          <BrandMark />
         )}
         <View style={{ flex: 1, minWidth: 0 }}>
           <Text style={S.topbarTitle} numberOfLines={1}>{title}</Text>
@@ -69,25 +77,25 @@ export function SolidTopbar({
   )
 }
 
-const tagStyles = StyleSheet.create({
+const useTagStyles = themed(COLORS => StyleSheet.create({
   match: { backgroundColor: COLORS.primarySoft },
   neutral: { backgroundColor: COLORS.surfaceHover },
   risk: { backgroundColor: COLORS.riskSoft },
   positive: { backgroundColor: COLORS.primarySoft },
-})
+}))
 
-const tagTextStyles = StyleSheet.create({
+const useTagTextStyles = themed(COLORS => StyleSheet.create({
   match: { color: COLORS.primaryForeground },
   neutral: { color: COLORS.inkSoft },
   risk: { color: COLORS.riskForeground },
   positive: { color: COLORS.primaryForeground },
-})
+}))
 
-const S = StyleSheet.create({
+const useStyles = themed(COLORS => StyleSheet.create({
   scoreChip: {
     minWidth: 54, height: 42, borderRadius: RADIUS.lg,
     backgroundColor: COLORS.primarySoft, alignItems: "center", justifyContent: "center",
-    borderWidth: 1, borderColor: "#BDEDDD",
+    borderWidth: 1, borderColor: COLORS.border,
   },
   scoreChipCompact: { minWidth: 46, height: 34, borderRadius: RADIUS.md },
   scoreText: { fontSize: 18, fontWeight: "900", color: COLORS.primary },
@@ -105,26 +113,21 @@ const S = StyleSheet.create({
   },
   tagText: { fontSize: 11, fontWeight: "700" },
   topbar: {
-    backgroundColor: "rgba(248,255,251,0.96)",
+    backgroundColor: COLORS.bg,
     borderBottomWidth: 1,
-    borderColor: "rgba(214,238,226,0.78)",
-    ...SHADOWS.hero,
+    borderColor: COLORS.borderSoft,
+
   },
   topbarInner: {
     minHeight: 58, paddingTop: 8, paddingHorizontal: 16, paddingBottom: 8,
     flexDirection: "row", alignItems: "center", gap: 10,
   },
-  brandMark: {
-    width: 34, height: 34, borderRadius: 17, backgroundColor: COLORS.primary,
-    alignItems: "center", justifyContent: "center", ...SHADOWS.iconContainer,
-  },
-  brandText: { color: "#FFFFFF", fontSize: 15, fontWeight: "900" },
   backButton: {
-    width: 34, height: 34, borderRadius: 17, backgroundColor: COLORS.surfaceHover,
+    width: 44, height: 44, borderRadius: 22, backgroundColor: COLORS.surfaceHover,
     alignItems: "center", justifyContent: "center",
   },
   backText: { color: COLORS.ink, fontSize: 28, fontWeight: "500", marginTop: -2 },
-  topbarTitle: { fontSize: 16, fontWeight: "800", color: COLORS.ink },
+  topbarTitle: { fontSize: 18, fontWeight: "800", color: COLORS.ink },
   topbarSubtitle: { fontSize: 12, color: COLORS.muted, marginTop: 2 },
   rightSlot: { flexShrink: 0 },
-})
+}))

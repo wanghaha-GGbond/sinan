@@ -8,7 +8,7 @@ export function directorySort(value: string | null): DirectorySort {
   return value === "score" || value === "recommendation" || value === "recent" ? value : "reviews"
 }
 export type DirectoryCompany = Pick<CompanyListItem, "id" | "name" | "shortName" | "englishName" | "aliases" | "industry" | "city" | "createdAt" | "directionScore" | "recommendationRate" | "reviewCount" | "ratingSampleCount" | "employeeStars" | "ratingCount">
-  & Partial<Pick<CompanyListItem, "registeredName" | "size" | "description" | "highlights">>
+  & Partial<Pick<CompanyListItem, "registeredName" | "size" | "description" | "highlights" | "cbti" | "cbtiProgress">>
 
 export function matchesCompany(company: DirectoryCompany, keyword: string) {
   return !keyword || [company.name, company.shortName, company.registeredName, company.englishName,

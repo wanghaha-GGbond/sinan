@@ -6,11 +6,12 @@ import { SolidButton } from "../components/SolidButton"
 import { SolidCard } from "../components/SolidCard"
 import { SolidTopbar } from "../components/SinanPrimitives"
 import { getWebUrl } from "../lib/api"
-import { COLORS } from "../theme"
+import { themed } from "../components/Appearance"
 
 const SUPPORT_EMAIL = process.env.EXPO_PUBLIC_SUPPORT_EMAIL || "support@sinanapp.cn"
 
 export default function SupportScreen() {
+  const S = useStyles()
   return (
     <View style={S.container}>
       <SolidTopbar back title="帮助与内容安全" subtitle="举报、隐私与账号支持" />
@@ -43,7 +44,7 @@ export default function SupportScreen() {
   )
 }
 
-const S = StyleSheet.create({
+const useStyles = themed(COLORS => StyleSheet.create({
   container: { flex: 1, backgroundColor: COLORS.bg },
   content: { padding: 16, gap: 16, paddingBottom: 96 },
   card: { padding: 20, gap: 12 },
@@ -54,4 +55,4 @@ const S = StyleSheet.create({
   email: { fontSize: 13, fontWeight: "800", color: COLORS.primaryDark },
   primary: { alignSelf: "flex-start", marginTop: 4 },
   actions: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
-})
+}))

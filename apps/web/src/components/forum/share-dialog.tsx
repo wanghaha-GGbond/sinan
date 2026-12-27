@@ -2,6 +2,7 @@
 
 import { useRef, useState } from "react"
 import { useQuery } from "@tanstack/react-query"
+import { brandMark } from "@sinan/shared"
 import { toQR } from "toqr"
 import { WebButton } from "@/components/ui/web-button"
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog"
@@ -12,30 +13,40 @@ type Card = { title: string; company: string }
 function renderCard(canvas: HTMLCanvasElement, card: Card, url: string) {
   const ctx = canvas.getContext("2d")
   if (!ctx) throw new Error("图片生成失败")
-  ctx.fillStyle = "#113b33"
+  const sky = ctx.createRadialGradient(930, 0, 0, 930, 0, 780)
+  sky.addColorStop(0, "#1C3B72")
+  sky.addColorStop(1, "#090B10")
+  ctx.fillStyle = sky
   ctx.fillRect(0, 0, 1080, 900)
-  ctx.fillStyle = "#c5f3bd"
-  ctx.beginPath()
-  ctx.roundRect(64, 54, 74, 74, 19)
-  ctx.fill()
-  ctx.fillStyle = "#113b33"
-  ctx.font = "bold 52px sans-serif"
-  ctx.fillText("Z", 84, 110)
+  ctx.save()
+  ctx.strokeStyle = "#91C8FF4D"
+  ctx.lineWidth = 2
+  for (const angle of [-.42, .26]) {
+    ctx.beginPath()
+    ctx.ellipse(964, 100, 312, 92, angle, 0, Math.PI * 2)
+    ctx.stroke()
+  }
+  ctx.translate(106, 96)
+  ctx.scale(1.4, 1.4)
+  ctx.translate(-32, -32)
+  ctx.fillStyle = "#F8FAFF"
+  ctx.fill(new Path2D(brandMark.buildings))
+  ctx.fill(new Path2D(brandMark.person))
+  ctx.restore()
   ctx.font = "bold 44px sans-serif"
-  ctx.fillStyle = "#f2fff4"
-  ctx.fillText("在场", 160, 107)
+  ctx.fillStyle = "#fafafa"
+  ctx.fillText("在场", 162, 109)
   ctx.textAlign = "right"
   ctx.font = "32px sans-serif"
   ctx.fillText("公司讨论", 1010, 102)
   ctx.textAlign = "left"
-  ctx.fillStyle = "#f5f8ef"
   ctx.beginPath()
   ctx.roundRect(52, 180, 976, 665, 40)
   ctx.fill()
-  ctx.fillStyle = "#2e6853"
+  ctx.fillStyle = "#555"
   ctx.font = "bold 38px sans-serif"
   ctx.fillText(card.company, 110, 279, 860)
-  ctx.fillStyle = "#142e24"
+  ctx.fillStyle = "#111"
   ctx.font = "bold 58px sans-serif"
   let line = "", y = 391
   for (const ch of Array.from(card.title.replace(/\s+/g, " "))) {
@@ -48,24 +59,27 @@ function renderCard(canvas: HTMLCanvasElement, card: Card, url: string) {
     line += ch
   }
   ctx.fillText(line, 110, y)
-  ctx.fillStyle = "#2e6853"
+  ctx.fillStyle = "#333"
   ctx.font = "bold 36px sans-serif"
   ctx.fillText("扫码参与讨论 ↗", 110, 713)
   ctx.font = "28px sans-serif"
-  ctx.fillText(new URL(url).host, 110, 764)
+  ctx.fillText(new URL(url).host, 110, 764, 610)
   const code = toQR(url), size = Math.sqrt(code.length)
   const unit = Math.floor(206 / (size + 8))
   const offset = Math.floor((206 - size * unit) / 2)
   ctx.fillStyle = "white"
   ctx.fillRect(767, 605, 206, 206)
-  ctx.fillStyle = "#113b33"
+  ctx.fillStyle = "#000"
   code.forEach((cell, i) => {
     if (cell) ctx.fillRect(767 + offset + (i % size) * unit, 605 + offset + Math.floor(i / size) * unit, unit, unit)
   })
 }
 
 export function ShareDialog({ postId, close }: { postId: string; close: () => void }) {
-  const url = new URL("/community/" + postId, window.location.origin).href
+  // A preview may be mounted below a path prefix. Strip only the current
+  // forum route and never include search filters, reply targets or draft IDs.
+  const base = window.location.pathname.replace(/\/(?:company\/[^/]+\/)?community(?:\/[^/]+)?\/?$/, "").replace(/\/$/, "")
+  const url = window.location.origin + base + "/community/" + encodeURIComponent(postId)
   const canvas = useRef<HTMLCanvasElement | null>(null)
   const [feedback, setFeedback] = useState("")
   const card = useQuery({
@@ -85,6 +99,8 @@ export function ShareDialog({ postId, close }: { postId: string; close: () => vo
     const fresh = await card.refetch()
     if (fresh.isError || !canvas.current) return
     try {
+      if (!fresh.data) return
+      renderCard(canvas.current, fresh.data, url)
       const link = document.createElement("a")
       link.href = canvas.current.toDataURL("image/png")
       link.download = "在场-公司讨论.png"

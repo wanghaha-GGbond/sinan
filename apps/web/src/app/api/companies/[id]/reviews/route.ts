@@ -1,59 +1,10 @@
 import { NextRequest, NextResponse } from "next/server"
-import { and, eq, isNull, inArray, desc, lt, or } from "drizzle-orm"
+import { and, eq, isNull } from "drizzle-orm"
 import { companies } from "@/db/schema/companies"
-import { reviews } from "@/db/schema/reviews"
 import { toPublicReviewView } from "@/lib/server/review-view"
-import { publicReviewCompanyCondition } from "@/lib/server/review-visibility"
 import { getAuthUserFromRequest } from "@/lib/server/auth"
-import {
-  getBlockedReviewAuthorKeys,
-  getPublicReviewMetadata,
-  isReviewAuthorBlocked,
-} from "@/lib/server/public-review-query"
-
-type SortKey = "latest" | "useful"
-
-function encodeCursor(sort: SortKey, usefulCount: number, createdAt: Date, id: string): string {
-  // Cursor encodes the full sort tuple + tiebreaker. For
-  // 'latest' it's createdAt + id; for 'useful' it's
-  // usefulCount + createdAt + id (the extra key is the
-  // tiebreaker for the usefulCount column). We base64url it
-  // so the cursor is opaque to clients (and they can't
-  // accidentally request a different sort with the same id).
-  const payload = sort === "latest"
-    ? `${createdAt.getTime()}|${id}`
-    : `${usefulCount}|${createdAt.getTime()}|${id}`
-  return Buffer.from(payload, "utf8").toString("base64url")
-}
-
-function decodeCursor(sort: SortKey, raw: string): { usefulCount: number; createdAt: Date; id: string } | null {
-  try {
-    const payload = Buffer.from(raw, "base64url").toString("utf8")
-    if (sort === "latest") {
-      const [ts, id] = payload.split("|")
-      if (!ts || !id || !/^[0-9a-f-]{36}$/i.test(id)) return null
-      const timestamp = Number(ts)
-      const createdAt = new Date(timestamp)
-      if (!Number.isFinite(timestamp) || Number.isNaN(createdAt.getTime())) return null
-      return { usefulCount: 0, createdAt, id }
-    } else {
-      const [uc, ts, id] = payload.split("|")
-      if (!uc || !ts || !id || !/^[0-9a-f-]{36}$/i.test(id)) return null
-      const usefulCount = Number(uc)
-      const timestamp = Number(ts)
-      const createdAt = new Date(timestamp)
-      if (
-        !Number.isFinite(usefulCount) ||
-        usefulCount < 0 ||
-        !Number.isFinite(timestamp) ||
-        Number.isNaN(createdAt.getTime())
-      ) return null
-      return { usefulCount, createdAt, id }
-    }
-  } catch {
-    return null
-  }
-}
+import type { ReviewFilter, ReviewSort } from "@/lib/review-filters"
+import { companyReviewPage, parseReviewCursor } from "@/lib/server/company-review-page"
 
 export async function GET(
   request: NextRequest,
@@ -61,7 +12,13 @@ export async function GET(
 ) {
   const { id: companyId } = await params
   const { searchParams } = new URL(request.url)
-  const sort = (searchParams.get("sort") ?? "useful") as SortKey
+  const sort = (searchParams.get("sort") ?? "useful") as ReviewSort
+  const filter = searchParams.get("filter") ?? "all"
+  const tag = searchParams.get("tag")?.trim() ?? ""
+  if ((filter !== "low" && filter !== "salary" && filter !== "all") || tag.length > 40 || tag.includes("\0")) {
+    return NextResponse.json({ error: "Invalid review filter" }, { status: 400 })
+  }
+  const filters: ReviewFilter = { filter, tag }
   const requestedLimit = Number(searchParams.get("limit") ?? "20")
   const limit = Math.trunc(requestedLimit)
   const rawCursor = searchParams.get("cursor") ?? null
@@ -97,86 +54,18 @@ export async function GET(
       )
     }
 
-    // Build query conditions
-    const conditions: ReturnType<typeof and>[] = [
-      eq(reviews.companyId, companyId),
-      inArray(reviews.status, ["visible", "limited_visible"]),
-      isNull(reviews.deletedAt),
-      publicReviewCompanyCondition(),
-    ]
-
-    // Cursor-based pagination: row-comparison on the same
-    // (sortCol, createdAt, id) tuple the query orders by. This
-    // is what the cursor is encoding. Without the row
-    // comparison, using 'id < cursor' with a 'usefulCount'
-    // order would skip or duplicate rows that share a
-    // usefulCount.
-    const decoded = rawCursor ? decodeCursor(sort, rawCursor) : null
-    if (rawCursor && !decoded) {
-      return NextResponse.json({ error: "Invalid cursor" }, { status: 400 })
-    }
-    if (decoded) {
-      if (sort === "latest") {
-        // rows where (createdAt, id) < (cursor.createdAt, cursor.id)
-        //   = createdAt < cursor.createdAt
-        //   OR (createdAt == cursor.createdAt AND id < cursor.id)
-        conditions.push(
-          or(
-            lt(reviews.createdAt, decoded.createdAt),
-            and(
-              eq(reviews.createdAt, decoded.createdAt),
-              lt(reviews.id, decoded.id)
-            )
-          )!
-        )
-      } else {
-        // rows where (usefulCount, createdAt, id) < cursor tuple
-        conditions.push(
-          or(
-            lt(reviews.usefulCount, decoded.usefulCount),
-            and(
-              eq(reviews.usefulCount, decoded.usefulCount),
-              lt(reviews.createdAt, decoded.createdAt)
-            ),
-            and(
-              eq(reviews.usefulCount, decoded.usefulCount),
-              eq(reviews.createdAt, decoded.createdAt),
-              lt(reviews.id, decoded.id)
-            )
-          )!
-        )
-      }
-    }
-
-    // Determine ordering
-    const orderBy =
-      sort === "latest"
-        ? [desc(reviews.createdAt), desc(reviews.id)]
-        : [desc(reviews.usefulCount), desc(reviews.createdAt), desc(reviews.id)]
-
-    const rows = await db
-      .select()
-      .from(reviews)
-      .where(and(...conditions))
-      .orderBy(...orderBy)
-      .limit(limit + 1)
-
-    const hasMore = rows.length > limit
-    const resultRows = hasMore ? rows.slice(0, limit) : rows
-    const authUser = await getAuthUserFromRequest(request)
-    const blockedAuthors = await getBlockedReviewAuthorKeys(authUser?.userId)
-    const visibleRows = resultRows.filter((row) => !isReviewAuthorBlocked(row, blockedAuthors))
-    const last = resultRows[resultRows.length - 1]
-    const metadata = await getPublicReviewMetadata(visibleRows, authUser?.userId)
+    const cursor = rawCursor ? parseReviewCursor(sort, rawCursor, companyId, filters) : null
+    if (rawCursor && !cursor) return NextResponse.json({ error: "Invalid cursor" }, { status: 400 })
+    const { visibleRows, metadata, nextCursor } = await companyReviewPage(
+      companyId, sort, limit, getAuthUserFromRequest(request), cursor, filters
+    )
 
     return NextResponse.json({
       reviews: visibleRows.map((row) =>
         toPublicReviewView(row, metadata.get(row.id))
       ),
-      nextCursor: hasMore && last
-        ? encodeCursor(sort, last.usefulCount, last.createdAt, last.id)
-        : null,
-    })
+      nextCursor,
+    }, { headers: { "Cache-Control": "private, no-store" } })
   } catch (error) {
     console.error("GET /api/companies/:id/reviews failed:", error)
     return NextResponse.json(

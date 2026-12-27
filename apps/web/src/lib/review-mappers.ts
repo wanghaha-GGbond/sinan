@@ -1,19 +1,8 @@
+import { reviewRelation } from "@sinan/shared"
 import type { Review, ReviewListItem } from "@/lib/types"
 
 export function mapPublicReview(item: ReviewListItem): Review {
-  const relationMap: Record<string, Review["relation"]> = {
-    在职员工: "在职员工",
-    离职员工: "离职员工",
-    面试者: "面试者",
-    实习生: "实习生",
-    "外包 / 派遣": "外包 / 派遣",
-    current_employee: "在职员工",
-    former_employee: "离职员工",
-    interviewee: "面试者",
-    intern: "实习生",
-    contractor: "外包 / 派遣",
-  }
-  const relation = relationMap[item.employmentStatus ?? item.authorRole] ?? "面试者"
+  const relation = reviewRelation(item.employmentStatus, item.authorRole)
 
   return {
     id: item.id,

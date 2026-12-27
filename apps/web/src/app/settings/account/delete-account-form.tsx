@@ -1,5 +1,6 @@
 "use client"
 
+import { formHeaders } from "@/lib/form-owner"
 import { useState } from "react"
 
 import { WebButton } from "@/components/ui/web-button"
@@ -7,7 +8,7 @@ import { Input } from "@/components/ui/input"
 
 const CONFIRMATION = "DELETE"
 
-export function DeleteAccountForm({ onDeleted }: { onDeleted: () => void }) {
+export function DeleteAccountForm({ owner, onDeleted }: { owner: string; onDeleted: () => void }) {
   const [confirmation, setConfirmation] = useState("")
   const [error, setError] = useState<string | null>(null)
   const [submitting, setSubmitting] = useState(false)
@@ -19,7 +20,7 @@ export function DeleteAccountForm({ onDeleted }: { onDeleted: () => void }) {
     try {
       const response = await fetch("/api/me/account", {
         method: "DELETE",
-        headers: { "Content-Type": "application/json" },
+        headers: formHeaders(owner),
         body: JSON.stringify({ confirmation }),
       })
       const result = await response.json()
