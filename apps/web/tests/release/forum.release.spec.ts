@@ -34,7 +34,9 @@ test("real forum story: browser submits, moderation publishes, reply/follow/vote
   await page.getByLabel("标题", { exact: true }).fill("面试前想了解团队的协作方式")
   await page.getByLabel("正文", { exact: true }).fill("大家通常如何安排跨团队需求评审，希望听听具体的工作经历。")
   await page.getByRole("button", { name: "提交帖子" }).click()
-  await expect(page).toHaveURL(/\/community\/[a-f0-9-]{36}$/)
+  await expect(page).toHaveURL(url =>
+    /^\/community\/[a-f0-9-]{36}$/.test(url.pathname) &&
+    url.search === `?forum=${companyId}` && !url.hash)
   await expect(page.getByText("已提交，等待审核", { exact: false })).toBeVisible()
   const id = new URL(page.url()).pathname.split("/").at(-1)!
   expect((await request.get(`/api/forum/posts/${id}`, { headers: headers(readerToken) })).status()).toBe(404)

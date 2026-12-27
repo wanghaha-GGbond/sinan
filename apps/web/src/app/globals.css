@@ -335,6 +335,12 @@
   html:has(#forum-composer) {
     scroll-behavior: auto;
   }
+  /* The discussion retry button is replaced by links. Don't let an unfinished
+     focus scroll move the link between reading it and navigating away.
+     Keep intentional fragment navigation (e.g. #cbti) animated. */
+  html:has(#company-talk-heading):not(:has(:target)) {
+    scroll-behavior: auto;
+  }
   @media (prefers-reduced-motion: reduce) {
     html {
       scroll-behavior: auto;
