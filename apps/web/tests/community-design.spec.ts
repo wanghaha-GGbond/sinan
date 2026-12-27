@@ -453,6 +453,12 @@ test("planet drag follows a finger, releases on cancel and keeps the canvas thro
 })
 
 test("mobile MBTI entry scrolls to the actual panel, not just the company URL", async ({ page }) => {
+  const communityPrefetches: string[] = []
+  page.on("request", request => {
+    if (new URL(request.url()).pathname === "/community" && request.headers()["next-router-prefetch"]) {
+      communityPrefetches.push(request.url())
+    }
+  })
   await emptyHome(page)
   await page.setViewportSize({ width: 375, height: 812 })
   await page.route("**/api/companies/search**", r => r.fulfill({
@@ -465,4 +471,9 @@ test("mobile MBTI entry scrolls to the actual panel, not just the company URL", 
   await expect(panel.getByRole("heading", { name: "公司 MBTI" })).toBeInViewport()
   await expect(panel.getByRole("link", { name: "补充工作方式问卷" })).toBeInViewport()
   await expect(panel.locator("dt")).toHaveCount(4)
+  await page.waitForLoadState("networkidle")
+  expect(communityPrefetches).toEqual([])
+  await page.getByRole("navigation", { name: "面包屑" }).getByRole("link", { name: "社区" }).click()
+  await expect(page).toHaveURL("/community")
+  await expect(page.getByRole("region", { name: "星球探索" })).toBeVisible()
 })
