@@ -29,6 +29,8 @@ import { useAuth } from "@/lib/auth-context"
 import { getFavoritedCompanyIds } from "@/lib/favorites-storage"
 import { getMeDashboard } from "@/lib/api/me"
 import type { MyReview, MyReviewPage } from "@/lib/my-reviews"
+import { ProfileFields, ProfileLine } from "@/components/identity/profile-fields"
+import { parseProfileInput } from "@/lib/profile-basics"
 import { IdentityCard, type IdentityCardData } from "@/components/identity/identity-card"
 import { MyWorkRecords, useWorkRecordsRequested } from "@/components/pulse/my-work-records"
 import { dialogueEnabled } from "@/lib/dialogue-feature"
@@ -400,11 +402,7 @@ function MeContent({
       {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-semibold text-foreground">个人主页</h1>
-          <p className="mt-1 flex flex-wrap gap-x-2.5 gap-y-1 text-sm text-muted-foreground">
-            <span>{cardData.displayName ?? displayName}</span>
-            <span>{trustLevel > 0 ? "身份已核验" : "身份待核验"}</span>
-          </p>
+          <h1 className="text-xl font-semibold text-foreground">个人主页</h1>
         </div>
         <div className="flex items-center gap-2">
           <WebButton asChild variant="secondary" size="sm"><Link href="/settings/account">账号与数据</Link></WebButton>
@@ -415,6 +413,16 @@ function MeContent({
         </div>
       </div>
 
+      <div className="min-w-0 rounded-3xl border border-border bg-card px-5 pt-5 pb-3">
+        <ProfileLine displayName={cardData.displayName ?? displayName} jobBand={cardData.jobBand ?? ""}
+          years={cardData.yearsOfExperience == null ? "" : String(cardData.yearsOfExperience)}/>
+        <p className="mt-2 ml-[68px] text-xs text-muted-foreground">{trustLevel > 0 ? "身份已核验" : "身份待核验"}</p>
+        <ProfileEditor
+          key={identity.displayName}
+          initial={cardData}
+          onSaved={(next) => setCardData((current) => ({ ...current, ...next }))}
+        />
+      </div>
       {pulseEnabled ? <MyWorkRecords /> : null}
       <nav aria-label="我的社区" className="flex flex-wrap gap-2 text-sm">
         <WebButton asChild variant="secondary"><Link href="/cbti">我的工作人格</Link></WebButton>
@@ -426,14 +434,8 @@ function MeContent({
       </nav>
 
       <div className="flex justify-center border-y border-border py-6 sm:justify-start">
-        <IdentityCard data={cardData} />
+        <IdentityCard data={cardData} className="max-w-full" />
       </div>
-
-      <ProfileEditor
-        key={identity.displayName}
-        initial={cardData}
-        onSaved={(next) => setCardData((current) => ({ ...current, ...next }))}
-      />
 
       <nav aria-label="个人功能" className="flex flex-wrap gap-2 border-b border-border pb-5">
         <WebButton asChild variant="secondary"><Link href="#my-reviews">我的评价</Link></WebButton>
@@ -798,11 +800,10 @@ function ProfileEditor({
   onSaved: (data: Partial<IdentityCardData>) => void
 }) {
   const [open, setOpen] = useState(false)
-  const [displayName, setDisplayName] = useState(initial.displayName ?? "")
-  const [jobBand, setJobBand] = useState(initial.jobBand ?? "")
-  const [years, setYears] = useState(
-    initial.yearsOfExperience == null ? "" : String(initial.yearsOfExperience)
-  )
+  const [profile, setProfile] = useState({
+    displayName: initial.displayName ?? "", jobBand: initial.jobBand ?? "",
+    years: initial.yearsOfExperience == null ? "" : String(initial.yearsOfExperience),
+  })
   const [highlight, setHighlight] = useState(initial.highlightMoment ?? "")
   const [declinedOffer, setDeclinedOffer] = useState(initial.declinedOffer ?? "")
   const [saving, setSaving] = useState(false)
@@ -810,6 +811,12 @@ function ProfileEditor({
 
   async function save(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
+    const parsed = parseProfileInput(profile)
+    if (!parsed.success) {
+      const issue = parsed.error.issues[0]
+      setMessage(issue.path[0] === "yearsOfExperience" ? "工作年限请填 0–60 的整数" : issue.message)
+      return
+    }
     setSaving(true)
     setMessage("")
     try {
@@ -817,9 +824,7 @@ function ProfileEditor({
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          displayName: displayName.trim(),
-          jobBand: jobBand.trim() || null,
-          yearsOfExperience: years === "" ? null : Number(years),
+          ...parsed.data,
           highlightMoment: highlight.trim() || null,
           declinedOffer: declinedOffer.trim() || null,
         }),
@@ -827,9 +832,11 @@ function ProfileEditor({
       const result = await response.json()
       if (!response.ok) throw new Error(result.error ?? "保存失败")
       onSaved({
-        displayName: displayName.trim(),
-        jobBand: jobBand.trim() || undefined,
-        yearsOfExperience: years === "" ? undefined : Number(years),
+        displayName: parsed.data.displayName,
+        jobBand: parsed.data.jobBand ?? undefined,
+        yearsOfExperience: parsed.data.yearsOfExperience ?? undefined,
+        highlightMoment: highlight.trim() || undefined,
+        declinedOffer: declinedOffer.trim() || undefined,
       })
       setMessage(
         result.pendingReview?.length
@@ -844,49 +851,20 @@ function ProfileEditor({
   }
 
   return (
-    <section className="border-b border-border pb-6">
+    <section className="mt-4 border-t border-border pt-2">
       <button
         type="button"
         onClick={() => setOpen((current) => !current)}
         className="flex min-h-11 w-full items-center justify-between text-left"
         aria-expanded={open}
       >
-        <span>
-          <span className="block text-sm font-semibold text-foreground">编辑个人资料</span>
-          <span className="mt-1 block text-xs text-muted-foreground">
-            高光与拒绝陈列审核通过后公开
-          </span>
-        </span>
+        <span className="text-sm font-semibold text-foreground">编辑个人资料</span>
         <ChevronRight className={`size-4 transition-transform ${open ? "rotate-90" : ""}`} />
       </button>
       {open ? (
-        <form onSubmit={save} className="mt-4 grid gap-4 sm:grid-cols-2">
-          <label className="text-sm font-medium text-foreground sm:col-span-2">
-            昵称
-            <input value={displayName} onChange={(event) => setDisplayName(event.target.value)} minLength={2} maxLength={40} required
-              className="mt-1.5 h-11 w-full border border-input bg-card px-3 font-normal outline-none focus-visible:border-ring" />
-          </label>
-          <label className="text-sm font-medium text-foreground">
-            职级带
-            <input
-              value={jobBand}
-              onChange={(event) => setJobBand(event.target.value)}
-              maxLength={40}
-              placeholder="例如 P7 / VP"
-              className="mt-1.5 h-11 w-full border border-input bg-card px-3 font-normal outline-none focus-visible:border-ring"
-            />
-          </label>
-          <label className="text-sm font-medium text-foreground">
-            工作年限
-            <input
-              type="number"
-              min={0}
-              max={60}
-              value={years}
-              onChange={(event) => setYears(event.target.value)}
-              className="mt-1.5 h-11 w-full border border-input bg-card px-3 font-normal outline-none focus-visible:border-ring"
-            />
-          </label>
+        <form onSubmit={save}><fieldset disabled={saving} className="mt-4 grid min-w-0 gap-4 pb-3 sm:grid-cols-2">
+          <ProfileFields value={profile} onChange={value => { setProfile(value); setMessage("") }}/>
+          <p className="text-xs text-muted-foreground sm:col-span-2">高光与拒绝陈列审核通过后公开</p>
           <label className="text-sm font-medium text-foreground sm:col-span-2">
             高光时刻
             <input
@@ -911,9 +889,9 @@ function ProfileEditor({
             <WebButton type="submit" disabled={saving}>
               {saving ? "保存中..." : "保存资料"}
             </WebButton>
-            {message ? <p className="text-sm text-muted-foreground">{message}</p> : null}
+            {message ? <p role="status" className="text-sm text-muted-foreground">{message}</p> : null}
           </div>
-        </form>
+        </fieldset></form>
       ) : null}
     </section>
   )

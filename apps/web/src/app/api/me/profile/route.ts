@@ -1,12 +1,10 @@
 import { NextRequest, NextResponse } from "next/server"
 import { z } from "zod"
 
+import { profileBasics } from "@/lib/profile-basics"
 import { requireAuthUser } from "@/lib/server/auth"
 
-const profileSchema = z.object({
-  displayName: z.string().trim().min(2, "昵称至少 2 个字符").max(40, "昵称最多 40 个字符").optional(),
-  jobBand: z.string().trim().max(40).nullable(),
-  yearsOfExperience: z.number().int().min(0).max(60).nullable(),
+const profileSchema = profileBasics.partial({ displayName: true }).extend({
   highlightMoment: z.string().trim().max(120).nullable(),
   declinedOffer: z.string().trim().max(120).nullable(),
 })

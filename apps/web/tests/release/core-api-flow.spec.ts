@@ -76,9 +76,15 @@ test("邀请注册、评价审核公开和账号注销形成真实数据库闭�
   // Isolated release fixtures capture delivery in memory; production delivery
   // remains enabled only through the actual provider, never a fixed-code bypass.
   await issueRegistrationCode(email, async (message) => { verificationCode = message.text.match(/\d{6}/)![0] })
+  const registrationData = { email, verificationCode, password: "ReleaseTest123!", inviteCode }
+  const invalid = await request.post("/api/auth/register", {
+    headers: { "X-Sinan-Client": "ios" },
+    data: { ...registrationData, displayName: email, yearsOfExperience: -1 },
+  })
+  expect(invalid.status()).toBe(400)
   const registerResponse = await request.post("/api/auth/register", {
     headers: { "X-Sinan-Client": "ios" },
-    data: { email, verificationCode, password: "ReleaseTest123!", inviteCode },
+    data: { ...registrationData, displayName: " 新人报到 ", jobBand: " 初级 ", yearsOfExperience: 0, trustLevel: 99 },
   })
   expect(registerResponse.status()).toBe(201)
   const registration = await registerResponse.json()
@@ -89,6 +95,9 @@ test("邀请注册、评价审核公开和账号注销形成真实数据库闭�
     .from(users).where(eq(users.id, registeredUserId))
   expect(verified.emailVerifiedAt).not.toBeNull()
   expect(verified.trustLevel).toBe(0)
+  expect(registration.user.displayName).toBe("新人报到")
+  const beforeEdit = await request.get("/api/me", { headers: { Authorization: `Bearer ${userToken}` } })
+  expect((await beforeEdit.json()).user).toMatchObject({ displayName: "新人报到", jobBand: "初级", yearsOfExperience: 0 })
 
   const profileResponse = await request.patch("/api/me/profile", {
     headers: { Authorization: `Bearer ${userToken}`, "X-Sinan-Client": "ios" },
@@ -98,7 +107,7 @@ test("邀请注册、评价审核公开和账号注销形成真实数据库闭�
   const ownProfile = await request.get("/api/me", { headers: { Authorization: `Bearer ${userToken}` } })
   expect(ownProfile.status()).toBe(200)
   const ownData = await ownProfile.json()
-  expect(ownData.user.displayName).toBe("测试昵称")
+  expect(ownData.user).toMatchObject({ displayName: "测试昵称", jobBand: null, yearsOfExperience: null })
   expect(ownData.user.highlightMoment).toBe("仅本人可见的待审核高光")
   const publicProfile = await request.get(`/api/users/${registeredUserId}`)
   expect(publicProfile.status()).toBe(200)

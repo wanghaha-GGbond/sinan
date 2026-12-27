@@ -1,5 +1,5 @@
 "use client"
-import { useEffect, useImperativeHandle, useRef, useState, type Ref } from "react"
+import { useCallback, useEffect, useImperativeHandle, useRef, useState, type Ref } from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { ZaichangIcon } from "@/components/ui/zaichang-icon"
@@ -24,15 +24,34 @@ type Props = { composerRef: Ref<ComposerHandle>; inline: boolean; compact: boole
 export function PostComposer(props: Props) {
   const { user, loading } = useAuth()
   if (loading) return props.inline && <div className="h-16 border-b border-border" aria-busy="true" />
-  return <ComposerForm key={(user?.id || "guest") + ":" + props.companyId} {...props} signedIn={!!user} />
+  return <BoardDrafts key={user?.id || "guest"} {...props} signedIn={!!user} />
 }
 
-function ComposerForm({ composerRef, companyId: initialCompanyId, selected, returnTo, inline, compact, signedIn }: Props & { signedIn: boolean }) {
+// In memory only. Switching boards must not send an unfinished post to a
+// different company. Unmounting the hub or changing account clears the buffer.
+type Draft = z.infer<typeof draftSchema>
+function BoardDrafts(props: Props & { signedIn: boolean }) {
+  const [drafts, setDrafts] = useState<Map<string, Draft>>(() => new Map())
+  const { companyId } = props
+  const remember = useCallback((value?: Draft) => {
+    setDrafts(previous => {
+      const updated = new Map(previous)
+      if (value) updated.set(companyId, value)
+      else updated.delete(companyId)
+      return updated
+    })
+  }, [companyId])
+  return <ComposerForm key={companyId} {...props} cached={drafts.get(companyId)} remember={remember} />
+}
+
+function ComposerForm({ composerRef, companyId: initialCompanyId, selected, returnTo, inline, compact, signedIn, cached, remember }:
+  Props & { signedIn: boolean; cached?: Draft; remember: (value?: Draft) => void }) {
   const params = useUrlSearchParams()
   const scope = "post:" + initialCompanyId
-  const [draft] = useState(() => signedIn ? restoreGuestDraft(scope, draftSchema) : undefined)
-  useEffect(() => { if (draft) clearGuestDraft() }, [draft])
-  const [open, setOpen] = useState(params.get("compose") === "1" || !!draft)
+  const [restoredGuest] = useState(() => signedIn ? restoreGuestDraft(scope, draftSchema) : undefined)
+  const [draft] = useState(() => restoredGuest ?? cached)
+  useEffect(() => { if (restoredGuest) clearGuestDraft() }, [restoredGuest])
+  const [open, setOpen] = useState(params.get("compose") === "1" || !!restoredGuest)
   const [term, setTerm] = useState("")
   const picker = useForumCompanies(term, open && !initialCompanyId)
   const restored = useForumCompanies("", !!draft?.companyId && !initialCompanyId, draft?.companyId)
@@ -44,6 +63,9 @@ function ComposerForm({ composerRef, companyId: initialCompanyId, selected, retu
   const [pending, setPending] = useState<DiscussionStarter>()
   const [folded, setFolded] = useState(false)
   const edited = useRef(Boolean(draft))
+  useEffect(() => {
+    if (edited.current) remember(title || content ? { companyId, category, title, content } : undefined)
+  }, [category, companyId, content, remember, title])
   const details = useRef<HTMLDetailsElement>(null)
   const body = useRef<HTMLTextAreaElement>(null)
   const [fromTopic] = useState(() => Boolean(topicTitle(params)))
@@ -68,6 +90,7 @@ function ComposerForm({ composerRef, companyId: initialCompanyId, selected, retu
     setContent("")
     setFolded(!!starter.companyId)
     edited.current = false
+    remember()
     const target = starter.title ? body : starter.companyId ? heading : companySelect
     target.current?.focus()
   }
@@ -105,6 +128,7 @@ function ComposerForm({ composerRef, companyId: initialCompanyId, selected, retu
     try {
       const result = await forumFetch<{ post: { id: string; status: string } }>("/api/forum/posts", forumBody("POST", parsed.data))
       if (!result.post?.id || !["pending_review", "visible", "hidden", "rejected"].includes(result.post.status)) throw new Error("未能确认发帖结果，请重试")
+      remember()
       router.push(`/community/${result.post.id}`)
     } catch (e) { setError(e instanceof Error ? e.message : "发帖失败，请重试") }
     finally { busy.current = false; setSaving(false) }

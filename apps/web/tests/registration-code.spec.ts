@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test"
+import { parseProfileInput, profileBasics } from "../src/lib/profile-basics"
 import { NextRequest } from "next/server"
 import { createRegistrationCode, isRegistrationCode, normalizeRegistrationEmail,
   registrationCodeHash, registrationEmailHash } from "../src/lib/server/registration-code-policy"
@@ -94,4 +95,15 @@ test("malformed code requests and missing invitations fail before delivery", asy
     method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email: "person@example.test" }),
   }))
   expect(response.status).toBe(403)
+})
+
+test("public registration fields are optional for old clients and reject contact information", () => {
+  expect(profileBasics.partial().parse({ email: "user@example.test", role: "admin" })).toEqual({})
+  const name = { displayName: " 新用户 ", jobBand: "", years: "" }
+  expect(parseProfileInput(name)).toMatchObject({ success: true, data: { displayName: "新用户", jobBand: null, yearsOfExperience: null } })
+  for (const years of ["-1", "1.5", "61", "1e1"]) expect(parseProfileInput({ ...name, years }).success).toBe(false)
+  for (const displayName of [" ", "我", "test@example.test", "13900000000"]) {
+    expect(parseProfileInput({ ...name, displayName }).success).toBe(false)
+  }
+  expect(parseProfileInput({ ...name, jobBand: "user@example.test" }).success).toBe(false)
 })

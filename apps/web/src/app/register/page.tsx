@@ -3,7 +3,9 @@
 import { useEffect, useState } from "react"
 import Link from "next/link"
 import { useRouter, useSearchParams } from "next/navigation"
-import { Loader2, Mail } from "lucide-react"
+import { ArrowLeft, Loader2 } from "lucide-react"
+import { ProfileFields } from "@/components/identity/profile-fields"
+import { parseProfileInput } from "@/lib/profile-basics"
 import { WebButton } from "@/components/ui/web-button"
 import { WebSurface } from "@/components/ui/web-surface"
 import { useAuth } from "@/lib/auth-context"
@@ -16,6 +18,8 @@ export default function RegisterPage() {
   const router = useRouter()
   const searchParams = useSearchParams()
   const nextPath = getSafeNextPath(searchParams.get("next"), "/me")
+  const [details, setDetails] = useState(false)
+  const [profile, setProfile] = useState({ displayName: "", jobBand: "", years: "" })
   const [email, setEmail] = useState("")
   const [verificationCode, setVerificationCode] = useState("")
   const [password, setPassword] = useState("")
@@ -82,23 +86,40 @@ export default function RegisterPage() {
     if (!/^\d{6}$/.test(verificationCode)) { setError("请输入 6 位邮箱验证码"); return }
     if (password.length < 8 || password.length > 128) { setError("密码需要 8–128 位字符"); return }
     if (confirmation !== password) { setError("两次密码输入不一致"); return }
+    if (sending || submitting || !config || config.emailDeliveryAvailable === false) return
+    if (!details) {
+      setDetails(true)
+      setNotice("")
+      window.scrollTo({ top: 0, behavior: "instant" })
+      return
+    }
+    const parsed = parseProfileInput(profile)
+    if (!parsed.success) {
+      const issue = parsed.error.issues[0]
+      setError(issue.path[0] === "yearsOfExperience" ? "工作年限请填 0–60 的整数" : issue.message)
+      return
+    }
     setSubmitting(true)
-    const result = await register({ email: email.trim().toLowerCase(), verificationCode, password, inviteCode: inviteCode.trim() || undefined })
+    const result = await register({ ...parsed.data, email: email.trim().toLowerCase(), verificationCode, password, inviteCode: inviteCode.trim() || undefined })
     setSubmitting(false)
-    if (result.error) setError(result.error)
+    if (result.error) { setDetails(false); setError(result.error) }
     else router.replace(nextPath)
   }
 
   if (user) return null
-  const inputClass = "mt-1.5 min-h-11 w-full rounded-lg border border-input bg-card px-3 py-2 text-sm font-normal outline-none focus-visible:ring-2 focus-visible:ring-ring"
+  const inputClass = "mt-1.5 min-h-11 w-full rounded-lg border border-input bg-card px-3 py-2 text-base font-normal outline-none focus-visible:ring-2 focus-visible:ring-ring"
   const unavailable = config?.emailDeliveryAvailable === false
 
   return (
-    <section className="mx-auto flex min-h-[80vh] w-full max-w-form items-center px-4 py-10">
-      <WebSurface variant="elevated" className="w-full p-6 sm:p-8">
-        <Mail className="mb-3 size-6 text-primary" aria-hidden="true" />
-        <h1 className="text-2xl font-semibold">注册在场</h1>
-        <form onSubmit={submit} className="mt-6 space-y-4" noValidate>
+    <section className="mx-auto flex min-h-[80vh] w-full max-w-form items-center px-4 py-6">
+      <WebSurface variant="elevated" className="w-full min-w-0 p-5 sm:p-8">
+        <div className="mb-5 flex items-center justify-between gap-2">
+          <h1 className="text-2xl font-semibold">{details ? "个人资料" : "注册在场"}</h1>
+          <span className="text-sm tabular-nums text-muted-foreground">{details ? "02" : "01"} / 02</span>
+        </div>
+        <form onSubmit={submit} className="space-y-4" noValidate>
+          <fieldset disabled={submitting} className="min-w-0 space-y-4">
+          {details ? <ProfileFields value={profile} onChange={setProfile} preview/> : <>
           <label className="block text-sm font-medium">
             邮箱
             <input type="email" autoComplete="email" maxLength={254} value={email} disabled={sending || submitting}
@@ -132,17 +153,22 @@ export default function RegisterPage() {
             <input type="password" autoComplete="new-password" maxLength={128} value={confirmation}
               onChange={(event) => setConfirmation(event.target.value)} className={inputClass} />
           </label>
+          </>}
+          </fieldset>
           {notice ? <p role="status" className="text-sm text-primary-deep">{notice}</p> : null}
           {unavailable ? <p role="status" className="text-sm text-muted-foreground">邮箱验证暂不可用，请稍后再试。</p> : null}
           {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
-          <p className="text-xs leading-6 text-muted-foreground">
-            注册即表示同意<Link href="/legal/terms" className="underline">用户协议</Link>和<Link href="/legal/privacy" className="underline">隐私政策</Link>。你的身份信息不会向公司方公开。
-          </p>
+          {!details && <p className="text-xs leading-5 text-muted-foreground">注册邮箱不会在个人主页或公司论坛公开。</p>}
+          {details && <p className="text-xs leading-6 text-muted-foreground">
+            注册即表示同意<Link href="/legal/terms" className="underline">用户协议</Link>和<Link href="/legal/privacy" className="underline">隐私政策</Link>。
+          </p>}
           <WebButton type="submit" variant="primary" disabled={submitting || sending || !config || unavailable} className="w-full">
-            {submitting ? <><Loader2 className="size-4 animate-spin" aria-hidden="true" />注册中…</> : "注册"}
+            {submitting ? <><Loader2 className="size-4 animate-spin" aria-hidden="true" />注册中…</> : details ? "注册" : "下一步"}
           </WebButton>
+          {details && <button type="button" disabled={submitting} className="flex min-h-11 w-full items-center justify-center gap-2 text-sm text-muted-foreground"
+            onClick={() => { setDetails(false); setError("") }}><ArrowLeft size={15}/>返回邮箱与验证码</button>}
         </form>
-        <p className="mt-6 text-center text-sm text-muted-foreground">已有账号？<Link href={withNext("/login", nextPath)} className="ml-1 font-medium text-primary-deep underline">登录</Link></p>
+        {!details && <p className="mt-6 text-center text-sm text-muted-foreground">已有账号？<Link href={withNext("/login", nextPath)} className="ml-1 font-medium text-primary-deep underline">登录</Link></p>}
       </WebSurface>
     </section>
   )
