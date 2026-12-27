@@ -55,15 +55,26 @@ export function useRestorePosition(key: QueryKey, saved: ReadingPosition | undef
       void fetchNextPage({ cancelRefetch: false })
       return
     }
+    let settle = 0
     const frame = requestAnimationFrame(() => {
       if (client.getQueryData(key) !== saved) return
-      client.removeQueries({ queryKey: key, exact: true })
       const link = document.getElementById(saved.targetId)
-      if (!link) return
+      if (!link) {
+        client.removeQueries({ queryKey: key, exact: true })
+        return
+      }
       link.focus({ preventScroll: true })
       const top = Math.max(minTop, Math.min(saved.top, window.innerHeight - 152))
-      window.scrollBy({ top: link.getBoundingClientRect().top - top, behavior: "instant" })
+      const align = () => window.scrollBy({ top: link.getBoundingClientRect().top - top, behavior: "instant" })
+      align()
+      // Back may restore the old document offset after the first paint.
+      // Correct it once after hydration, never after user input or a focus change.
+      settle = window.setTimeout(() => {
+        if (client.getQueryData(key) !== saved) return
+        if (document.activeElement === link && link.isConnected) align()
+        client.removeQueries({ queryKey: key, exact: true })
+      }, 120)
     })
-    return () => cancelAnimationFrame(frame)
+    return () => { cancelAnimationFrame(frame); window.clearTimeout(settle) }
   }, [client, key, minTop, saved, pages, isFetching, isError, hasNextPage, fetchNextPage])
 }

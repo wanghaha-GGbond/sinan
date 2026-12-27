@@ -124,7 +124,7 @@ test("company comparison rejects unavailable, duplicate and mismatched companies
   })
   await page.route("**/api/companies/hidden?view=compare", route => route.fulfill({ json: { company: { ...alpha, id: "hidden", reviewStatus: "pending_review" } } }))
   await page.goto("/compare?left=alpha&right=alpha")
-  await expect(page.getByRole("alert")).toContainText("已经选过这家公司")
+  await expect(page.getByRole("main").getByRole("alert")).toContainText("已经选过这家公司")
   await expect(page.getByRole("button", { name: /青禾技术/ })).toBeDisabled()
   await page.goto("/compare?left=hidden&right=alpha")
   await expect(page.getByText("公司暂不可用")).toBeVisible()

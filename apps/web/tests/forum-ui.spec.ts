@@ -593,7 +593,7 @@ test("home autoload keeps posts unique, offers clearly separate prompts and refr
   arrived = true
   await page.clock.fastForward(46000)
   await expect(page.getByRole("button", { name: "有新讨论" })).toBeVisible()
-  await expect(page.getByText(rows[17].title, { exact: true })).toHaveCount(0)
+  await expect(page.getByTestId("forum-post").getByText(rows[17].title, { exact: true })).toHaveCount(0)
   await page.getByRole("button", { name: "有新讨论" }).click()
-  await expect(page.getByText(rows[17].title, { exact: true })).toBeVisible()
+  await expect(page.getByTestId("forum-post").getByText(rows[17].title, { exact: true })).toBeVisible()
 })

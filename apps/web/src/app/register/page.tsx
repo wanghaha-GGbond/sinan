@@ -304,6 +304,7 @@ function RegisterForm() {
               </div>
             </>}
             </>}
+            {!details && <p className="text-xs leading-5 text-muted-foreground">注册邮箱不会在个人主页或公司论坛公开。</p>}
             {fieldError("form")}
             {details && <>
               <p className="text-xs leading-6 text-muted-foreground">
