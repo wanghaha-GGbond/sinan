@@ -66,10 +66,11 @@ export async function GET() {
 
   try {
     const { db } = await import("@/db/client")
-    await db.execute(sql`select 1`)
     try {
       await verifyReadinessSchema((query) => db.execute(query))
     } catch {
+      // Only a failed schema probe needs a separate connectivity check.
+      await db.execute(sql`select 1`)
       return NextResponse.json(
         { status: "not_ready", configuration: "valid", database: "reachable", schema: "incompatible" },
         { status: 503, headers: { "Cache-Control": "no-store" } },

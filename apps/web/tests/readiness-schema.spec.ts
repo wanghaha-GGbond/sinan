@@ -1,30 +1,32 @@
+import { PgDialect } from "drizzle-orm/pg-core"
 import { test, expect } from "@playwright/test"
 import { readinessContract, verifyReadinessSchema } from "../src/lib/server/readiness-schema"
 
-test("readiness rejects a missing points ledger even when earlier schemas are compatible", async () => {
+test("readiness checks every required table and column in a single round trip", async () => {
   let calls = 0
-  await expect(verifyReadinessSchema(async () => {
-    if (++calls === 1) return { rows: [{ id: 1 }] }
-    if (calls === 6) throw new Error("point_entries missing")
-    return { rows: [] }
-  })).rejects.toThrow("point_entries missing")
-})
-
-test("readiness fails when only connectivity works but migration is absent", async () => {
-  await expect(verifyReadinessSchema(async () => ({ rows: [] }))).rejects.toThrow("Required migration is missing")
-})
-test("readiness validates auth tables even when the migration journal exists", async () => {
-  let calls = 0
-  await expect(verifyReadinessSchema(async () => {
-    if (++calls === 1) return { rows: [{ id: 1 }] }
-    throw new Error("missing column")
-  })).rejects.toThrow("missing column")
-  expect(calls).toBe(2)
-})
-test("ready schema exposes only release compatibility metadata", async () => {
-  let calls = 0
-  await verifyReadinessSchema(async () => ({ rows: ++calls === 1 ? [{ id: 1 }] : [] }))
-  expect(calls).toBe(6)
+  await verifyReadinessSchema(async query => {
+    calls++
+    const statement = new PgDialect().sqlToQuery(query)
+    expect(statement.params).toHaveLength(1)
+    expect(statement.sql).toContain("drizzle.__drizzle_migrations")
+    for (const table of ["users", "password_reset_tokens", "security_rate_limits", "registration_codes",
+      "pulse_checkins", "company_ratings", "company_rating_samples", "forum_notifications", "forum_moderation_events",
+      "dialogue_sessions", "dialogue_applications", "dialogue_audit_events", "point_accounts", "point_entries"]) {
+      expect(statement.sql).toContain(table)
+    }
+    expect(statement.sql).toContain("u.session_version")
+    expect(statement.sql).toContain("e.frozen_after")
+    expect(statement.sql.match(/where false/gi)).toHaveLength(5)
+    return { rows: [{ id: 1 }] }
+  })
+  expect(calls).toBe(1)
   expect(readinessContract.authContract).toBe(2)
   expect(readinessContract.migration).toMatch(/^\d+_/)
+})
+
+test("missing columns and absent migrations still fail closed", async () => {
+  await expect(verifyReadinessSchema(async () => ({ rows: [] }))).rejects.toThrow("Required migration is missing")
+  for (const error of ["point_entries missing", "missing column"]) {
+    await expect(verifyReadinessSchema(async () => { throw new Error(error) })).rejects.toThrow(error)
+  }
 })

@@ -4,6 +4,7 @@ import { ArrowUpRight, BrainCircuit, ShieldCheck } from "lucide-react"
 
 import type { CompanyListItem } from "@/lib/types"
 import { companyRatingSampleCount } from "@/lib/company-rating-samples"
+import { WorkStyleInvite } from "./work-style-invite"
 import { CompanyIdentityFacts } from "./company-identity-facts"
 
 const axes = [
@@ -47,14 +48,15 @@ export function CompanyEvidenceRail({ company }: { company: CompanyListItem }) {
         </dl>
         <p className="mt-3 text-sm leading-relaxed text-muted-foreground">{company.cbti?.summary ??
           `每项至少 ${progress?.minimum ?? 5} 人回答，平票暂不定型。只统计已公开的工作方式问卷。`}</p>
-        <Link href={`/submit/review?companyId=${encodeURIComponent(company.id)}&questionnaire=1`}
+        <Link prefetch={false} href={`/submit/review?companyId=${encodeURIComponent(company.id)}&questionnaire=1`}
           className="mt-4 inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-full bg-foreground px-3 text-sm font-semibold text-background">
           补充工作方式问卷 <ArrowUpRight aria-hidden size={15} />
         </Link>
-        <Link href={`/cbti?company=${encodeURIComponent(company.id)}`}
+        <a href={`/cbti?company=${encodeURIComponent(company.id)}`}
           className="flex min-h-11 items-center justify-center gap-2 text-sm font-medium hover:underline">
           测我的工作人格与匹配度 <ArrowUpRight aria-hidden size={15} />
-        </Link>
+        </a>
+        {!company.cbti && <WorkStyleInvite key={company.id} companyId={company.id} />}
       </section>
       <CompanyIdentityFacts company={company} />
       <section className="border-b border-border py-6 min-[1200px]:pt-0">
@@ -91,7 +93,7 @@ export function CompanyEvidenceRail({ company }: { company: CompanyListItem }) {
       <section className="py-6">
         <h2 className="flex items-center gap-2 text-lg font-semibold"><ShieldCheck className="size-4 text-muted-foreground" aria-hidden="true" />匿名评价</h2>
         <p className="mt-3 text-sm text-muted-foreground">审核通过后公开展示。</p>
-        <Link href="/legal/privacy" className="mt-1 inline-flex min-h-11 items-center gap-1 text-sm font-medium hover:underline">隐私政策 <ArrowUpRight className="size-4" aria-hidden="true" /></Link>
+        <Link prefetch={false} href="/legal/privacy" className="mt-1 inline-flex min-h-11 items-center gap-1 text-sm font-medium hover:underline">隐私政策 <ArrowUpRight className="size-4" aria-hidden="true" /></Link>
       </section>
     </aside>
   )

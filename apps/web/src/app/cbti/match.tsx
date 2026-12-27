@@ -1,3 +1,4 @@
+import { WorkStyleInvite } from "../../components/company/work-style-invite"
 import { useEffect, useState } from "react"
 import { ArrowUpRight, Search } from "lucide-react"
 import { axes, planets, isCode, trait, type Code } from "../../lib/cbti-atlas"
@@ -89,6 +90,7 @@ export function Match({ code, company, examples }: { code: Code; company?: strin
         <h3>{profile.name} · {profile.tied ? "意见相持" : "样本征集中"}</h3>
         <p>四项各需至少 5 人回答，平票暂不定型。</p>
         {!examples && <a href={"/submit/review?companyId="+encodeURIComponent(profile.id)+"&questionnaire=1"}>补充工作方式问卷 <ArrowUpRight size={16}/></a>}
+        {!examples && <WorkStyleInvite key={profile.id} companyId={profile.id} />}
       </>)}
       {profile && !examples && <div className="orb-links">
         <a href={"/company/"+encodeURIComponent(profile.id)+"/community"}>问问大家 <ArrowUpRight size={16}/></a>

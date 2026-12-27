@@ -72,6 +72,33 @@ try {
   assert.match(live.headers.get("cache-control") ?? "", /no-store/)
   assert.equal(live.headers.get("x-frame-options"), "DENY")
   const request = pathname => fetch(`${origin}${pathname}`, { signal: AbortSignal.timeout(20_000), redirect: "manual" })
+  // These run against the actual relocated worker, not next dev. Only
+  // document GET/HEAD requests may return the pre-rendered shell.
+  for (const path of ["/", "/community", "/cbti"]) {
+    const page = await request(path + "?company=never-embed-this-query")
+    assert.equal(page.status, 200)
+    assert.match(page.headers.get("content-type"), /text\/html/)
+    assert.equal(page.headers.get("cache-control"), "private, no-store")
+    for (const header of ["content-security-policy", "permissions-policy", "x-content-type-options",
+      "strict-transport-security", "x-frame-options", "referrer-policy"]) {
+      assert.ok(live.headers.get(header))
+      assert.equal(page.headers.get(header), live.headers.get(header))
+    }
+    const html = await page.text()
+    assert.doesNotMatch(html, /never-embed-this-query/)
+    assert.match(html, path === "/cbti" ? /开始测试/ : /社区/)
+    assert.ok(Buffer.byteLength(html) < 96 * 1024, "Public shell grew beyond its HTML budget")
+    const head = await fetch(origin + path, { method: "HEAD" })
+    assert.equal(head.status, 200)
+    assert.equal(await head.text(), "")
+    const flight = await fetch(origin + path + "?_rsc=", { headers: { RSC: "1" }, redirect: "manual" })
+    assert.equal(flight.status, 200, "Flight navigation failed: " + path)
+    assert.match(flight.headers.get("content-type"), /text\/x-component/)
+    await flight.body?.cancel()
+  }
+  const guest = await request("/api/auth/me")
+  assert.equal(guest.headers.get("cache-control"), "private, no-store")
+  assert.deepEqual(await guest.json(), { user: null })
   const ready = await request("/api/health/ready")
   assert.equal(ready.status, 503, "Missing secrets must fail readiness, not pass or crash")
   assert.deepEqual(await ready.json(), { status: "not_ready", configuration: "invalid", database: "not_checked" })

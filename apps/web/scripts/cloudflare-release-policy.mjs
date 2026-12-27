@@ -27,7 +27,7 @@ export function releaseConfiguration(target, env, release) {
   return {
     $schema: "../node_modules/wrangler/config-schema.json",
     name: production ? "zaichang" : "zaichang-staging",
-    main: "../.open-next/worker.js",
+    main: "../.open-next/public-worker.mjs",
     compatibility_date: "2026-09-18",
     compatibility_flags: ["nodejs_compat", "global_fetch_strictly_public"],
     workers_dev: true,

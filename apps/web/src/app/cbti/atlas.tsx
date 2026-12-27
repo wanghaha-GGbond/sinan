@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, useRef } from "react"
+import { useState, useRef, useSyncExternalStore } from "react"
 import { ArrowLeft, ArrowRight, ArrowUpRight, RotateCcw, Share2 } from "lucide-react"
 import { axes, badgeRows, codes, planets, trait, type Code } from "../../lib/cbti-atlas"
 import { measure, questions } from "../../lib/cbti-test"
@@ -8,11 +8,15 @@ import { planetUrl } from "./planet"
 import { Match, type Example } from "./match"
 import { ShareCard } from "./share"
 
+// Keep the hero in the initial HTML, but don't duplicate 16 encoded SVGs
+// below the fold. Keep their space reserved while the page hydrates.
+const subscribe = () => () => {}
 function Planet({ code }: { code: Code }) {
   return <span aria-hidden="true" className="orbit-art" style={{ backgroundImage: `url("${planetUrl(code)}")` }} />
 }
 
 export function Atlas({ company, examples }: { company?: string; examples?: Example[] }) {
+  const hydrated = useSyncExternalStore(subscribe, () => true, () => false)
   const [current, setCurrent] = useState<Code>("RPGC")
   const [answers, setAnswers] = useState<number[]>([])
   const [step, setStep] = useState<number | null>(null)
@@ -90,7 +94,7 @@ export function Atlas({ company, examples }: { company?: string; examples?: Exam
         <div className="orb-row"><h2>16 种打工人</h2>
         {answers.length === questions.length && !done ? <button onClick={()=>go(questions.length)}>回到我的结果 <ArrowRight size={16}/></button> : <span className="orb-meta">01 — 16</span>}</div>
         <div className="orb-grid">{codes.map(c=><button key={c} aria-pressed={code===c} onClick={()=>select(c)}>
-          <Planet code={c}/>
+          {hydrated ? <Planet code={c}/> : <span className="orbit-art" aria-hidden="true"/>}
           <strong>{planets[c][0]}</strong><span className="orb-meta">{c}</span>
         </button>)}</div>
         <small>CBTI 只描述你喜欢怎么工作，不评价能力。</small>

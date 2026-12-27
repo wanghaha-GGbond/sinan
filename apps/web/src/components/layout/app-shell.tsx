@@ -28,7 +28,7 @@ function CommunityLogin({ pathname }: { pathname: string }) {
 function LoginButton({ href }: { href: string }) {
   return (
     <WebButton asChild variant="quiet" className="min-h-11" aria-label="登录">
-      <Link href={href}>登录</Link>
+      <Link prefetch={false} href={href}>登录</Link>
     </WebButton>
   )
 }
@@ -50,7 +50,7 @@ function MainNav() {
             <>
               <ForumBell userId={user.id} />
               <WebButton asChild variant="quiet" className="min-h-11 lg:hidden" aria-label="个人主页">
-                <Link href="/me">个人主页</Link>
+                <Link prefetch={false} href="/me">个人主页</Link>
               </WebButton>
             </>
           ) : (
@@ -60,7 +60,7 @@ function MainNav() {
                   <CommunityLogin pathname={pathname} />
                 </Suspense>
               ) : <LoginButton href="/login" />}
-              {!isAuthRoute ? <WebButton asChild variant="primary" className="min-h-11"><Link href="/register">注册</Link></WebButton> : null}
+              {!isAuthRoute ? <WebButton asChild variant="primary" className="min-h-11"><Link prefetch={false} href="/register">注册</Link></WebButton> : null}
             </>
           )}
         </>
@@ -80,7 +80,7 @@ function MobileNav() {
       {active >= 0 && <span aria-hidden="true" className="flow-cursor" style={{ transform: `translateX(${active * 100}%)` }} />}
       {links.map((link) => {
         const Icon = icons[link.href as keyof typeof icons]
-        return <Link key={link.href} href={link.href} aria-current={link.active ? "page" : undefined}
+        return <Link prefetch={false} key={link.href} href={link.href} aria-current={link.active ? "page" : undefined}
           className={`flex min-h-16 min-w-0 flex-col items-center justify-center gap-1 px-1 text-xs font-medium focus-visible:outline-2 focus-visible:outline-ring ${link.active ? "text-primary-deep" : "text-muted-foreground"}`}>
           <span className="grid h-7 w-12 place-items-center rounded-full"><Icon className="size-5" aria-hidden="true" /></span>{link.label}
         </Link>
@@ -104,10 +104,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         <div className="mx-auto flex w-full max-w-page flex-col gap-3 px-4 py-7 text-sm text-muted-foreground sm:px-6 md:flex-row md:items-center md:justify-between">
           <p>在场</p>
           <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs">
-            <Link href="/support" className="inline-flex min-h-11 items-center hover:text-foreground">帮助与反馈</Link>
-            <Link href="/legal/privacy" className="inline-flex min-h-11 items-center hover:text-foreground">隐私政策</Link>
-            <Link href="/legal/terms" className="inline-flex min-h-11 items-center hover:text-foreground">用户协议</Link>
-            <Link href="/settings/account" className="inline-flex min-h-11 items-center hover:text-foreground">账号与数据</Link>
+            <Link prefetch={false} href="/support" className="inline-flex min-h-11 items-center hover:text-foreground">帮助与反馈</Link>
+            <Link prefetch={false} href="/legal/privacy" className="inline-flex min-h-11 items-center hover:text-foreground">隐私政策</Link>
+            <Link prefetch={false} href="/legal/terms" className="inline-flex min-h-11 items-center hover:text-foreground">用户协议</Link>
+            <Link prefetch={false} href="/settings/account" className="inline-flex min-h-11 items-center hover:text-foreground">账号与数据</Link>
             {icpFilingNumber ? (
               <a href="https://beian.miit.gov.cn/" target="_blank" rel="noreferrer" className="hover:text-foreground">{icpFilingNumber}</a>
             ) : null}

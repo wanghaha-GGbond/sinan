@@ -14,44 +14,12 @@ import { isDialoguePath } from "@/lib/dialogue-feature"
 import { dialogueServerEnabled } from "@/lib/server/dialogue-feature"
 import { pointsServerEnabled } from "@/lib/server/points-feature"
 
+import { securityHeaders } from "@/lib/server/security-headers.mjs"
+
 const isProd = process.env.NODE_ENV === "production"
 
-function buildCsp(): string {
-  const scriptSrc = ["'self'", "'unsafe-inline'"]
-  if (!isProd) scriptSrc.push("'unsafe-eval'")
-
-  return [
-    "default-src 'self'",
-    `script-src ${scriptSrc.join(" ")}`,
-    "style-src 'self' 'unsafe-inline'",
-    "img-src 'self' data: blob:",
-    "font-src 'self' data:",
-    "connect-src 'self'",
-    "frame-ancestors 'none'",
-    "form-action 'self'",
-    "base-uri 'self'",
-    "object-src 'none'",
-    "worker-src 'self' blob:",
-  ].join("; ")
-}
-
 function withSecurityHeaders(response: NextResponse): NextResponse {
-  response.headers.set("Content-Security-Policy", buildCsp())
-  response.headers.set("X-Frame-Options", "DENY")
-  response.headers.set("X-Content-Type-Options", "nosniff")
-  response.headers.set("Referrer-Policy", "strict-origin-when-cross-origin")
-  response.headers.set(
-    "Permissions-Policy",
-    "camera=(), microphone=(), geolocation=(), interest-cohort=()"
-  )
-
-  if (isProd) {
-    response.headers.set(
-      "Strict-Transport-Security",
-      "max-age=63072000; includeSubDomains; preload"
-    )
-  }
-
+  securityHeaders(isProd).forEach((value, key) => response.headers.set(key, value))
   return response
 }
 
