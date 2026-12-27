@@ -22,6 +22,7 @@ const link = "inline-flex min-h-11 items-center gap-1.5 text-sm font-medium text
 const hint = "text-sm leading-6 text-muted-foreground"
 const panel = "grid min-w-0 gap-4 rounded-3xl border border-border bg-card p-5 sm:p-7"
 const path = (id: string) => "/company/" + id + "/colleagues"
+const canUploadProof = process.env.NEXT_PUBLIC_NATIVE_PHOTOS !== "off"
 
 export function Workplace({ id, name }: { id?: string; name?: string }) {
   const { user, loading, loggingOut, sessionUnavailable, refresh } = useAuth()
@@ -30,8 +31,12 @@ export function Workplace({ id, name }: { id?: string; name?: string }) {
       : loading || loggingOut ? <p className={hint} role="status">正在确认身份…</p>
       : !user ? <section className={panel}>
         <Heading name={name} />
-        <p className={hint}>{id ? "在职和曾任职的同事都可以申请。通过任职认证并主动加入后，才能阅读和参与圈内讨论。" : "登录后管理在职和以往的任职认证，进入已加入的同事圈。"}</p>
-        <Link href={withNext("/login", id ? path(id) : "/me/workplaces")} className={primary}>{id ? "登录查看同事圈" : "登录查看任职经历"}</Link>
+        <p className={hint}>{!id ? "登录后管理在职和以往的任职认证，进入已加入的同事圈。"
+          : canUploadProof ? "在职和曾任职的同事都可以申请。通过任职认证并主动加入后，才能阅读和参与圈内讨论。"
+          : "任职证明上传暂未开放。已通过认证的同事可以登录查看同事圈。"}</p>
+        <Link href={withNext("/login", id ? path(id) : "/me/workplaces")} className={primary}>
+          {!id ? "登录查看任职经历" : canUploadProof ? "登录后申请认证" : "登录查看同事圈"}
+        </Link>
       </section> : id ? <Room key={user.id + id} id={id} name={name} owner={user.id} /> : <History key={user.id} owner={user.id} />}
     {id && <nav className="flex flex-wrap items-center justify-between gap-2">
       <Link className={link} href={"/company/" + id + "/community"}>浏览公开社区</Link>
@@ -106,7 +111,7 @@ function Room({ id, name, owner }: { id: string; name?: string; owner: string })
               <button className="min-h-11 text-destructive" disabled={busy} onClick={() => { if (confirm("撤回将清除证明并退出同事圈，已发布的讨论会保留。确定撤回？")) send({ action: "withdraw", passId: pass.id }) }}>撤回认证</button>
             </div>
           </details>
-        </> : process.env.NEXT_PUBLIC_NATIVE_PHOTOS === "off" ? (
+        </> : !canUploadProof ? (
           <p className={hint}>任职证明上传暂未开放。你仍可以参与公开讨论。</p>
         ) : <>
           {pass && <p role="status" className={hint}>上次认证{passLabel[pass.status]}，可重新提交。</p>}

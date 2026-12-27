@@ -42,7 +42,7 @@ for (const theme of ["light", "dark"]) {
 }
 
 test("Pulse consent is opt-in and deleting records requires confirmation", async ({ page }) => {
-  await page.route("**/api/auth/me", route => route.fulfill({ json: { user: { id: "pulse-consent", role: "user" } } }))
+  await page.route("**/api/auth/me", route => route.fulfill({ json: { user: { id: "pulse-ui", role: "user" } } }))
   await page.route("**/api/companies/search**", route => route.fulfill({ json: { companies: [] } }))
   const summary = { days: 0, score: null, workMinutes: null, energyScore: null, calmScore: null, averageEndMinute: null, latestEndMinute: null }
   let deletes = 0
@@ -86,7 +86,7 @@ test("Pulse requires login instead of showing invented weekly statistics", async
 })
 
 test("Pulse saves real form values, displays failures and reloads server records", async ({ page }) => {
-  await page.route("**/api/auth/me", route => route.fulfill({ json: { user: { id: "fixture-user", role: "user" } } }))
+  await page.route("**/api/auth/me", route => route.fulfill({ json: { user: { id: "pulse-ui", role: "user" } } }))
   let saved = false
   let fail = true
   await page.route("**/api/me/pulse", async route => {
