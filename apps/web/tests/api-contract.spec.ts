@@ -147,6 +147,17 @@ test("Web and iOS accept the same core API response contracts", () => {
   expect(isResearchDetailApiResponse(researchDetail)).toBe(true)
 })
 
+test("company detail preserves per-question sample sizes without conflating skipped answers", () => {
+  const detail = { ...company, ratingCount: 3, ratingBreakdown: { growth: 3.5, leader: null } }
+  const accepts = (ratingDimensionCounts: unknown) =>
+    isCompanyDetailApiResponse({ company: { ...detail, ratingDimensionCounts } })
+  expect(accepts(undefined)).toBe(true)
+  expect(accepts({ growth: 2, leader: 0 })).toBe(true)
+  for (const bad of [null, [], { leader: 1 }, { growth: 0 }, { growth: 4 }, { growth: 1.5 }, { growth: -1 }, { growth: "2" }]) {
+    expect(accepts(bad)).toBe(false)
+  }
+})
+
 test("contract guards reject partial or incompatible responses", () => {
   const missingCompanyName: Record<string, unknown> = { ...company }
   delete missingCompanyName.name

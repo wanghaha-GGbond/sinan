@@ -12,7 +12,8 @@ import { toPublicCompanyView } from "@/lib/server/company-view"
 import { toPublicReviewView } from "@/lib/server/review-view"
 import { analyzePublicCBTI } from "@/lib/server/company-cbti"
 import { ratingStyleSignals } from "./company-statistics"
-import { ratingSummary } from "./ratings"
+import { ratingSummary, ratingSummaryFields } from "./ratings"
+import { ratingSamples } from "@/db/schema/company-ratings"
 import { summarizeCompanyDimensions } from "@/lib/server/company-dimensions"
 import { extractPublicDimensionScores } from "@/lib/review-questionnaire"
 import { getAuthUser } from "@/lib/server/auth"
@@ -152,6 +153,34 @@ export async function getPublicCompanyHeader(companyId: string, options?: { coun
   return record.total == null ? identity : { ...identity, reviewCount: Number(record.total) }
 }
 
+function ratingFields(summary: Awaited<ReturnType<typeof ratingSummary>>) {
+  return {
+    employeeStars: summary?.stars,
+    ratingCount: summary?.count,
+    ratingDimensionCounts: summary?.dimensionCounts,
+    // Only the already-computed public averages. Never embed a caller's vote.
+    ratingBreakdown: summary ? {
+      pay_worth: summary.pay_worth, growth: summary.growth, leader: summary.leader,
+      overtime_truth: summary.overtime_truth, promise_delivery: summary.promise_delivery,
+    } : undefined,
+  }
+}
+
+// Fetch the public profile and its per-question aggregates in one snapshot.
+// Comparisons never need to materialize individual surveys or author IDs.
+export async function getComparisonCompany(companyId: string): Promise<CompanyListItem | null> {
+  if (!process.env.DATABASE_URL) return getPublicCompanyHeader(companyId)
+  if (!z.guid().safeParse(companyId).success) return null
+  const { db } = await import("@/db/client")
+  const [row] = await db.select({ company: companies, ...ratingSummaryFields() })
+    .from(companies)
+    .leftJoin(ratingSamples, eq(ratingSamples.companyId, companies.id))
+    .where(and(eq(companies.id, companyId), eq(companies.reviewStatus, "reviewable"), isNull(companies.deletedAt)))
+    .groupBy(companies.id)
+  if (!row) return null
+  return { ...toPublicCompanyView(row.company), ...ratingFields(row) }
+}
+
 export async function getPublicCompanyDetail(companyId: string): Promise<CompanyListItem | null> {
   const company = await getPublicCompanyHeader(companyId)
   if (!company || !process.env.DATABASE_URL) return company
@@ -202,13 +231,7 @@ export async function getPublicCompanyDetail(companyId: string): Promise<Company
         : 0,
     reviewCount,
     ratingSampleCount,
-    employeeStars: summary?.stars,
-    ratingCount: summary?.count,
-    // Only the already-computed public averages. Never embed a caller's vote.
-    ratingBreakdown: summary ? {
-      pay_worth: summary.pay_worth, growth: summary.growth, leader: summary.leader,
-      overtime_truth: summary.overtime_truth, promise_delivery: summary.promise_delivery,
-    } : undefined,
+    ...ratingFields(summary),
     salaryRange: null,
     riskTags: [],
     highlights: [],

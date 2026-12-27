@@ -17,6 +17,10 @@ import { GET as read, PUT as save } from "../../src/app/api/companies/[id]/ratin
 import { getCompanyLeaderboard } from "../../src/lib/server/company-leaders"
 import { companyRatings } from "../../src/db/schema/company-ratings"
 
+function compare(id: string) {
+  return detail(new NextRequest(`https://example.test/api/companies/${id}?view=compare`), { params: Promise.resolve({ id }) })
+}
+
 let companyId = ""
 const ratingAuthorIds: string[] = []
 test("database directory pages are bounded, stable and search every alias before pagination", async () => {
@@ -95,6 +99,9 @@ test("single-query catalog preserves public ratings, CBTI threshold and empty sa
   const [company] = await db.insert(companies).values({ name, city: "杭州", industry: "科技", reviewStatus: "reviewable" }).returning()
   companyId = company.id
   const request = () => GET(new NextRequest(`https://example.test/api/companies/search?q=${encodeURIComponent(name)}`))
+  expect((await (await compare(company.id)).json()).company).toMatchObject({
+    ratingCount: 0, employeeStars: null, ratingBreakdown: { leader: null }, ratingDimensionCounts: { leader: 0 },
+  })
   const empty = await request()
   expect(empty.status).toBe(200)
   expect((await empty.json()).companies[0]).toMatchObject({ reviewCount: 0, directionScore: 0, recommendationRate: 0 })
@@ -124,9 +131,17 @@ test("single-query catalog preserves public ratings, CBTI threshold and empty sa
   expect(responseDetail.status).toBe(200)
   const publicDetail = (await responseDetail.json()).company
   expect(publicDetail).toEqual(await getPublicCompanyDetail(companyId))
+  const compact = (await (await compare(companyId)).json()).company
+  for (const key of ["id", "name", "city", "industry", "ratingCount", "ratingDimensionCounts", "ratingBreakdown", "employeeStars"]) {
+    expect(compact[key]).toEqual(publicDetail[key])
+  }
+  for (const key of ["cbti", "dimensionSummary", "scoreDistribution", "submittedByUserId", "mine"]) {
+    expect(compact).not.toHaveProperty(key)
+  }
+  for (const author of authors) expect(JSON.stringify(compact)).not.toContain(author.id)
   const header = await getPublicCompanyHeader(companyId, { countReviews: true })
   expect(header).toMatchObject({ id: companyId, reviewCount: 5 })
-  for (const key of ["cbti", "ratingBreakdown", "dimensionSummary", "submittedByUserId"]) expect(header).not.toHaveProperty(key)
+  for (const key of ["cbti", "ratingBreakdown", "ratingDimensionCounts", "dimensionSummary", "submittedByUserId"]) expect(header).not.toHaveProperty(key)
   expect(publicDetail).not.toHaveProperty("riskLevel")
   expect(publicDetail.dimensionSummary).toContainEqual({ key: "salaryScore", score: 0, count: 5 })
   expect(publicDetail.dimensionSummary).toContainEqual({ key: "stabilityScore", score: null, count: 0 })
@@ -135,6 +150,8 @@ test("single-query catalog preserves public ratings, CBTI threshold and empty sa
   await db.update(companies).set({ reviewStatus: "rejected" }).where(eq(companies.id, companyId))
   expect((await (await request()).json()).companies).toEqual([])
   expect(await getPublicCompanyHeader(companyId)).toBeNull()
+  expect((await compare(companyId)).status).toBe(404)
+  expect((await compare("invalid")).status).toBe(404)
 })
 
 test("company ratings use the latest public review per account and never count anonymous history as independent people", async () => {
@@ -244,6 +261,10 @@ test("employee stars are private per account, override reviews and need three pe
   const overview = await getPublicCompanyDetail(companyId)
   expect(overview).toMatchObject({ employeeStars: 5, ratingCount: 3, reviewCount: 1 })
   expect(overview?.ratingBreakdown).toEqual(payload.dimensions)
+  expect(overview?.ratingDimensionCounts).toEqual(guest.summary.dimensionCounts)
+  expect((await (await compare(companyId)).json()).company).toMatchObject({
+    ratingCount: 3, employeeStars: 5, ratingDimensionCounts: guest.summary.dimensionCounts, ratingBreakdown: payload.dimensions,
+  })
   expect(overview).not.toHaveProperty("mine")
   for (const author of authors) expect(JSON.stringify(overview)).not.toContain(author.id)
   await db.update(companies).set({ reviewStatus: "rejected" }).where(eq(companies.id, companyId))

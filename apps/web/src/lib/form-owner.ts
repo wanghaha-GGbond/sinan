@@ -11,8 +11,8 @@ export function formHeaders(owner?: string) {
   }
 }
 
-export function matchesFormOwner(request: Request, userId: string) {
+export function matchesFormOwner(request: Request, userId: string, required = false) {
   const expected = request.headers.get(editorHeader)
   // Native and older clients don't include an editor precondition.
-  return expected === null || expected === encodeURIComponent(userId)
+  return expected === null ? !required : expected === encodeURIComponent(userId)
 }

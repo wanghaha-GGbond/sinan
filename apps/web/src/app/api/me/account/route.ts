@@ -3,6 +3,7 @@ import { and, asc, count, eq, inArray, isNull, or, sql } from "drizzle-orm"
 import { NextRequest, NextResponse } from "next/server"
 
 import { workplacePasses, workplaceMessages, forumPhotos } from "@/db/schema/workplace"
+import { savedComparisons } from "@/db/schema/saved-company-comparisons"
 import { companyRatings } from "@/db/schema/company-ratings"
 import { users } from "@/db/schema/users"
 import { forumPosts, forumReplies, forumVotes, forumFollows, forumReports, forumNotifications } from "@/db/schema/forum"
@@ -71,6 +72,7 @@ export async function DELETE(request: NextRequest) {
       await tx.delete(workplaceMessages).where(eq(workplaceMessages.authorId, authUser.userId))
       await tx.delete(forumPhotos).where(inArray(forumPhotos.postId,
         tx.select({ id: forumPosts.id }).from(forumPosts).where(eq(forumPosts.authorUserId, authUser.userId))))
+      await tx.delete(savedComparisons).where(eq(savedComparisons.userId, authUser.userId))
       await tx.delete(companyRatings).where(eq(companyRatings.userId, authUser.userId))
       await tx.delete(pulseCheckins).where(eq(pulseCheckins.userId, authUser.userId))
       await tx.delete(dialogueApplications).where(eq(dialogueApplications.userId, authUser.userId))

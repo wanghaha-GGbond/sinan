@@ -23,4 +23,5 @@ export * from "./p1-features"
 export * from "./research-indices"
 
 export * from "./company-ratings"
+export * from "./saved-company-comparisons"
 export * from "./workplace"

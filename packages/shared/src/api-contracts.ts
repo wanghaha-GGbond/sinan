@@ -110,6 +110,7 @@ export function isForumReadReceipt(data: unknown, id?: string): data is { ok: tr
 export const ratingDimensionKeys = ["pay_worth", "growth", "leader", "overtime_truth", "promise_delivery"] as const
 type RatingKey = (typeof ratingDimensionKeys)[number]
 export type RatingBreakdown = Partial<Record<RatingKey, number | null>>
+export type RatingDimensionCounts = Partial<Record<RatingKey, number>>
 export type EmployeeRating = {
   workStyle?: WorkStyle | null
   role: "current_employee" | "former_employee" | "intern"
@@ -118,13 +119,14 @@ export type EmployeeRating = {
 }
 export type CompanyRatingResult = {
   mine: EmployeeRating | null
-  summary: { count: number; stars: number | null; dimensionCounts?: Partial<Record<RatingKey, number>> } & RatingBreakdown
+  summary: { count: number; stars: number | null; dimensionCounts?: RatingDimensionCounts } & RatingBreakdown
 }
 
 export type CompanyApiItem = {
   cbti?: CBTIProfile
   cbtiProgress?: CBTIProgress
   ratingBreakdown?: RatingBreakdown
+  ratingDimensionCounts?: RatingDimensionCounts
   employeeStars?: number | null
   ratingCount?: number
   id: string
@@ -315,6 +317,18 @@ function validBreakdown(value: Record<string, unknown>) {
   })
 }
 
+// A long review can skip questions. Only compare a count with the score
+// for the same dimension, never infer it from the overall sample size.
+function validDimensionCounts(counts: unknown, total: unknown, scores: unknown) {
+  if (counts === undefined) return true
+  if (!isRecord(counts) || !isNumber(total) || !Number.isSafeInteger(total) || total < 0 || !isRecord(scores)) return false
+  return ratingDimensionKeys.every(key => {
+    const size = counts[key]
+    return size === undefined || (isNumber(size) && Number.isSafeInteger(size) && size >= 0 &&
+      size <= total && (size === 0) === (scores[key] == null))
+  })
+}
+
 function isStar(value: unknown) {
   return isNumber(value) && Number.isInteger(value) && value >= 1 && value <= 5
 }
@@ -324,12 +338,7 @@ export function isCompanyRatingResult(value: unknown): value is CompanyRatingRes
   const { summary, mine } = value
   const { count, stars } = summary
   if (!isNumber(count) || !Number.isSafeInteger(count) || count < 0 || !validBreakdown(summary)) return false
-  const counts = summary.dimensionCounts
-  if (counts !== undefined && (!isRecord(counts) || !ratingDimensionKeys.every(key => {
-    const size = counts[key]
-    return size === undefined || (isNumber(size) && Number.isSafeInteger(size) && size >= 0 &&
-      size <= count && (size === 0) === (summary[key] == null))
-  }))) return false
+  if (!validDimensionCounts(summary.dimensionCounts, count, summary)) return false
   if (!count) return stars === null && mine === null && ratingDimensionKeys.every(key => summary[key] == null)
   // A zero direction score from a long review contributes a legitimate zero.
   if (!isNumber(stars) || stars < 0 || stars > 5) return false
@@ -371,6 +380,7 @@ export function isCompanyApiItem(value: unknown): value is CompanyApiItem {
     (value.cbti === undefined || isCBTIProfile(value.cbti)) &&
     (value.cbtiProgress === undefined || isCBTIProgress(value.cbtiProgress)) &&
     (value.ratingBreakdown === undefined || (isRecord(value.ratingBreakdown) && validBreakdown(value.ratingBreakdown))) &&
+    validDimensionCounts(value.ratingDimensionCounts, value.ratingCount, value.ratingBreakdown) &&
     (value.employeeStars == null || (typeof value.employeeStars === "number" && value.employeeStars >= 0 && value.employeeStars <= 5)) &&
     (value.ratingCount === undefined || (Number.isSafeInteger(value.ratingCount) && Number(value.ratingCount) >= 0)) &&
     hasString(value, "id") &&
