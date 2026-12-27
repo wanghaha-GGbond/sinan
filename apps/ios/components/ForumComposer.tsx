@@ -1,3 +1,4 @@
+import { PhotoPicker } from "./PhotoPicker"
 import { useEffect, useRef, useState, type RefObject } from "react"
 import { AccessibilityInfo, Keyboard, Platform, Pressable, Text, TextInput, useWindowDimensions, View } from "react-native"
 import { uuid } from "expo-modules-core"
@@ -100,7 +101,7 @@ export function ForumComposer({ owner, post, company, drafts, interrupted, publi
   function edit(patch: Partial<ForumDraft>) {
     if (!title && !content) begin?.()
     const next = { ...draft, ...patch, requestId: undefined }
-    if (next.title || next.content || (!post && next.category !== empty.category)) drafts.set(key, next)
+    if (next.photo || next.title || next.content || (!post && next.category !== empty.category)) drafts.set(key, next)
     else drafts.delete(key)
     setDraft(next)
     setError("")
@@ -119,7 +120,7 @@ export function ForumComposer({ owner, post, company, drafts, interrupted, publi
       setDraft(sending)
       const response = post
         ? await forumWrite(`posts/${post}/replies`, { content, requestId }, owner)
-        : await forumWrite("posts", { companyId: company, category, title, content, requestId }, owner)
+        : await forumWrite("posts", { companyId: company, category, title, content, requestId, ...(draft.photo ? { photo: draft.photo } : {}) }, owner)
       const result = (response as Record<string, { id?: string; status?: string }> | null)?.[post ? "reply" : "post"]
       if (typeof result?.id !== "string" || !result.id.trim() || !isOutcome(result.status)) {
         throw new Error("未能确认提交结果，请重试")
@@ -167,6 +168,7 @@ export function ForumComposer({ owner, post, company, drafts, interrupted, publi
         accessibilityLabel={post ? "回复内容" : "帖子正文"} placeholder={post ? "写下对原帖的回复…" : "聊聊你的经历或想问的事…"}
         placeholderTextColor={colors.muted} onFocus={() => setField("body")} onBlur={() => setField(undefined)}
         value={content} onChangeText={content => edit({ content })} />
+      {!post && <PhotoPicker value={draft.photo} change={photo => edit({ photo })} disabled={busy} />}
       {!!error && <Text accessibilityRole="alert" style={S.error}>{error}</Text>}
       <View style={S.row}>
         <View style={{ flex: 1 }}>

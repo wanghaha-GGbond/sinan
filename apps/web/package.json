@@ -107,6 +107,7 @@
     "react-dom": "19.2.3",
     "react-hook-form": "^7.76.1",
     "recharts": "^3.8.0",
+    "sharp": "0.35.5",
     "sonner": "^2.0.7",
     "tailwind-merge": "^3.6.0",
     "toqr": "0.1.1",

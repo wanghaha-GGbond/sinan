@@ -181,6 +181,7 @@ export default function MeScreen() {
         {user && !loading && <>
           <MessageRow key={"messages-" + user.id} owner={user.id} />
           <Row icon={MessageCircle} title="我的帖子" href={{ pathname: "/community", params: { feed: "mine" } }} />
+          <Row icon={ShieldCheck} title="任职认证与同事圈" href="/me/workplaces" />
           <Row icon={UsersRound} title="关注的公司动态" href={{ pathname: "/community", params: { feed: "following" } }} />
           <Row icon={FileText} title="我的长评价" href="/me/reviews" />
           <Row icon={PenLine} title={hasReview ? "继续写匿名评价" : "写匿名评价"} href="/submit" />

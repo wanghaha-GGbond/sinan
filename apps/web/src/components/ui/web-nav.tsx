@@ -30,7 +30,7 @@ export function WebNav({
     <header role="banner" data-water={water ? "bar" : undefined} className={cn("web-nav", className)}>
       <div className="web-nav-inner">
         <Link href="/" className="web-brand" aria-label="返回在场首页">
-          <Image src="/brand-z.svg" alt="" width={32} height={32} className="rounded-lg" loading="eager" unoptimized />
+          <Image src="/brand-orbit.svg" alt="" width={31} height={31} className="brand-orbit" loading="eager" unoptimized />
           <span className="max-[360px]:hidden">{brand}</span>
         </Link>
 

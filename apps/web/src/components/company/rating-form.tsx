@@ -2,7 +2,7 @@
 
 import { confirmsRating, type CompanyRatingResult } from "@sinan/shared"
 import { formHeaders } from "@/lib/form-owner"
-import { useEffect, useRef, useState } from "react"
+import { useEffect, useId, useRef, useState } from "react"
 import Link from "next/link"
 import { useRouter, useSearchParams } from "next/navigation"
 import { createDraftHandoff } from "@/components/forum/draft-handoff"
@@ -14,6 +14,7 @@ import { withNext } from "@/lib/navigation"
 import { REVIEW_RATING_LABELS } from "@/lib/review-ratings"
 import { CompanyPicker } from "./company-picker"
 import { RatingResult } from "./rating-result"
+import styles from "./company-experience.module.css"
 import { CompanyRating } from "./star-rating"
 import { dimensions, RatingBreakdown, RatingSessionChanged, useCompanyRating, type Rating } from "./rating-summary"
 
@@ -28,10 +29,28 @@ const hints = { pay_worth: "付出与回报是否匹配", growth: "学习、晋�
 
 function Stars({ label, value, change, large }: { label: string; value: number; change: (n: number) => void; large?: boolean }) {
   const [hover, setHover] = useState(0)
+  const paint = useId()
   return <div role="group" aria-label={label} className="flex shrink-0 select-none" onMouseLeave={() => setHover(0)} onBlur={() => setHover(0)}>
+    {large && <svg width="0" height="0" className="absolute" aria-hidden>
+      <defs>
+        <linearGradient id={paint + "-gold"} x1="0%" y1="0%" x2="40%" y2="100%">
+          <stop offset="0%" stopColor="#fff7c1" />
+          <stop offset="40%" stopColor="#ffe17a" />
+          <stop offset="46%" stopColor="#ffcf43" />
+          <stop offset="100%" stopColor="#e89d18" />
+        </linearGradient>
+        <linearGradient id={paint + "-silver"} x1="0%" y1="0%" x2="40%" y2="100%">
+          <stop offset="0%" stopColor="currentColor" stopOpacity=".1" />
+          <stop offset="56%" stopColor="currentColor" stopOpacity=".23" />
+          <stop offset="63%" stopColor="currentColor" stopOpacity=".35" />
+          <stop offset="100%" stopColor="currentColor" stopOpacity=".28" />
+        </linearGradient>
+      </defs>
+    </svg>}
     {[1,2,3,4,5].map(n => <button type="button" key={n} aria-label={label + " " + n + " 星"} aria-pressed={value === n}
       tabIndex={n === (value || 1) ? 0 : -1}
-      className={"grid scroll-my-24 place-items-center rounded-lg focus-visible:outline-2 focus-visible:outline-ring " + (large ? "size-11 min-[370px]:size-12 sm:size-14" : "size-11")}
+      data-lit={n <= (hover || value)}
+      className={styles.starButton + " grid scroll-my-24 place-items-center rounded-lg focus-visible:outline-2 focus-visible:outline-ring " + (large ? "size-11 min-[370px]:size-12 sm:size-14" : "size-11")}
       onMouseEnter={() => setHover(n)} onClick={() => { change(n); setHover(0) }}
       onKeyDown={event => {
         if (event.altKey || event.ctrlKey || event.metaKey || event.nativeEvent.isComposing) return
@@ -46,12 +65,14 @@ function Stars({ label, value, change, large }: { label: string; value: number; 
             next = Number(event.key)
         }
         event.preventDefault()
-        const target = event.currentTarget.parentElement?.children[next - 1]
+        const target = event.currentTarget.parentElement?.querySelectorAll("button")[next - 1]
         if (target instanceof HTMLButtonElement) target.focus()
         if (value !== next) change(next)
         setHover(0)
       }}>
-      <Star aria-hidden strokeWidth={1.6} className={(large ? "size-9 sm:size-10" : "size-7") +
+      <Star aria-hidden strokeWidth={large ? 1.2 : 1.6}
+        style={large ? { fill: `url(#${paint}${n <= (hover || value) ? "-gold" : "-silver"})` } : undefined}
+        className={(large ? "size-10 sm:size-12" : "size-7") +
         (n <= (hover || value) ? " fill-primary text-primary" : " text-muted-foreground")} />
     </button>)}
   </div>
@@ -198,18 +219,21 @@ function RatingEditor({ id, companyName, viewer, onSwitch }: { id: string; compa
         <div className="mt-3 flex gap-2" role="group" aria-label="你的身份" data-rating="你的身份">
           {roles.map(([role, label]) =>
             <button key={role} type="button" aria-pressed={form.role === role} onClick={() => update({ ...form, role })}
-              className="min-h-11 flex-1 rounded-lg border border-input text-sm font-semibold transition-colors hover:bg-muted aria-pressed:border-foreground aria-pressed:bg-foreground aria-pressed:text-background">{label}</button>)}
+              className="min-h-11 flex-1 rounded-lg border border-input text-sm font-semibold transition-colors hover:bg-muted aria-pressed:border-foreground aria-pressed:bg-muted aria-pressed:text-foreground">{label}</button>)}
         </div>
         {error === "你的身份" && <p role="alert" className="mt-2 text-sm text-destructive-bright">请选择你的任职身份。</p>}
-        <div className="mt-4 flex flex-col items-center rounded-xl bg-muted py-3" data-rating="总体评分">
+        <div className={`${styles.ratingHero} mt-4 flex flex-col items-center rounded-2xl py-3`} data-rating="总体评分">
           <h3 className="text-sm font-semibold">总体评分</h3>
           <Stars label="总体评分" large value={form.stars} change={stars => update({ ...form, stars })} />
           {error === "总体评分" ? <p role="alert" className="text-sm text-destructive-bright">请选择总体评分。</p>
-            : <span className="text-sm" aria-live="polite">{form.stars > 0 && `${form.stars} 星 · `}{feelings[form.stars]}</span>}
+            : <span className="mt-1 text-sm" aria-live="polite">{form.stars > 0 && <><strong className="text-xl tabular-nums">{form.stars}</strong> 星 · </>}{feelings[form.stars]}</span>}
         </div>
         <div className="mt-4 mb-1 flex items-center justify-between gap-2">
           <h3 className="font-bold">分项评分</h3>
           <span className="text-xs tabular-nums text-muted-foreground" aria-live="polite">已评 {completed} / {dimensions.length} 项</span>
+        </div>
+        <div className="mb-1 grid grid-cols-5 gap-1" aria-hidden>
+          {dimensions.map(k => <span key={k} className={`h-1 rounded-full ${form.dimensions[k] ? "bg-[var(--orbit)]" : "bg-muted"}`} />)}
         </div>
         <div className="divide-y divide-border">{dimensions.map(k =>
           <div key={k} data-rating={k} className="flex flex-col gap-1 pt-3 pb-2 sm:flex-row sm:items-center sm:justify-between sm:gap-4 sm:py-3">

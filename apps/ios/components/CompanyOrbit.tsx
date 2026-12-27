@@ -6,32 +6,41 @@ import { useDirectoryStyles } from "./DirectoryUI"
 import type { ForumPost } from "../lib/api"
 
 const tones = [
-  ["#D5EDFF", "#6887B8", "#1B223F"],
-  ["#FFF0DC", "#DC9A69", "#472634"],
-  ["#F4EEFF", "#A598DB", "#33285B"],
-  ["#DCFFF4", "#60AEAC", "#123545"],
+  ["#D7EEFF", "#6587B7", "#131B30"],
+  ["#FFE3BF", "#B88965", "#2A1922"],
+  ["#EEE8FF", "#947AC9", "#231B3B"],
+  ["#C4FFF0", "#419D9A", "#0F2C3A"],
 ]
 
 function Planet({ seed, width }: { seed: number; width: number }) {
   const id = "planet" + useId().replace(/[^a-zA-Z0-9]/g, "")
   const [light, mid, dark] = tones[seed % tones.length]
-  const rotation = -18 + (seed % 4) * 8
-  return <Svg width={Math.min(width, 80)} height={56} viewBox="0 0 96 66" accessible={false}>
+  const rotation = [-19, 12, -12, -25][seed % 4]
+  return <Svg width={width} height={62} viewBox="0 0 96 70" accessible={false}>
     <Defs>
-      <RadialGradient id={id} cx="27%" cy="19%" r="81%" fx="27%" fy="19%">
-        <Stop offset="0%" stopColor={light} />
-        <Stop offset="47%" stopColor={mid} />
-        <Stop offset="91%" stopColor={dark} />
-        <Stop offset="100%" stopColor={mid} />
+      <RadialGradient id={id} cx="57%" cy="55%" r="62%" fx="66%" fy="66%">
+        <Stop offset="0%" stopColor="#05080F" />
+        <Stop offset="60%" stopColor={dark} />
+        <Stop offset="82%" stopColor={mid} />
+        <Stop offset="99%" stopColor={light} />
+      </RadialGradient>
+      <RadialGradient id={id + "glow"} cx="50%" cy="50%" r="50%">
+        <Stop offset="0%" stopColor={light} stopOpacity={0.72} />
+        <Stop offset="100%" stopColor={mid} stopOpacity={0} />
       </RadialGradient>
     </Defs>
-    <G rotation={rotation} origin="48,33">
-      <Ellipse cx={48} cy={33} rx={44} ry={10} stroke={mid} strokeWidth={1.2} fill="none" />
-      <Circle cx={48} cy={33} r={25} fill={`url(#${id})`} />
-      <Path d="M4 33a44 10 0 0 0 88 0" fill="none" stroke={light} strokeWidth={1.6} />
-      <Path d="M9 34a39 7 0 0 0 78 0" fill="none" stroke={light} opacity={0.36} />
-      <Circle cx="85" cy="17" r="2.2" fill={mid} />
+    <Circle cx="40" cy="29" r="36" fill={`url(#${id}glow)`} />
+    <G rotation={rotation} origin="48,35">
+      <Ellipse cx={48} cy={35} rx={44} ry={8} stroke={mid} strokeWidth={1} fill="none" />
+      <Circle cx={48} cy={35} r={25} fill={`url(#${id})`} />
+      <Path d="M23 35a25 25 0 0 1 34-23" stroke={light} strokeWidth={1} fill="none" />
+      <Path d="M4 35a44 8 0 0 0 88 0M10 35a38 6 0 0 0 76 0" fill="none" stroke={light} strokeWidth={0.9} />
+      <Path d="M4 35a44 8 0 0 0 88 0" fill="none" stroke={mid} strokeWidth={4} opacity={0.35} />
     </G>
+    <Path d="M30 11l.8 5 5 .8-5 .8-.8 5-.8-5-5-.8 5-.8z" fill="white" />
+    <Circle cx="80" cy="15" r="1.5" fill={light} />
+    <Circle cx="14" cy="30" r="0.8" fill={mid} />
+    <Circle cx="72" cy="59" r="0.9" fill={mid} />
   </Svg>
 }
 

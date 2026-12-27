@@ -66,7 +66,7 @@ export function ForumHeader({ active, boardHref, switchBoard, reviewHref, return
           <Link className="inline-flex min-h-11 items-center px-3 text-sm font-medium" href={withNext("/login", returnTo)}>登录</Link>}
         {!active ?
           <button type="button" disabled={loading} onClick={onCompose} aria-controls="forum-composer"
-            className="inline-flex min-h-11 items-center gap-1 rounded-full bg-primary px-4 text-sm font-semibold text-primary-foreground disabled:opacity-60">
+            className="inline-flex min-h-11 items-center gap-1 rounded-full bg-[#1465de] px-4 text-sm font-semibold text-white hover:bg-[#1058c9] disabled:opacity-60">
             <Plus className="size-4" aria-hidden />发帖
           </button> :
           <Link href={active === "reviews" ? reviewHref : "/community"}

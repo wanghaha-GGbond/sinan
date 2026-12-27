@@ -4,105 +4,18 @@ import { Link, router, useFocusEffect, useLocalSearchParams } from "expo-router"
 import { Check, ChevronDown, Search, Star, X } from "lucide-react-native"
 import { themed, useColors } from "../components/Appearance"
 import { SolidTopbar } from "../components/SinanPrimitives"
+import { CompanyRanking, type BoardView } from "../components/CompanyRanking"
+import { CompanyMark } from "../components/CompanyMark"
 import { Action, useDirectoryStyles } from "../components/DirectoryUI"
-import { getDirectory, getLeaderboard, type CompanyPreview, type DirectoryPage, type Leaderboard } from "../lib/api"
+import { getDirectory, type CompanyPreview, type DirectoryPage } from "../lib/api"
 import { createHistoryReturn } from "../lib/historyReturn"
 
 const sorts = { reviews: "评价最多", score: "评分最高", recent: "最近收录" }
 const demo = process.env.EXPO_PUBLIC_DEMO_RATINGS === "true"
 type Filter = { term: string; city: string; sort: keyof typeof sorts; page: number }
 const defaults: Filter = { term: "", city: "", sort: "reviews", page: 1 }
-type BoardView = { period: keyof Leaderboard; expanded: boolean }
 const directoryReturn = createHistoryReturn<{ filter: Filter; offset: number; board: BoardView }>()
 type Sheet = "city" | "sort"
-const medals = [
-  { backgroundColor: "#fef3c7", color: "#78350f" },
-  { backgroundColor: "#e2e8f0", color: "#334155" },
-  { backgroundColor: "#ffedd5", color: "#7c2d12" },
-]
-
-function Ranking({ visible, board, setBoard, beforeOpen, onReady, onCollapse }: {
-  visible: boolean
-  board: BoardView
-  setBoard: (board: BoardView) => void
-  beforeOpen: () => void
-  onReady: () => void
-  onCollapse: (y: number) => void
-}) {
-  const S = useDirectoryStyles()
-  const styles = useStyles()
-  const colors = useColors()
-  const [retry, setRetry] = useState(0)
-  const [data, setData] = useState<Leaderboard>()
-  const { period, expanded } = board
-  const [error, setError] = useState(false)
-  const top = useRef(0)
-  // Reuse the board across searches. Refresh after leaving the tab to rate a company.
-  const loaded = useRef(false)
-  useFocusEffect(useCallback(() => () => { loaded.current = false }, []))
-  useFocusEffect(useCallback(() => {
-    if (!visible || loaded.current) return
-    let live = true
-    setError(false)
-    getLeaderboard().then(board => {
-      if (live) {
-        loaded.current = true
-        setData(board)
-      }
-    }).catch(() => { if (live) setError(true) })
-    return () => { live = false }
-  }, [visible, retry]))
-  useEffect(() => {
-    if (data || error) onReady()
-  }, [data, error, onReady])
-  if (!visible) return null
-
-  const selected = data?.[period]
-  const leaders = selected?.leaders.filter(item => item.reviewCount >= 3 && Number.isFinite(item.score)) ?? []
-  const rows = expanded ? leaders : leaders.slice(0, 5)
-  return <View onLayout={event => { top.current = event.nativeEvent.layout.y }} style={[S.card, styles.board]}>
-    <View style={[S.row, styles.boardHeading]}>
-      <Text accessibilityRole="header" style={S.name}>公司评分榜</Text>
-      <View style={[S.row, { gap: 4 }]}>
-        {(["year", "month"] as const).map(key => <Action key={key} label={key === "year" ? "年度" : "本月"}
-          active={period === key} accessibilityState={{ selected: period === key }} aria-pressed={period === key}
-          onPress={() => { if (period !== key) setBoard({ period: key, expanded: false }) }} />)}
-      </View>
-    </View>
-    {error ? <Action label="无法加载榜单，点击重试" onPress={() => setRetry(n => n + 1)} /> :
-      !selected ? <ActivityIndicator accessibilityLabel="正在加载榜单" color={colors.muted} style={styles.loader} /> : <>
-        <Text style={[S.meta, { paddingBottom: 8 }]}>{selected.label} · 至少 3 人打分{demo ? " · 示例数据" : ""}</Text>
-        {!rows.length && <Text style={[S.text, { paddingVertical: 12 }]}>本期还没有达到上榜条件的公司。</Text>}
-        {rows.map((item, index) => <Link key={item.id} push asChild href={`/company/${item.id}`}>
-          <Pressable accessibilityRole="link" onPress={beforeOpen}
-            accessibilityLabel={`第 ${index + 1} 名，${item.name}，${item.industry}，${item.city}，${item.score.toFixed(1)} 分，${item.reviewCount} 份评分`}>
-            {({ pressed }) => <View style={[S.row, styles.leader, pressed && styles.pressed]}>
-              <Text style={[S.meta, styles.rank, medals[index]]}>{index + 1}</Text>
-              <View style={styles.grow}>
-                <Text numberOfLines={2} style={[S.name, styles.leaderName]}>{item.name}</Text>
-                <Text style={S.meta} numberOfLines={2}>{[item.industry, item.city].filter(Boolean).join(" · ")}</Text>
-              </View>
-              <View style={{ alignItems: "flex-end", maxWidth: "39%" }}>
-                <View style={styles.stars}>
-                  <Star size={14} color={colors.gold} fill={colors.gold} />
-                  <Text style={S.emphasis}>{item.score.toFixed(1)}</Text>
-                </View>
-                <Text style={S.meta}>{item.reviewCount} 份评分</Text>
-              </View>
-            </View>}
-          </Pressable>
-        </Link>)}
-        {leaders.length > 5 && <Pressable accessibilityRole="button" accessibilityState={{ expanded }} aria-expanded={expanded}
-          style={styles.expand} onPress={() => {
-            if (expanded) onCollapse(top.current)
-            setBoard({ period, expanded: !expanded })
-          }}>
-          <Text style={S.emphasis}>{expanded ? "收起榜单" : `查看前 ${leaders.length} 名`}</Text>
-          <ChevronDown size={16} color={colors.primary} style={{ transform: [{ rotate: expanded ? "180deg" : "0deg" }] }} />
-        </Pressable>}
-      </>}
-  </View>
-}
 
 function CompanyCard({ company, intent, beforeOpen }: {
   beforeOpen: () => void
@@ -125,27 +38,19 @@ function CompanyCard({ company, intent, beforeOpen }: {
       <Pressable accessibilityRole="link" onPress={beforeOpen}>
         {({ pressed }) => <View style={[styles.identity, pressed && styles.pressed]}>
           <View style={S.row}>
-            <View style={styles.monogram} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" aria-hidden>
-              <Text style={S.name}>{Array.from(name)[0]?.toUpperCase()}</Text>
-            </View>
+            <CompanyMark id={company.id} name={name} size={40} />
             <View style={styles.grow}>
               <Text style={S.name}>{name}</Text>
-              <View style={styles.metadata}>
-                {!!company.industry && <Text style={S.meta}>{company.industry}</Text>}
-                {!!company.city && <Text style={S.meta}>{company.city}</Text>}
-              </View>
+              <Text style={S.meta}>{[company.industry, company.city].filter(Boolean).join(" · ")}</Text>
             </View>
+            {rated && <View style={styles.stars}>
+              <Star size={16} color={colors.gold} fill={colors.gold} accessible={false} />
+              <Text style={S.name}>{company.employeeStars?.toFixed(1)}</Text>
+            </View>}
           </View>
-          {fullName !== name && <Text style={S.text}>{fullName}</Text>}
+          {fullName !== name && <Text style={styles.legalName} numberOfLines={2}>{fullName}</Text>}
           <View style={styles.metadata}>
-            {rated ? <>
-              <View style={styles.stars}>
-                <Star size={16} color={colors.gold} fill={colors.gold} />
-                <Text style={S.name}>{company.employeeStars?.toFixed(1)}</Text>
-                <Text style={S.meta}>/ 5</Text>
-              </View>
-              <Text style={S.meta}>{count} 份评分{demo ? "（含示例）" : ""}</Text>
-            </> : <Text style={S.meta}>暂无评分</Text>}
+            <Text style={S.meta}>{rated ? count + " 份评分" + (demo ? "（含示例）" : "") : "暂无评分"}</Text>
             {!!company.reviewCount && <Text style={S.meta}>{company.reviewCount} 条长评价</Text>}
           </View>
         </View>}
@@ -154,7 +59,7 @@ function CompanyCard({ company, intent, beforeOpen }: {
     <View style={[S.row, styles.wrap]}>
       {!rating && <Action wide active={posting} label={posting ? "在这里发帖" : "公司社区"}
         accessibilityLabel={name + (posting ? "发帖" : "社区")} onPress={() => { beforeOpen(); router.push(community) }} />}
-      {!posting && <Action wide active={rating} label="给公司打分" accessibilityLabel={`给${name}打分`} onPress={() => { beforeOpen(); router.push(rate) }} />}
+      {!posting && <Action wide active label="给公司打分" accessibilityLabel={`给${name}打分`} onPress={() => { beforeOpen(); router.push(rate) }} />}
     </View>
   </View>
 }
@@ -198,7 +103,7 @@ export default function DirectoryScreen() {
   const [previous] = useState(directoryReturn.read)
   const [query, setQuery] = useState(previous?.filter.term ?? "")
   const [filter, setFilter] = useState(previous?.filter ?? defaults)
-  const [board, setBoard] = useState<BoardView>(previous?.board ?? { period: "year", expanded: false })
+  const [board, setBoard] = useState<BoardView>(previous?.board ?? { period: "year", expanded: false, compare: false, rules: false })
   const [boardReady, setBoardReady] = useState(false)
   const onBoardReady = useCallback(() => setBoardReady(true), [])
   const offset = useRef(0)
@@ -269,18 +174,16 @@ export default function DirectoryScreen() {
   }
 
   return <View style={S.screen}>
-    <SolidTopbar title="在场" />
+    <SolidTopbar title={posting ? "选择社区" : picking ? "选择公司" : "公司库"} right={
+      <Action label={picking ? "返回公司库" : "给我的公司打分"} active={!picking} onPress={() => {
+        if (picking) input.current?.blur()
+        else input.current?.focus()
+        router.setParams({ intent: picking ? "" : "rate" })
+      }} />
+    } />
     <ScrollView ref={scroll} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag"
       onScroll={Platform.OS === "web" ? event => { offset.current = event.nativeEvent.contentOffset.y } : undefined}
       scrollEventThrottle={16} automaticallyAdjustKeyboardInsets contentContainerStyle={S.body}>
-      <View style={[S.row, styles.wrap]}>
-        <Text accessibilityRole="header" style={S.title}>{posting ? "选择社区" : picking ? "选择公司" : "公司库"}</Text>
-        <Action label={picking ? "返回公司库" : "给我的公司打分"} active={!picking} onPress={() => {
-          if (picking) input.current?.blur()
-          else input.current?.focus()
-          router.setParams({ intent: picking ? "" : "rate" })
-        }} />
-      </View>
       {picking && <Text style={S.meta}>{posting ? "选好公司后，在它的社区里发帖。" : "选择你工作过的公司。每家公司只计一票，可以修改。"}</Text>}
       <View style={{ gap: 8 }}>
         <View style={[S.row, S.input, styles.search, focused && { borderColor: colors.primary }]}>
@@ -313,7 +216,7 @@ export default function DirectoryScreen() {
             onPress={() => apply({ city: "", sort: defaults.sort })}><Text style={S.emphasis}>重置</Text></Pressable>}
         </View>
       </View>
-      <Ranking visible={showRanking} board={board} setBoard={setBoard} beforeOpen={beforeOpen}
+      <CompanyRanking visible={showRanking} board={board} setBoard={setBoard} beforeOpen={beforeOpen}
         onReady={onBoardReady} onCollapse={y => scroll.current?.scrollTo({ y, animated: false })} />
       <View style={[S.row, styles.wrap]} accessibilityLiveRegion="polite">
         <Text style={S.name} accessibilityRole="header">{query.trim() || city ? "筛选结果" : "全部公司"}</Text>
@@ -354,14 +257,8 @@ const useStyles = themed(colors => StyleSheet.create({
   filter: { gap: 4, flexDirection: "row", paddingHorizontal: 10, maxWidth: "100%" },
   reset: { minWidth: 44, minHeight: 44, alignItems: "center", justifyContent: "center" },
   option: { minHeight: 48, paddingVertical: 10, borderBottomWidth: 1, borderBottomColor: colors.borderSoft },
-  board: { paddingHorizontal: 12, paddingVertical: 4, gap: 0 },
-  boardHeading: { flexWrap: "wrap", paddingTop: 5, paddingBottom: 6 },
-  leader: { minHeight: 56, paddingVertical: 7, borderTopWidth: 1, borderTopColor: colors.borderSoft },
-  leaderName: { fontSize: 15, lineHeight: 21 },
-  rank: { minWidth: 22, textAlign: "center", lineHeight: 22, fontWeight: "700", borderRadius: 6, overflow: "hidden" },
-  expand: { flexDirection: "row", alignItems: "center", justifyContent: "center", minHeight: 44, gap: 4, borderTopWidth: 1, borderTopColor: colors.borderSoft },
-  stars: { flexDirection: "row", alignItems: "center", gap: 4 },
+  stars: { flexDirection: "row", alignItems: "center", gap: 4, alignSelf: "flex-start" },
   identity: { gap: 7 },
-  monogram: { minWidth: 38, minHeight: 38, borderRadius: 11, backgroundColor: colors.primarySoft, alignItems: "center", justifyContent: "center" },
+  legalName: { color: colors.textSecondary, fontSize: 13, lineHeight: 20 },
   metadata: { flexDirection: "row", alignItems: "center", flexWrap: "wrap", columnGap: 10, rowGap: 3 },
 }))

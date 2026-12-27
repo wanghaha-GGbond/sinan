@@ -22,6 +22,8 @@ export async function verifyReadinessSchema(execute: (query: SQL) => Promise<{ r
   await execute(sql`select s.status, s.request_id, s.guest_consent_confirmed, s.recap_consent_confirmed, s.private_instructions,
     s.selection_mode, s.min_bid_points, s.points_settled_at, a.user_id, a.request_id, a.question, a.status, a.bid_points, a.points_state, e.actor_user_id
     from dialogue_sessions s, dialogue_applications a, dialogue_audit_events e where false`)
+  await execute(sql`select p.user_id, p.company_id, p.proof, p.joined_at, p.status, m.author_id, m.request_id, m.parent_id, m.status, i.post_id, i.image
+    from workplace_passes p, workplace_messages m, forum_photos i where false`)
   await execute(sql`select a.available, a.frozen, e.operation_key, e.available_delta, e.frozen_delta, e.available_after, e.frozen_after
     from point_accounts a, point_entries e where false`)
 }

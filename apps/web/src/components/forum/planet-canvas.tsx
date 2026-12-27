@@ -37,12 +37,16 @@ function* surface(id:number){
    const grit=rock(u*25+fold*3,v*(id%2===0?39:123)+fold*5)
    const shade=.55*f+.25*fold+.2*grit
    const slope=grit*.7+fold*.3-.56
-   const light=Math.max(0,-.52*x-.83*y+(.08-.1*(id%3))*z+.24*slope)
+   const light=Math.max(0,-.75*x-.6*y-(.2+.06*(id%3))*z+.24*slope)
    const edge=Math.pow(1-z,3)
    const rough=120*(shade-.5)+300*slope+45*(random()-.5)
-   const level=11+6*z+16*(shade-.5)+Math.sqrt(light)*(118+rough+62*light)+edge*(40+100*light)+5*(random()-.5)
+   const level=7+4*z+14*(shade-.5)+Math.sqrt(light)*(115+rough+68*light)+edge*(36+128*light)+5*(random()-.5)
    const p=(j*n+i)*4
-   data[p]=data[p+1]=data[p+2]=level
+   // Cool the penumbra while keeping the illuminated rim almost white.
+   const atmosphere=3+edge*54+light*16
+   data[p]=level
+   data[p+1]=level+atmosphere*.55
+   data[p+2]=level+atmosphere
    data[p+3]=Math.min(255,h*n*92)
   }
  }
@@ -69,19 +73,33 @@ function* renderPlanet(id: number) {
     if(r>369&&r<381||r>402&&r<406)continue
     const t=Math.PI*random()+(front?0:Math.PI)
     const x=r*Math.cos(t),y=width*r*Math.sin(t)+(random()-.5)*6
-    ctx.fillStyle=j%3?'#aaa':'#fff'
+    ctx.fillStyle=j%3?'#93b4d8':'#f9fcff'
     ctx.globalAlpha=(random()*.7+.2)*(j%3?.92:.62)
     const size=random()*1.7+.32
     ctx.fillRect(x,y,size,size)
    }
    for(const r of [315,336,365,384,391,425,446]){
     ctx.lineWidth=r===365?1.9:.85
-    ctx.globalAlpha=.7;ctx.strokeStyle=r%2?'#999':'#eee'
+    ctx.globalAlpha=.7;ctx.strokeStyle=r%2?'#a3bdde':'#edfaff'
     ctx.beginPath();ctx.ellipse(0,0,r,width*r,0,front?0:Math.PI,front?Math.PI:Math.PI*2)
     ctx.stroke()
    }
    ctx.restore()
   }
+  // Backlight and diffraction streak sit behind the sphere and its ring.
+  const light = ctx.createRadialGradient(-168, -142, 0, -168, -142, 155)
+  light.addColorStop(0, "#f5ffff")
+  light.addColorStop(.1, "#abdeffc4")
+  light.addColorStop(.42, "#87b9f04a")
+  light.addColorStop(1, "#6297ce00")
+  ctx.fillStyle = light
+  ctx.fillRect(-330, -308, 325, 325)
+  const streak = ctx.createLinearGradient(-378, 0, 38, 0)
+  streak.addColorStop(0, "#90d4ff00")
+  streak.addColorStop(.5, "#ddf4ffce")
+  streak.addColorStop(1, "#90d4ff00")
+  ctx.fillStyle = streak
+  ctx.fillRect(-378, -144, 416, 3)
   yield* belt(false)
   ctx.drawImage(yield* surface(id),-220,-220,440,440)
   yield* belt(true)

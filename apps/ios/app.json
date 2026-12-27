@@ -67,6 +67,12 @@
             "NSPrivacyCollectedDataTypePurposes": ["NSPrivacyCollectedDataTypePurposeAppFunctionality"]
           },
           {
+            "NSPrivacyCollectedDataType": "NSPrivacyCollectedDataTypePhotosorVideos",
+            "NSPrivacyCollectedDataTypeLinked": true,
+            "NSPrivacyCollectedDataTypeTracking": false,
+            "NSPrivacyCollectedDataTypePurposes": ["NSPrivacyCollectedDataTypePurposeAppFunctionality"]
+          },
+          {
             "NSPrivacyCollectedDataType": "NSPrivacyCollectedDataTypeOtherUserContent",
             "NSPrivacyCollectedDataTypeLinked": true,
             "NSPrivacyCollectedDataTypeTracking": false,
@@ -81,6 +87,11 @@
     ],
     "plugins": [
       "expo-router",
+      ["expo-image-picker", {
+        "photosPermission": "从相册选择一张图片用于发帖或提交任职证明。",
+        "cameraPermission": false,
+        "microphonePermission": false
+      }],
       "expo-secure-store",
       "expo-status-bar",
       "./plugins/with-ios-version"

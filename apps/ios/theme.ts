@@ -1,6 +1,7 @@
 // Colors describe their role in the interface. Keep foreground pairs together
 // so that selected controls and their labels invert as a unit.
 export const lightPalette = {
+  orbit: "#1149CB", orbitSoft: "#E2EDFF",
   primary: "#161618", onPrimary: "#FFFFFF",
   primaryDark: "#202024", primarySoft: "#EDEDF1", primaryForeground: "#19191D",
   ink: "#111114", inkSoft: "#25252A", textSecondary: "#43434C",
@@ -15,15 +16,16 @@ export const lightPalette = {
 export type Palette = typeof lightPalette
 
 export const darkPalette: Palette = {
+  orbit: "#91C8FF", orbitSoft: "#162E51",
   primary: "#F6F6F7", onPrimary: "#101012",
   primaryDark: "#EEEDF1", primarySoft: "#29292F", primaryForeground: "#F7F7FA",
   ink: "#F6F6F7", inkSoft: "#EAEAF0", textSecondary: "#C4C5CE",
   muted: "#A1A2AD", mutedLight: "#9697A3",
-  bg: "#09090B", surface: "#101012", surfaceMuted: "#1A1A1E", surfaceHover: "#232327",
+  bg: "#090B10", surface: "#11141B", surfaceMuted: "#191D24", surfaceHover: "#212731",
   border: "#333338", borderSoft: "#27272D",
   risk: "#FFCA79", riskForeground: "#FFDB97", riskSoft: "#362613",
   danger: "#FF9C9C", dangerSoft: "#39191D", gold: "#F2C376",
-  dark: "#0A0A0C", card: "#161619", darkSecondary: "#C8C9CE", primaryLight: "#26262A",
+  dark: "#0A0A0C", card: "#141820", darkSecondary: "#C8C9CE", primaryLight: "#26262A",
 }
 
 export const RADIUS = {

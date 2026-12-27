@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react"
-import { ActivityIndicator, Platform, ScrollView, StyleSheet, Text, View } from "react-native"
-import { useFocusEffect, useLocalSearchParams, router } from "expo-router"
+import { ActivityIndicator, Platform, Pressable, ScrollView, StyleSheet, Text, View } from "react-native"
+import { Link, useFocusEffect, useLocalSearchParams, router } from "expo-router"
 
 import { AppFooter } from "../../../components/AppShellBits"
 import { CompanyDiscussionPreview } from "../../../components/CompanyDiscussionPreview"
@@ -22,6 +22,8 @@ export default function CompanyScreen() {
   const list = useRef<View>(null)
   const reading = useMemo(() => companyReviewReading(id, scroll), [id])
   const [company, setCompany] = useState<CompanyListItem | null>(null)
+  const reviewsTop = useRef<number | undefined>(undefined)
+  const [reviewsInView, setReviewsInView] = useState(false)
   const [retry, setRetry] = useState(0)
   const [failed, setFailed] = useState(false)
 
@@ -34,17 +36,58 @@ export default function CompanyScreen() {
     return () => { active = false }
   }, [id, retry]))
 
+  function showSection(reviews: boolean) {
+    reading.stop()
+    const position = reviews ? reviewsTop.current : 0
+    if (position === undefined) return
+    scroll.current?.scrollTo({ y: Math.max(0, position - 12), animated: false })
+    setReviewsInView(reviews)
+  }
+
+  const active = !failed && company?.id === id ? company : undefined
   return <View style={S.container}>
     <SolidTopbar title="公司详情" back right={
       <SolidButton title="公司库" size="sm" variant="secondary" onPress={() => router.navigate("/search")} />
     } />
+    {active && <View style={S.navigation}>
+      <Pressable accessibilityRole="button" accessibilityState={{ selected: !reviewsInView }}
+        onPress={() => showSection(false)} style={[S.navItem, !reviewsInView && S.selected]}>
+        <Text style={[S.navText, !reviewsInView && S.highlight]}>概览</Text>
+      </Pressable>
+      <Link push asChild href={`/company/${id}/ratings`}>
+        <Pressable accessibilityRole="link" style={S.navItem}><Text style={S.navText}>评分</Text></Pressable>
+      </Link>
+      <Pressable accessibilityRole="button" accessibilityState={{ selected: reviewsInView }}
+        onPress={() => showSection(true)} style={[S.navItem, reviewsInView && S.selected]}>
+        <Text style={[S.navText, reviewsInView && S.highlight]}>评价</Text>
+      </Pressable>
+      <Link push asChild href={{ pathname: "/company/[id]/community", params: { id, name: active.shortName || active.name } }}>
+        <Pressable accessibilityRole="link" style={S.navItem}><Text style={S.navText}>社区</Text></Pressable>
+      </Link>
+      <Link push asChild href={{ pathname: "/company/[id]/colleagues", params: { id } }}>
+        <Pressable accessibilityRole="link" style={S.navItem}>
+          <Text style={S.navText}>同事圈</Text>
+        </Pressable>
+      </Link>
+    </View>}
     <ScrollView ref={scroll} contentContainerStyle={S.content} scrollEventThrottle={16}
       onContentSizeChange={() => {
         // RN Web's onLayout can miss a pure position change when a sibling grows.
         const inner = scroll.current?.getInnerViewNode()
-        if (inner) list.current?.measureLayout(inner, (_, y) => reading.list(y))
+        if (inner) list.current?.measureLayout(inner, (_, y) => {
+          reviewsTop.current = y
+          reading.list(y)
+        })
       }}
-      onScroll={event => reading.scroll(event.nativeEvent)} onScrollBeginDrag={reading.stop} onTouchMove={reading.stop}
+      onScroll={event => {
+        const { contentOffset, layoutMeasurement, contentSize } = event.nativeEvent
+        reading.scroll(event.nativeEvent)
+        if (reviewsTop.current !== undefined) {
+          const threshold = Math.min(reviewsTop.current, contentSize.height - layoutMeasurement.height)
+          const inView = contentOffset.y > 0 && contentOffset.y >= threshold - 16
+          if (inView !== reviewsInView) setReviewsInView(inView)
+        }
+      }} onScrollBeginDrag={reading.stop} onTouchMove={reading.stop}
       {...Platform.OS === "web" && { onWheel: reading.stop, onKeyDown: (event: { key: string }) => {
         if (["PageUp", "PageDown", "Home", "End", "ArrowUp", "ArrowDown", " "].includes(event.key)) reading.stop()
       } }}>
@@ -57,7 +100,7 @@ export default function CompanyScreen() {
         <CompanyIntelligencePanel company={company} />
         <CompanyDiscussionPreview key={"talk:" + company.id} companyId={company.id}
           name={company.shortName || company.name} beforeOpen={reading.openDiscussion} ready={reading.preview} />
-        <CompanyReviews key={company.id} company={company} reading={reading} list={list} />
+        <CompanyReviews key={company.id} company={company} reading={reading} list={list} reviewsTop={reviewsTop} />
         <AppFooter />
       </>}
     </ScrollView>
@@ -65,7 +108,8 @@ export default function CompanyScreen() {
 }
 
 // A slow or failed review request must not block the rating and community links.
-function CompanyReviews({ company, reading, list }: {
+function CompanyReviews({ company, reading, list, reviewsTop }: {
+  reviewsTop: RefObject<number | undefined>
   company: CompanyListItem; reading: ReturnType<typeof companyReviewReading>; list: RefObject<View | null>
 }) {
   const S = useStyles()
@@ -136,7 +180,10 @@ function CompanyReviews({ company, reading, list }: {
   const recommendation = companyRecommendation(company)
   const write = () => router.push({ pathname: "/submit", params: { companyId: company.id } })
 
-  return <View ref={list} collapsable={false} style={S.reviews} onLayout={event => reading.list(event.nativeEvent.layout.y)}>
+  return <View ref={list} collapsable={false} style={S.reviews} onLayout={event => {
+    reviewsTop.current = event.nativeEvent.layout.y
+    reading.list(event.nativeEvent.layout.y)
+  }}>
     <View style={S.sectionHeader}>
       <View style={S.heading}>
         <Text accessibilityRole="header" style={S.sectionTitle}>公开长评价</Text>
@@ -172,6 +219,13 @@ function CompanyReviews({ company, reading, list }: {
 
 const useStyles = themed(colors => StyleSheet.create({
   container: { flex: 1, backgroundColor: colors.bg },
+  navigation: { width: "100%", maxWidth: 760, alignSelf: "center", flexDirection: "row", paddingHorizontal: 10,
+    borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border },
+  navItem: { minHeight: 46, flex: 1, minWidth: 44, alignItems: "center", justifyContent: "center",
+    borderBottomWidth: 2, borderBottomColor: "transparent" },
+  navText: { fontSize: 14, lineHeight: 21, fontWeight: "600", color: colors.muted },
+  selected: { borderBottomColor: colors.orbit },
+  highlight: { color: colors.orbit, fontWeight: "800" },
   content: { width: "100%", maxWidth: 760, alignSelf: "center", padding: 16, gap: 18, paddingBottom: 40 },
   loader: { marginTop: 64 },
   card: { padding: 16, gap: 8 },

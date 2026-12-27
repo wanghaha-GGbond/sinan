@@ -1,6 +1,6 @@
 import { onAccountChange, type categories } from "./api"
 
-export type ForumDraft = { title: string; category: keyof typeof categories; content: string; requestId?: string }
+export type ForumDraft = { photo?: string; title: string; category: keyof typeof categories; content: string; requestId?: string }
 export type ForumDrafts = Map<string, ForumDraft>
 export type ForumTarget = { company: string; post?: string }
 export type ForumInterruption = (reason: "expired" | "changed" | "verify", target: ForumTarget) => void

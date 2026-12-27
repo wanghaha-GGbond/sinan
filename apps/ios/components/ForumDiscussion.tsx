@@ -1,3 +1,4 @@
+import { ForumPhoto } from "./PhotoPicker"
 import { useCallback, useEffect, useRef, useState } from "react"
 import { ActivityIndicator, Pressable, Text, type TextInput, View } from "react-native"
 import { Link } from "expo-router"
@@ -28,7 +29,7 @@ function ReplyPanel({ reply, focused, preview, onReply }: { reply: ForumReply; f
   const colors = useColors()
   const [full, setFull] = useState(false)
   const long = (focused || preview) && (reply.content.length > 95 || reply.content.split("\n").length > 4)
-  return <View style={[S.panel, focused && { borderLeftWidth: 3, borderLeftColor: colors.primary }]}>
+  return <View style={[S.panel, { borderColor: colors.border, borderWidth: 1, backgroundColor: colors.card }, focused && { borderLeftWidth: 3, borderLeftColor: colors.orbit }]}>
     {focused && <View style={[S.row, { flexWrap: "wrap" }]}>
       <Text accessibilityRole="header" style={S.emphasis}>消息中的回复</Text>
       {onReply && <Action label="回复原帖" onPress={onReply} />}
@@ -149,7 +150,7 @@ export function ForumDiscussion({ owner, item, login, interrupted, recovered, up
       }} />
 
   return <View onLayout={event => measure(event.nativeEvent.layout.y)}
-    style={{ gap: 4, paddingTop: 2, paddingBottom: 6, borderTopColor: colors.borderSoft, borderTopWidth: 1 }}>
+    style={{ gap: 6, marginVertical: 5, paddingVertical: 10, paddingHorizontal: 14, marginHorizontal: -6, borderRadius: 20, borderColor: colors.borderSoft, borderWidth: 1, backgroundColor: colors.surface }}>
     <View style={S.row}>
       {/* Keep the source thread or personal feed in its own tab for Back. */}
       <Link push asChild href={inCompany ? `/company/${item.companyId}` :
@@ -158,31 +159,34 @@ export function ForumDiscussion({ owner, item, login, interrupted, recovered, up
           accessibilityHint={inCompany ? "查看公司档案" : "打开公司社区"}
           style={{ flex: 1, minWidth: 44, minHeight: 44, justifyContent: "center" }} onPress={() => beforeOpen()}>
           {({ pressed }) => <View style={[S.row, { justifyContent: "flex-start", opacity: pressed ? 0.65 : 1 }]}>
-            {!inCompany && <CompanyMark id={item.companyId} name={item.companyName} />}
+            {!inCompany && <CompanyMark id={item.companyId} name={item.companyName} size={32} />}
             <Text numberOfLines={2} style={[S.emphasis, { flexShrink: 1 }]}>{inCompany ? "公司档案" : item.companyName} ›</Text>
           </View>}
         </Pressable>
       </Link>
-      <Text style={[S.meta, { maxWidth: "52%", textAlign: "right" }]}>{categories[item.category]} · {new Date(item.createdAt).toLocaleDateString("zh-CN")}</Text>
+      <Text style={[S.meta, { maxWidth: "52%", textAlign: "right" }]}><Text style={{ color: colors.orbit }}># {categories[item.category]}</Text> · {new Date(item.createdAt).toLocaleDateString("zh-CN")}</Text>
     </View>
     <Pressable accessibilityRole="button" aria-expanded={canFold ? fullPost : open} accessibilityState={{ expanded: canFold ? fullPost : open }} style={{ gap: 7 }}
       onPress={canFold ? () => setFullPost(full => !full) : toggle}>
-      <Text style={[S.name, { fontSize: 18, lineHeight: 26 }]} numberOfLines={canFold && !fullPost ? 3 : undefined}>{item.title}</Text>
+      <Text style={[S.name, { fontSize: 19, lineHeight: 27 }]} numberOfLines={canFold && !fullPost ? 3 : undefined}>
+        {item.title.startsWith("【示例】") ? <><Text style={S.meta}>【示例】</Text>{item.title.slice(4)}</> : item.title}
+      </Text>
       <Text style={S.text} numberOfLines={canFold ? fullPost ? undefined : 3 : open ? undefined : 4}>{item.content}</Text>
       {canFold && <Text style={S.emphasis}>{fullPost ? "收起全文" : "展开全文"}</Text>}
     </Pressable>
+    {item.hasPhoto && <ForumPhoto key={item.id} id={item.id} />}
     <View style={S.row}>
       <Text numberOfLines={1} style={[S.meta, { flex: 1 }]}>{item.isMine ? "我" : item.authorLabel}</Text>
       {visible ? <>
         <Pressable accessibilityRole="button" accessibilityLabel={(item.isUseful ? "取消赞同" : "赞同") + "，" + item.usefulCount + " 人"}
           aria-pressed={item.isUseful} accessibilityState={{ selected: item.isUseful }} disabled={voting} onPress={vote}
           style={[S.row, { minHeight: 44, minWidth: 52, justifyContent: "center", gap: 5 }]}>
-          <ThumbsUp size={17} fill={item.isUseful ? colors.ink : "none"} color={item.isUseful ? colors.ink : colors.muted} />
-          <Text style={item.isUseful ? S.emphasis : S.meta}>{item.usefulCount}</Text>
+          <ThumbsUp size={17} fill={item.isUseful ? colors.orbit : "none"} color={item.isUseful ? colors.orbit : colors.muted} />
+          <Text style={item.isUseful ? [S.emphasis, { color: colors.orbit }] : S.meta}>{item.usefulCount}</Text>
         </Pressable>
         <Pressable accessibilityRole="button" aria-expanded={open} accessibilityState={{ expanded: open }} onPress={toggle}
           style={[S.row, { minHeight: 44, gap: 5 }]}>
-          {open ? <ChevronDown size={17} color={colors.muted} /> : <MessageCircle size={17} color={colors.muted} />}
+          {open ? <ChevronDown size={17} color={colors.orbit} /> : <MessageCircle size={17} color={colors.muted} />}
           <Text style={S.meta}>{open ? "收起讨论" : item.replyCount + " 条回复"}</Text>
         </Pressable>
       </> : <Text style={S.emphasis}>{statusLabel(item.status)}</Text>}

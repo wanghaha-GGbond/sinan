@@ -1,4 +1,5 @@
 import { Star } from "lucide-react"
+import styles from "./company-experience.module.css"
 
 // The stored direction score remains on its original 0-10 scale.
 export function companyDisplayScore(score: number | null | undefined, reviewCount: number) {
@@ -17,7 +18,7 @@ export function CompanyRating({ score, prominent = false }: { score: number | nu
           {Array.from({ length: 5 }, (_, index) => (
             <span key={index} className="relative size-4 text-border">
               <Star className="size-4" />
-              <span className="absolute inset-0 overflow-hidden text-foreground" style={{ width: `${Math.max(0, Math.min(1, score - index)) * 100}%` }}>
+              <span className={`absolute inset-0 overflow-hidden ${styles.filledStar}`} style={{ width: `${Math.max(0, Math.min(1, score - index)) * 100}%` }}>
                 <Star className="size-4 max-w-none fill-current" />
               </span>
             </span>

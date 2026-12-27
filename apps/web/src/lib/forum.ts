@@ -1,10 +1,11 @@
+import { maxPhotoChars } from "@sinan/shared"
 import { z } from "zod"
 
 export const forumCategories = { question: "提问", experience: "工作体验", interview: "面试交流", career: "职业发展" } as const
 export const forumCategorySchema = z.enum(["question", "experience", "interview", "career"])
 export const feedbackCodes = z.enum(["privacy", "conduct", "context", "promotion"])
 export { feedbackLabels, type ForumInbox, type ForumNotice } from "@sinan/shared"
-export const forumPostInput = z.object({ requestId: z.uuid(), companyId: z.uuid(), category: forumCategorySchema,
+export const forumPostInput = z.object({ photo: z.string().max(maxPhotoChars).optional(), requestId: z.uuid(), companyId: z.uuid(), category: forumCategorySchema,
   title: z.string().trim().min(4, "标题至少 4 个字").max(100), content: z.string().trim().min(10, "正文至少 10 个字").max(3000),
 }).strict()
 export const forumReplyInput = z.object({ requestId: z.uuid(), parentReplyId: z.uuid().optional(), content: z.string().trim().min(2, "回复至少 2 个字").max(1000) }).strict()
@@ -20,6 +21,7 @@ export const forumFiltersSchema = z.object({ companyId: z.uuid().optional(), cat
 }).strict()
 export type ForumFilters = z.infer<typeof forumFiltersSchema>
 export type ForumPost = {
+  hasPhoto?: boolean
   id: string; companyId: string; companyName: string; category: keyof typeof forumCategories;
   title: string; content: string; status: string; authorLabel: string; isMine: boolean;
   usefulCount: number; replyCount: number; isUseful: boolean; createdAt: string;

@@ -478,6 +478,7 @@ export async function saveCompanyRating(id: string, rating: EmployeeRating, owne
 
 export const categories = { question: "提问", experience: "工作体验", interview: "面试交流", career: "职业发展" }
 export type ForumPost = {
+  hasPhoto?: boolean
   id: string; companyId: string; companyName: string; title: string; content: string
   authorLabel: string; usefulCount: number; replyCount: number; createdAt: string
   category: keyof typeof categories; status: string; isUseful: boolean; isMine: boolean
@@ -540,7 +541,7 @@ export function forumThread(id: string, cursor?: string, replyId?: string) {
     "/api/forum/posts/" + encodeURIComponent(id) + (suffix ? "?" + suffix : ""))
 }
 export async function forumWrite(path: "posts" | `posts/${string}/replies`, input: Record<string, string>, owner: string) {
-  return request("/api/forum/" + path, { method: "POST", body: JSON.stringify(input) }, undefined, await verifiedToken(owner))
+  return request("/api/forum/" + path + (input.photo ? "?photo=1" : ""), { method: "POST", body: JSON.stringify(input) }, undefined, await verifiedToken(owner))
 }
 export function votePost(id: string, useful: boolean) {
   return request<{ isUseful: boolean; usefulCount: number }>("/api/forum/posts/" + encodeURIComponent(id) + "/useful",
@@ -589,4 +590,22 @@ export function markForumRead(owner: string, id?: string) {
   return inboxRequest(owner, "", {
     method: "PATCH", body: JSON.stringify(id === undefined ? { all: true } : { id }),
   }, (data): data is { ok: true } => isForumReadReceipt(data, id))
+}
+
+export async function forumPhoto(id: string) {
+  const token = await getToken()
+  return inSession(token, () => request<{ image: string }>("/api/forum/posts/" + encodeURIComponent(id) + "/photo", {}, undefined, token))
+}
+
+export function myWorkplaces(owner: string) {
+  return privateRead<{ workplaces: import("@sinan/shared").WorkPass[] }>("/api/workplaces", owner)
+}
+export function readColleagues(id: string, owner: string, before?: string) {
+  return privateRead<import("@sinan/shared").ColleagueRoom>("/api/workplaces/" + encodeURIComponent(id) +
+    (before ? "?before=" + encodeURIComponent(before) : ""), owner)
+}
+export async function writeColleagues(id: string, owner: string, data: import("@sinan/shared").WorkplaceAction) {
+  const token = await verifiedToken(owner)
+  return inSession(token, () => request<{ done: string }>("/api/workplaces/" + encodeURIComponent(id),
+    { method: "POST", headers: { "X-Sinan-Form-Owner": encodeURIComponent(owner) }, body: JSON.stringify(data) }, undefined, token))
 }

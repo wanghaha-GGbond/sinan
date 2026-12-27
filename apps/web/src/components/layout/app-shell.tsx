@@ -43,7 +43,7 @@ function MainNav() {
   if (["/", "/community"].includes(pathname)) return null
   const isAuthRoute = isAccountEntry(pathname)
 
-  const next = pathname === "/rate" || /^\/company\/[^/]+\/ratings$/.test(pathname) ? pathname : undefined
+  const next = pathname === "/rate" || pathname === "/me/workplaces" || /^\/company\/[^/]+\/(ratings|colleagues)$/.test(pathname) ? pathname : undefined
 
   return (
     <WebNav

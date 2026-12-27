@@ -526,6 +526,11 @@ function MeContent({
         </div>
       </div>
 
+      <Link href="/me/workplaces" className="flex min-h-16 items-center gap-3 rounded-2xl border border-border bg-card px-4 py-3">
+        <ShieldCheck aria-hidden className="text-[var(--orbit)]" />
+        <span className="flex-1 text-sm font-semibold">任职认证与同事圈<span className="mt-1 block text-xs font-normal text-muted-foreground">管理在职和过往经历，和同事匿名交流</span></span>
+        <ChevronRight size={18} aria-hidden />
+      </Link>
       <MyRatings />
       <nav aria-label="我的社区" className="grid rounded-2xl border border-border bg-card p-1 sm:grid-cols-2">
         <Shortcut href="/me/notifications" label="消息与审核结果" icon={Bell} />

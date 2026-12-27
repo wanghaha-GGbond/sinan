@@ -15,25 +15,25 @@ const marks = new Map<string, ImageSourcePropType>([
   ["10000000-0000-4000-8000-000000000016/携程集团", require("../../web/public/company-logos/16-caf0c7b4963f.png")],
 ])
 
-export function CompanyMark({ id, name }: { id: string; name: string }) {
+export function CompanyMark({ id, name, size = 28 }: { id: string; name: string; size?: number }) {
   const key = id + "/" + name
-  return <Mark key={key} source={marks.get(key)} initial={Array.from(name.trim())[0]} />
+  return <Mark key={key} size={size} source={marks.get(key)} initial={Array.from(name.trim())[0]} />
 }
 
-function Mark({ source, initial }: { source?: ImageSourcePropType; initial?: string }) {
+function Mark({ source, initial, size }: { source?: ImageSourcePropType; initial?: string; size: number }) {
   const colors = useColors()
   const [state, setState] = useState<"loading" | "ready" | "failed">("loading")
   const ready = state === "ready"
   const loaded = useCallback(() => setState("ready"), [])
   const failed = useCallback(() => setState("failed"), [])
   return <View aria-hidden accessibilityElementsHidden importantForAccessibility="no-hide-descendants"
-    style={{ width: 28, height: 28, borderRadius: 8, alignItems: "center", justifyContent: "center",
+    style={{ width: size, height: size, borderRadius: Math.round(size * 0.28), alignItems: "center", justifyContent: "center",
       backgroundColor: ready ? "#FFFFFF" : colors.primarySoft }}>
-    {!ready && <Text maxFontSizeMultiplier={1.3} style={{ color: colors.primaryForeground, fontWeight: "700", fontSize: 14 }}>
+    {!ready && <Text maxFontSizeMultiplier={1.3} style={{ color: colors.primaryForeground, fontWeight: "700", fontSize: Math.round(size / 2) }}>
       {initial}
     </Text>}
     {source && state !== "failed" && <Image accessible={false} source={source} resizeMode="contain"
-      style={{ position: "absolute", width: 22, height: 22, opacity: ready ? 1 : 0 }}
+      style={{ position: "absolute", width: Math.round(size * 0.8), height: Math.round(size * 0.8), opacity: ready ? 1 : 0 }}
       onLoad={loaded} onError={failed} />}
   </View>
 }

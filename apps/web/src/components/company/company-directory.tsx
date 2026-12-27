@@ -52,7 +52,10 @@ function DirectoryResults({ leaderboard }: { leaderboard?: CompanyLeaderboardDat
     setComposition(null)
     setTerm("")
     setCategoriesOpen(false)
-    replaceUrlSearchParams(new URLSearchParams())
+    const next = new URLSearchParams(window.location.search)
+    // Returning from a filtered directory should restore the same leaderboard.
+    for (const key of ["q", "sort", "city", "rated", "page"]) next.delete(key)
+    replaceUrlSearchParams(next)
     searchBox.current?.focus()
   }
   const result = useQuery({
@@ -81,7 +84,7 @@ function DirectoryResults({ leaderboard }: { leaderboard?: CompanyLeaderboardDat
 
   const addUrl = "/submit/review?mode=add-company&name=" + encodeURIComponent(query.trim())
   const leaders = useQuery<CompanyLeaderboardData>({
-    queryKey: ["company-leaderboard"], initialData: leaderboard, enabled: !filtered,
+    queryKey: ["company-leaderboard"], initialData: leaderboard, enabled: !filtered && page === 1,
     queryFn: async ({signal}) => {
       const response = await fetch("/api/companies/leaderboard", {signal, cache: "no-store"})
       if (!response.ok) throw new Error("榜单暂不可用")
@@ -93,7 +96,7 @@ function DirectoryResults({ leaderboard }: { leaderboard?: CompanyLeaderboardDat
   return (
     <div data-testid="company-directory">
       <div className="grid items-center gap-x-6 gap-y-1 lg:grid-cols-[minmax(0,1fr)_26rem]">
-        <div className="flex min-h-12 min-w-0 items-center gap-2 rounded-xl border border-border bg-muted pl-3 pr-1 focus-within:border-ring focus-within:ring-1 focus-within:ring-ring">
+        <div className="flex min-h-12 min-w-0 items-center gap-2 rounded-2xl border border-border bg-card pl-3 pr-1 focus-within:border-[var(--orbit)] focus-within:ring-1 focus-within:ring-[var(--orbit)]">
           <Search className="size-[18px] shrink-0 text-muted-foreground" aria-hidden />
           <input
             ref={searchBox} value={query} aria-label="搜索公司" enterKeyHint="search" maxLength={160}

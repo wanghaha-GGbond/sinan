@@ -9,7 +9,16 @@
 .os-stage{position:relative;width:100%;aspect-ratio:512/440;touch-action:pan-y pinch-zoom;user-select:none;isolation:isolate}
 .os-traces{position:absolute;inset:0;width:100%;height:100%;opacity:.28;pointer-events:none}
 .os-stage:before{content:"";position:absolute;inset:13%;background:radial-gradient(ellipse 50% 50%,#0002 12%,transparent 100%);transform:translate(1%,8%);z-index:-1}
-.dark .os-stage:before{background:radial-gradient(ellipse 50% 50%,#fff3 3%,transparent 100%);transform:none}
+.dark .os-stage::before {
+  inset: 0;
+  transform: none;
+  background:
+    radial-gradient(ellipse 32% 35% at 43% 44%, #6c98c270 25%, transparent),
+    radial-gradient(ellipse 50% 47% at 52% 48%, #385c842e 20%, transparent);
+}
+.dark .os-traces { color: #aecdec; opacity: .46; }
+.dark .os-traces g[stroke] { opacity: .44; }
+.os-stage .os-orb { box-shadow: 0 0 32px #658bb825; }
 .planet-hub .os-orb{position:absolute;inset:25% 28.5%;border-radius:50%;outline-offset:6px}
 .os-orb canvas{position:absolute;left:50%;top:50%;width:233%;height:auto;max-width:none;translate:-50% -50%;pointer-events:none}
 .planet-hub .os-node{position:absolute;justify-content:flex-start;gap:10px;max-width:47%;text-align:left;min-height:46px}
@@ -26,11 +35,11 @@
 .planet-hub .os-dial button:not(.os-name){color:var(--s);border:1px solid var(--line);border-radius:50%}
 .planet-hub .os-name{display:grid;text-align:center;gap:4px}
 .os-name b{font-size:22px;line-height:1.35;letter-spacing:.035em;font-weight:590}
-.os-name span{font-size:13px;color:var(--s)}
+.os-name span{font-size:13px;color:var(--orbit)}
 
 
 .os-orb,.os-node,.os-name,.os-dial button{display:flex;align-items:center;justify-content:center}
-.os-node .satellite{border-radius:50%;padding:6px;background:var(--paper);filter:grayscale(1);flex-shrink:0}
+.os-node .satellite{border-radius:50%;padding:6px;background:var(--paper);flex-shrink:0}
 .os-node .satellite[data-logo-state="ready"]{background:#fff}
 .os-dial button svg{width:18px;height:18px}
 .os-name{text-align:center;min-width:0}
@@ -44,13 +53,14 @@
   .planet-hub .os-dial button:hover { background: var(--muted); color: var(--foreground); }
 }
 .os-orb:has(canvas:not([data-surface])) {
-  background: radial-gradient(circle at 26% 17%, #ccc, #444 39%, #111 69%, #333);
+  background: radial-gradient(circle at 66% 67%, #050910 10%, #0c1725 44%, #517196 67%, #e6f2ff 82%, #f4ffff);
+  box-shadow: -6px -7px 14px #91bde345, inset 1px 1px 1px #f3ffff;
 }
 /* Keep the orbit legible while the surface is drawn or canvas is unavailable. */
 .os-orb:has(canvas:not([data-surface]))::after {
   content: ""; position: absolute; pointer-events: none;
   inset: 30% -42%; border-radius: 50%; transform: rotate(-22deg);
-  border: 2px solid #a1a1a1; box-shadow: 0 0 0 2px #8886;
+  border: 1px solid #c5defa; box-shadow: 0 0 0 2px #7890b177, inset 0 0 0 1px #d5e6ff66;
   clip-path: polygon(-5% -15%, 25% -15%, 25% 50%, 75% 50%, 75% -15%, 105% -15%, 105% 115%, -5% 115%);
 }
 @media(prefers-reduced-motion:no-preference) and (forced-colors:none){
@@ -112,7 +122,7 @@
 .starter-company { min-width: 0; gap: 8px; font-size: 14px; font-weight: 550; }
 .starter-company > span:not(.starter-logo) { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .starter-company svg { flex: none; margin-left: -6px; color: var(--muted-foreground); }
-.starters .starter-logo { border-radius: 50%; width: 32px; height: 32px; padding: 5px; filter: grayscale(1); font-size: 14px; }
+.starters .starter-logo { border-radius: 50%; width: 32px; height: 32px; padding: 5px; font-size: 14px; }
 .starter-label { color: var(--muted-foreground); font-size: 13px; flex: none; }
 .starter-item > .starter-label { display: block; margin-top: 8px; }
 .starter-rating { margin-left: auto; }

@@ -35,7 +35,7 @@ export function forumOriginAllowed(origin: string, requestUrl: string, host: str
     return source.host === host && (source.protocol === "https:" || (loopback && source.protocol === "http:"))
   } catch { return false }
 }
-export async function readForumJson<T>(request: Request, schema: z.ZodType<T>): Promise<T> {
+export async function readForumJson<T>(request: Request, schema: z.ZodType<T>, maxBytes = 16 * 1024): Promise<T> {
   const reader = request.body?.getReader()
   if (!reader) throw new ForumError(400, "请填写内容")
   const chunks: Uint8Array[] = []; let length = 0
@@ -43,7 +43,7 @@ export async function readForumJson<T>(request: Request, schema: z.ZodType<T>): 
     while (true) {
       const { value, done } = await reader.read(); if (done) break
       length += value.length
-      if (length > 16 * 1024) { await reader.cancel(); throw new ForumError(413, "内容过长") }
+      if (length > maxBytes) { await reader.cancel(); throw new ForumError(413, "内容过长") }
       chunks.push(value)
     }
   } finally { reader.releaseLock() }

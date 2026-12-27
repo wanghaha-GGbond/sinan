@@ -9,5 +9,5 @@ export default async function CompanyForum({ params }: { params: Promise<{ id: s
   let company
   try { company = await getPublicCompanyHeader(id) } catch { return <ErrorState title="公司信息加载失败" message="请稍后重试。" /> }
   if (!company) notFound()
-  return <section className="bg-background px-4 pb-6 pt-3 sm:px-8 sm:pt-2"><div className="mx-auto max-w-page"><CompanyPageHeader company={company} active="论坛" /><Suspense fallback={<p className="p-5" role="status">正在加载论坛…</p>}><ForumHub company={company} /></Suspense></div></section>
+  return <section className="bg-background px-4 pb-6 pt-3 sm:px-8 sm:pt-2"><div className="mx-auto max-w-page"><CompanyPageHeader company={company} active="社区" /><Suspense fallback={<p className="p-5" role="status">正在加载论坛…</p>}><ForumHub company={company} /></Suspense></div></section>
 }

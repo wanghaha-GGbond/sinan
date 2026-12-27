@@ -1,6 +1,7 @@
 "use client"
 
-import { useEffect, useId, useRef } from "react"
+import { brandMark } from "@sinan/shared"
+import { useEffect, useRef } from "react"
 import "./water-motion.css"
 
 // A persistent layer lets a wave finish even if the tapped control navigates away.
@@ -53,7 +54,6 @@ export function WaterMotion() {
 }
 
 export function WaterBubble() {
-  const id = useId()
   const icon = useRef<SVGSVGElement>(null)
   function bounce() {
     if (window.matchMedia("(prefers-reduced-motion: reduce), (forced-colors: active)").matches) return
@@ -72,20 +72,10 @@ export function WaterBubble() {
   return (
     <button type="button" data-bubble="" aria-label="戳一下水泡" onClick={bounce}>
       <svg ref={icon} viewBox="0 0 64 64" aria-hidden="true">
-        <defs>
-          <radialGradient id={id} cx=".33" cy=".2" r=".8">
-            <stop stopColor="#fff" />
-            <stop offset=".46" stopColor="#e4e4e4" />
-            <stop offset=".85" stopColor="#969696" />
-            <stop offset="1" stopColor="#393939" />
-          </radialGradient>
-        </defs>
-        <circle cx="32" cy="32" r="28" fill={`url(#${id})`} />
-        <path d="M12 24Q16 13 27 12" fill="none" stroke="white" strokeWidth="5" strokeLinecap="round" />
-        <path d="M17 48Q34 59 51 42Q39 63 17 48" fill="white" opacity=".55" />
-        <g stroke="#202020" fill="none" strokeLinecap="round" strokeWidth="3.5">
-          <path d="M22 30v3m20-3v3" />
-          <path d="M27 39q5 5 10 0" />
+        <circle cx="32" cy="32" r="31" fill="var(--muted)" />
+        <g>
+          <path transform="translate(6 5) scale(.81)" d={brandMark.buildings} fill="var(--foreground)" />
+          <path transform="translate(6 5) scale(.81)" d={brandMark.person} fill="var(--foreground)" />
         </g>
       </svg>
     </button>

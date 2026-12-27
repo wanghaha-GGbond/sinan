@@ -1,4 +1,5 @@
 "use client"
+import { PostPhoto } from "./photo"
 import { useEffect, useImperativeHandle, useRef, useState, type Ref } from "react"
 import Link from "next/link"
 import { z } from "zod"
@@ -76,6 +77,7 @@ export function ForumThread({ postId, inline = false, originHref, onOpenParent }
         <ForumByline post={post} topicHref={`/community?category=${post.category}`} />
         <h1><ForumTitle title={post.title} /></h1>
         <p className="mt-3 whitespace-pre-wrap text-base leading-7">{post.content}</p>
+        {post.hasPhoto && <PostPhoto id={post.id} />}
         {post.status !== "visible" && <p role="status" className="mt-5 rounded-lg bg-muted p-3 text-sm">{post.status === "pending_review" ? "已提交，等待审核" : post.status === "rejected" ? "未通过审核" : "暂不公开"} · 仅自己可见</p>}
         <div className="mt-3 flex flex-wrap items-center justify-between gap-4 border-t border-border [&>div]:min-w-36">{post.status === "visible" && <ForumActions postId={postId} usefulCount={post.usefulCount} isUseful={post.isUseful} />}{post.isMine ? <button disabled={deleting} type="button" className="min-h-11 text-xs text-muted-foreground underline" onClick={() => void remove()}>删除帖子</button> : post.status === "visible" && <ForumReport postId={postId} />}</div>
       </article>}

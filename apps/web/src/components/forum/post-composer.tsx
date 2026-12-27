@@ -1,4 +1,5 @@
 "use client"
+import { PhotoPicker } from "./photo"
 import { useEffect, useEffectEvent, useImperativeHandle, useRef, useState, type Ref } from "react"
 import { ChevronUp, PenLine, Search } from "lucide-react"
 import { useRouter, useSearchParams } from "next/navigation"
@@ -67,6 +68,7 @@ function ComposerForm({ composerRef, companyId: initialCompanyId, selected, retu
   const [title, setTitle] = useState(draft?.title ?? ""), [content, setContent] = useState(draft?.content ?? "")
   const [pending, setPending] = useState<DiscussionStarter>()
   const [folded, setFolded] = useState(false)
+  const [photo, setPhoto] = useState<string>()
   const edited = useRef(Boolean(draft))
   const details = useRef<HTMLDetailsElement>(null)
   const body = useRef<HTMLTextAreaElement>(null)
@@ -93,6 +95,7 @@ function ComposerForm({ composerRef, companyId: initialCompanyId, selected, retu
     setCompanyId(initialCompanyId || starter.companyId)
     setSelectedCategory(starter.category)
     setTitle(starter.title)
+    setPhoto(undefined)
     setContent("")
     setFolded(!!starter.companyId)
     edited.current = false
@@ -108,7 +111,7 @@ function ComposerForm({ composerRef, companyId: initialCompanyId, selected, retu
       setOpen(true)
       if (!starter || (!starter.title && (inline || title || content || edited.current))) {
         focusEditor()
-      } else if (edited.current && (title || content || term || companyId !== initialCompanyId)) {
+      } else if (edited.current && (photo || title || content || term || companyId !== initialCompanyId)) {
         // Never reassign someone's draft to another company implicitly.
         details.current.scrollIntoView({ block: "start", behavior: "instant" })
         setPending(starter)
@@ -125,13 +128,13 @@ function ComposerForm({ composerRef, companyId: initialCompanyId, selected, retu
       catch { setError("无法暂存草稿，请复制内容后登录。") }
       return
     }
-    const signature = JSON.stringify({ companyId, category, title, content })
+    const signature = JSON.stringify({ companyId, category, title, content, photo })
     if (submission.current?.signature !== signature) submission.current = { signature, id: crypto.randomUUID() }
-    const parsed = forumPostInput.safeParse({ companyId, category, title, content, requestId: submission.current.id })
+    const parsed = forumPostInput.safeParse({ companyId, category, title, content, photo, requestId: submission.current.id })
     if (!parsed.success) { setError(parsed.error.issues[0].message); return }
     busy.current = true; setSaving(true); setError("")
     try {
-      const result = await forumFetch<{ post: unknown }>("/api/forum/posts", forumBody("POST", parsed.data, owner))
+      const result = await forumFetch<{ post: unknown }>("/api/forum/posts" + (photo ? "?photo=1" : ""), forumBody("POST", parsed.data, owner))
       // The editor remounts on account or company changes. A late receipt
       // belongs only to the form that submitted it.
       if (!details.current) return
@@ -211,6 +214,7 @@ function ComposerForm({ composerRef, companyId: initialCompanyId, selected, retu
         onKeyDown={submitWithShortcut} minLength={10} maxLength={3000} required
         className="max-h-[45dvh] min-h-28 resize-none border-none bg-transparent p-1 text-base leading-7 shadow-none dark:bg-transparent"
         placeholder="分享经历，或说说你正在面对的问题。" />
+      {signedIn && <PhotoPicker value={photo} disabled={saving} change={value => { edited.current = true; setPhoto(value) }} />}
       <div className="text-xs leading-5 text-muted-foreground">
         <div className="flex items-start justify-between gap-2">
           <p>匿名发布，审核后公开。<br />请隐去姓名和联系方式。</p>

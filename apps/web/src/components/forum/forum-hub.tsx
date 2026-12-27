@@ -1,4 +1,5 @@
 "use client"
+import { PostPhoto } from "./photo"
 import { useRef, useState } from "react"
 import "./planet.css"
 import { PlanetBrowser, usePlanetOrbit } from "./planet-browser"
@@ -319,6 +320,7 @@ function ForumPostCard({ post, href, topicHref, embedded, reopened, remember }: 
       <h2><ForumTitle title={post.title} /></h2>
       <p className="line-clamp-3 whitespace-pre-wrap">{post.content}</p>
     </Link>
+    {post.hasPhoto && <PostPhoto id={post.id} />}
     {post.status === "visible"
       ? <ForumActions postId={post.id} usefulCount={post.usefulCount} isUseful={post.isUseful}>
           <button type="button" aria-expanded={!!reading} aria-controls={reading === null ? undefined : repliesId}

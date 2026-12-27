@@ -18,8 +18,12 @@ for (const theme of ["light", "dark"]) for (const width of [320, 390, 1280]) {
     await page.setViewportSize({ width, height: 844 })
     await page.addInitScript(theme => localStorage.setItem("sinan:theme", theme), theme)
     await page.goto(`/company/${id}`)
+    const nav = page.getByRole("navigation", { name: "公司信息导航" })
+    await expect(nav.getByRole("link", { name: "同事圈", exact: true })).toHaveAttribute("href", `/company/${id}/colleagues`)
+    await expect(nav.getByRole("link", { name: "社区", exact: true })).toHaveAttribute("href", `/company/${id}/community`)
+    const sizes = await nav.getByRole("link").evaluateAll(links => links.map(a => [a.clientWidth, a.clientHeight]))
+    expect(sizes.every(([w, h]) => w >= 44 && h >= 44)).toBe(true)
     for (const section of ["概览", "评价", "评分", "承诺"] as const) {
-      const nav = page.getByRole("navigation", { name: "公司信息导航" })
       await nav.getByRole("link", { name: section, exact: true }).click()
       await expect(nav.getByRole("link", { name: section, exact: true })).toHaveAttribute("aria-current", "page")
       await expect(page.getByTestId("company-page-header")).toContainText(company.name)

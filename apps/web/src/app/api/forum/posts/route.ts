@@ -1,3 +1,4 @@
+import { maxPhotoChars } from "@sinan/shared"
 import type { NextRequest } from "next/server"
 import { z } from "zod"
 import { forumFiltersSchema, forumPostInput, ForumError } from "@/lib/forum"
@@ -26,7 +27,7 @@ export async function GET(request: NextRequest) {
 }
 export async function POST(request: NextRequest) {
   return forumRoute(async () => {
-    const user = await forumUser(request), data = await readForumJson(request, forumPostInput)
+    const user = await forumUser(request), data = await readForumJson(request, forumPostInput, request.nextUrl.searchParams.get("photo") === "1" ? maxPhotoChars + 16384 : undefined)
     await limitForumWrite(request, user.userId, "post", 5, 86400)
     return forumJson({ post: await createForumPost(user.userId, data) }, 201)
   })

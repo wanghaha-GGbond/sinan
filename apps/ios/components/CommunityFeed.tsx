@@ -583,7 +583,7 @@ export function CommunityFeed({ companyId, name, initialView, compose, replyTo, 
   return <View style={S.screen}>
     <SolidTopbar title={title} back={!!companyId || filtered} right={replyTo ? undefined : companyId
       ? <Action label="给公司打分" onPress={() => { beforeOpen(); router.push(`/company/${companyId}/ratings`) }} />
-      : <Action active label="＋ 发帖" accessibilityLabel="发帖" onPress={composePost} />} />
+      : <Action accent label="＋ 发帖" accessibilityLabel="发帖" onPress={composePost} />} />
     <ScrollView ref={scroll} scrollEventThrottle={16} onScrollBeginDrag={() => { movement.current++ }} onScroll={event => {
       const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent
       offset.current = Math.max(0, contentOffset.y)
@@ -601,7 +601,7 @@ export function CommunityFeed({ companyId, name, initialView, compose, replyTo, 
           <Text style={[S.name, { flexShrink: 1 }]}>公司社区</Text>
           <View style={S.row}>
             {!checking && <FollowButton key={user} id={companyId} owner={user} login={signIn} denied={denyPrivate} />}
-            <Action active disabled={checking} label={writing && user ? "收起" : !user && compose ? "登录后发帖" : "＋ 发帖"} onPress={composePost} />
+            <Action accent disabled={checking} label={writing && user ? "收起" : !user && compose ? "登录后发帖" : "＋ 发帖"} onPress={composePost} />
           </View>
         </View>
         {!checking && user && <View style={{ display: writing ? "flex" : "none" }}>
@@ -615,11 +615,11 @@ export function CommunityFeed({ companyId, name, initialView, compose, replyTo, 
       </> : !filtered && !following && !checking && <CompanyOrbit posts={posts} initialCompany={initialCompany}
         beforeOpen={company => beforeOpen(undefined, undefined, company)} />}
       {!checking && outcome && <ForumReceipt status={outcome} reveal={reveal} />}
-      {!filtered && <View accessibilityRole="tablist" style={[S.row, { justifyContent: "flex-start", flexWrap: "wrap", gap: 20 }]}>
+      {!filtered && <View accessibilityRole="tablist" style={[S.row, { justifyContent: "flex-start", flexWrap: "wrap", gap: 24 }]}>
         {views.filter(key => !companyId || key !== "following").map(key => {
           const active = view === key
           return <Pressable key={key} accessibilityRole="tab" aria-selected={active} accessibilityState={{ selected: active }}
-            style={{ minHeight: 44, minWidth: 44, justifyContent: "center", alignItems: "center", borderBottomWidth: 2, borderBottomColor: active ? colors.ink : "transparent" }}
+            style={{ minHeight: 44, minWidth: 44, justifyContent: "center", alignItems: "center", borderBottomWidth: 2, borderBottomColor: active ? colors.orbit : "transparent" }}
             onPress={() => {
               if (active) return
               request.current++
@@ -630,7 +630,7 @@ export function CommunityFeed({ companyId, name, initialView, compose, replyTo, 
               setView(key)
               refreshFeed()
             }}>
-            <Text style={{ fontSize: 16, color: active ? colors.ink : colors.muted, fontWeight: active ? "700" : "500" }}>{labels[key]}</Text>
+            <Text style={{ fontSize: 16, color: active ? colors.orbit : colors.muted, fontWeight: active ? "700" : "500" }}>{labels[key]}</Text>
           </Pressable>
         })}
       </View>}

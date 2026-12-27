@@ -172,9 +172,9 @@ test("reply error keeps content, success waits for moderation; no fabricated pub
 test("company detail keeps a reachable forum tab without replacing old rating tabs", async ({ page }) => {
   await fixture(page); await page.goto("/company/northstar-tech")
   const nav = page.getByRole("navigation", { name: "公司信息导航" })
-  await expect(nav.getByRole("link")).toHaveCount(5)
-  await nav.getByRole("link", { name: "论坛", exact: true }).click()
-  await expect(nav.getByRole("link", { name: "论坛", exact: true })).toHaveAttribute("aria-current", "page")
+  await expect(nav.getByRole("link")).toHaveCount(6)
+  await nav.getByRole("link", { name: "社区", exact: true }).click()
+  await expect(nav.getByRole("link", { name: "社区", exact: true })).toHaveAttribute("aria-current", "page")
   await expect(page.locator("h1")).toHaveCount(1)
 })
 test("forum pagination failure preserves cards and retry appends without duplicate rows", async ({ page }) => {

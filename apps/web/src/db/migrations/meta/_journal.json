@@ -218,6 +218,13 @@
       "when": 1797638400000,
       "tag": "0030_company_ratings",
       "breakpoints": true
+    },
+    {
+      "idx": 31,
+      "version": "7",
+      "when": 1798358400000,
+      "tag": "0031_workplace_rooms",
+      "breakpoints": true
     }
   ]
 }

@@ -2,6 +2,7 @@
 
 import { useRef, useState } from "react"
 import { useQuery } from "@tanstack/react-query"
+import { brandMark } from "@sinan/shared"
 import { toQR } from "toqr"
 import { WebButton } from "@/components/ui/web-button"
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog"
@@ -12,24 +13,25 @@ type Card = { title: string; company: string }
 function renderCard(canvas: HTMLCanvasElement, card: Card, url: string) {
   const ctx = canvas.getContext("2d")
   if (!ctx) throw new Error("图片生成失败")
-  ctx.fillStyle = "#101010"
+  const sky = ctx.createRadialGradient(930, 0, 0, 930, 0, 780)
+  sky.addColorStop(0, "#1C3B72")
+  sky.addColorStop(1, "#090B10")
+  ctx.fillStyle = sky
   ctx.fillRect(0, 0, 1080, 900)
   ctx.save()
-  ctx.strokeStyle = "#373737"
+  ctx.strokeStyle = "#91C8FF4D"
   ctx.lineWidth = 2
   for (const angle of [-.42, .26]) {
     ctx.beginPath()
     ctx.ellipse(964, 100, 312, 92, angle, 0, Math.PI * 2)
     ctx.stroke()
   }
-  // Scale the two original paths from brand-z.svg directly into the PNG.
-  ctx.fillStyle = "#fafafa"
   ctx.translate(106, 96)
   ctx.scale(1.4, 1.4)
-  ctx.rotate(-Math.PI / 18)
   ctx.translate(-32, -32)
-  ctx.fill(new Path2D("M10 12Q11 9 16 9H54Q58 9 56 13L51 20 21 47H50Q55 47 51 52Q49 55 45 55H8Q4 55 7 50L11 44 42 17H11Q7 17 10 12Z"))
-  ctx.fill(new Path2D("M46 26c.9 5.5 2.1 6.9 7.7 8-5.6 1.1-6.8 2.6-7.7 8-.9-5.4-2.2-6.9-7.7-8 5.5-1.1 6.8-2.5 7.7-8Z"))
+  ctx.fillStyle = "#F8FAFF"
+  ctx.fill(new Path2D(brandMark.buildings))
+  ctx.fill(new Path2D(brandMark.person))
   ctx.restore()
   ctx.font = "bold 44px sans-serif"
   ctx.fillStyle = "#fafafa"

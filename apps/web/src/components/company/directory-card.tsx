@@ -6,6 +6,7 @@ import { CompanyLogo } from "./company-logo"
 
 import type { DirectoryCompany } from "@/lib/company-directory"
 import { FollowCompany } from "./follow-company"
+import styles from "./company-experience.module.css"
 import { companyRatingSampleCount } from "@/lib/company-rating-samples"
 
 export function DirectoryCard({ company, query = "", showRecommendation = false }: { company: DirectoryCompany; query?: string; showRecommendation?: boolean }) {
@@ -28,7 +29,7 @@ export function DirectoryCard({ company, query = "", showRecommendation = false 
 
   const base = `/company/${company.id}`
   return (
-    <article className="discovery-card relative flex min-w-0 flex-col rounded-xl border border-border bg-card px-4 pt-4 sm:px-5 sm:pt-5">
+    <article className={`${styles.directoryCard} discovery-card relative flex min-w-0 flex-col rounded-2xl border border-border bg-card px-4 pt-4 sm:px-5 sm:pt-5`}>
       <Link
         href={base}
         data-testid="company-directory-item"
@@ -36,13 +37,13 @@ export function DirectoryCard({ company, query = "", showRecommendation = false 
         aria-label={`查看${displayName}，${score === null ? "暂无评分" : `公司评分 ${score.toFixed(1)} 分（满分 5 分）`}，${reviewCount} 条评价`}
       >
         <div className="flex min-w-0 items-start gap-3 pr-8">
-          <CompanyLogo company={company} className="size-11 shrink-0 sm:size-12" />
+          <CompanyLogo company={company} className="size-11 shrink-0 rounded-xl sm:size-12" />
           <div className="min-w-0 flex-1">
             <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-1">
               <h3 className="min-w-0 text-base font-semibold leading-snug [word-break:normal] group-hover:underline sm:text-lg">{displayName}</h3>
               {score === null
                 ? <span className="text-xs text-muted-foreground">暂无评分</span>
-                : <span className="inline-flex items-center gap-1 text-sm font-bold tabular-nums"><Star className="size-3.5 fill-current" aria-hidden />{score.toFixed(1)}</span>}
+                : <span className="inline-flex items-center gap-1 text-sm font-bold tabular-nums text-[var(--orbit)]"><Star className="size-3.5 fill-current" aria-hidden />{score.toFixed(1)}</span>}
             </div>
             <p className="mt-1 flex flex-wrap gap-x-2 text-xs leading-5 text-muted-foreground [word-break:normal] sm:text-sm">
               <span>{company.industry}</span><span>{company.city}</span>{company.size && <span>{company.size}</span>}
@@ -62,7 +63,7 @@ export function DirectoryCard({ company, query = "", showRecommendation = false 
         <Link href={`${base}/community`} aria-label={`进入${displayName}公司社区`} className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-lg font-medium hover:bg-muted">
           <MessagesSquare className="size-4" aria-hidden />公司社区
         </Link>
-        <Link href={`${base}/ratings`} aria-label={`给${displayName}打分`} className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-lg font-semibold hover:bg-muted">
+        <Link href={`${base}/ratings`} aria-label={`给${displayName}打分`} className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-full font-semibold text-[var(--orbit)] hover:bg-[var(--orbit-soft)]">
           <Star className="size-4" aria-hidden />给公司打分
         </Link>
       </div>

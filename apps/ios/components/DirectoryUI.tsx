@@ -1,14 +1,14 @@
 import { Pressable, StyleSheet, Text, type PressableProps } from "react-native"
 import { themed } from "./Appearance"
 
-type ButtonProps = Omit<PressableProps, "style"> & { label: string; active?: boolean; wide?: boolean }
+type ButtonProps = Omit<PressableProps, "style"> & { label: string; active?: boolean; accent?: boolean; wide?: boolean }
 
-export function Action({ label, active, wide, ...props }: ButtonProps) {
+export function Action({ label, active, accent, wide, ...props }: ButtonProps) {
   const S = useDirectoryStyles()
   return <Pressable accessibilityRole="button" aria-pressed={props.accessibilityState?.selected} {...props}
     accessibilityState={{ ...props.accessibilityState, disabled: !!props.disabled }}
-    style={({ pressed }) => [S.button, active && S.active, wide && { flexGrow: 1 }, (pressed || props.disabled) && { opacity: 0.55 }]}>
-    <Text style={[S.action, active && S.selectedText]}>{label}</Text>
+    style={({ pressed }) => [S.button, active && S.active, accent && S.accent, wide && { flexGrow: 1 }, (pressed || props.disabled) && { opacity: 0.55 }]}>
+    <Text style={[S.action, active && S.selectedText, accent && S.accentText]}>{label}</Text>
   </Pressable>
 }
 
@@ -29,4 +29,6 @@ export const useDirectoryStyles = themed(colors => StyleSheet.create({
   action: { color: colors.ink, fontSize: 14, fontWeight: "600" },
   active: { backgroundColor: colors.primary },
   selectedText: { color: colors.onPrimary },
+  accent: { backgroundColor: "#1465DE" },
+  accentText: { color: "#FFFFFF" },
 }))

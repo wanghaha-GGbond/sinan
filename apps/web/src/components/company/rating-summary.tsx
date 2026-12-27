@@ -1,5 +1,6 @@
 "use client"
 
+import Link from "next/link"
 import { useQuery } from "@tanstack/react-query"
 import { isCompanyRatingResult, type CompanyRatingResult, type RatingBreakdown as PublicBreakdown } from "@sinan/shared"
 import { formHeaders } from "@/lib/form-owner"
@@ -40,7 +41,7 @@ export function RatingBreakdown({ summary }: { summary: PublicBreakdown }) {
         <dt className="min-w-18">{REVIEW_RATING_LABELS[k]}</dt>
         <dd className="col-span-2 flex items-center gap-3">
           <div className="h-1.5 flex-1 rounded-full bg-muted" aria-hidden>
-            {value != null && <div className="h-full rounded-full bg-primary" style={{ width: value * 20 + "%" }} />}
+            {value != null && <div className="h-full rounded-full bg-[var(--orbit)]" style={{ width: value * 20 + "%" }} />}
           </div>
           {value != null ? <strong className="tabular-nums">{value.toFixed(1)}</strong> : <span className="text-xs text-muted-foreground">暂无评分</span>}
         </dd>
@@ -49,10 +50,15 @@ export function RatingBreakdown({ summary }: { summary: PublicBreakdown }) {
   </dl>
 }
 
-export function CompanyRatingOverview({ summary }: { summary?: PublicBreakdown }) {
+export function CompanyRatingOverview({ summary, companyId }: { summary?: PublicBreakdown; companyId: string }) {
   if (!summary || !dimensions.some(key => summary[key] != null)) return null
   return <section aria-labelledby="company-rating-breakdown" className="mt-4 border-t border-border pt-5">
-    <h2 id="company-rating-breakdown" className="text-lg font-bold">分项评分</h2>
+    <div className="flex flex-wrap items-center justify-between gap-x-3">
+      <h2 id="company-rating-breakdown" className="text-lg font-bold">分项评分</h2>
+      <Link href={`/company/${encodeURIComponent(companyId)}/ratings`} className="inline-flex min-h-11 items-center text-sm font-semibold text-[var(--orbit)] hover:underline">
+        参与打分 →
+      </Link>
+    </div>
     <p className="mt-1 text-xs leading-5 text-muted-foreground">
       来自独立打分和公开评价，满分 5 分。{process.env.NEXT_PUBLIC_DEMO_RATINGS === "true" && "含示例数据。"}
     </p>

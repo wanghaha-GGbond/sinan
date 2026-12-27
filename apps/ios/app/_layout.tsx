@@ -21,13 +21,13 @@ function MainTabs() {
   const { bottom } = useSafeAreaInsets()
   const [root, , child] = useSegments() as string[]
   if (root === "login" || root === "register") return null
-  const selected = !root || root === "community" || root === "index" || (root === "company" && child === "community") ? "/"
+  const selected = !root || root === "community" || root === "index" || (root === "company" && (child === "community" || child === "colleagues")) ? "/"
     : ["me", "support", "notifications", "login", "register"].includes(root) ? "/me" : "/search"
   return (
     <View accessibilityRole="tablist" style={[styles.bar, { paddingBottom: Math.max(bottom, 6) }]}>
       {destinations.map(({ title, href, Icon }) => {
         const active = selected === href
-        const color = active ? COLORS.primaryForeground : COLORS.muted
+        const color = active ? COLORS.orbit : COLORS.muted
         return <Pressable key={href} accessibilityRole="tab" accessibilityLabel={title}
           aria-selected={active} accessibilityState={{ selected: active }} style={styles.item} onPress={() => {
             const navigate = () => router.navigate(href === "/search" ? { pathname: href, params: { intent: "" } } : href)
@@ -71,5 +71,5 @@ const useStyles = themed(COLORS => StyleSheet.create({
   bar: { flexDirection: "row", backgroundColor: COLORS.surface, borderTopColor: COLORS.border, borderTopWidth: StyleSheet.hairlineWidth, paddingTop: 5 },
   item: { flex: 1, minHeight: 52, alignItems: "center", justifyContent: "center", gap: 3 },
   icon: { width: 48, height: 28, borderRadius: 16, justifyContent: "center", alignItems: "center" },
-  active: { backgroundColor: COLORS.primarySoft },
+  active: { backgroundColor: COLORS.orbitSoft },
 }))

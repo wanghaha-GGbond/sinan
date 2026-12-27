@@ -62,7 +62,12 @@ export default async function CompanyPage({ params }: { params: Promise<{ id: st
 
       <div className="mt-4 grid items-start gap-5 sm:mt-6 sm:gap-8 min-[1200px]:grid-cols-[minmax(0,1fr)_280px]">
         <div className="min-w-0 rounded-xl border border-border bg-card px-4 py-3 sm:p-6">
+          {company.description && <details className="mb-2 border-b border-border pb-2">
+            <summary className="min-h-11 cursor-pointer text-sm font-semibold leading-[44px]">公司简介</summary>
+            <p className="mb-2 max-w-prose text-sm leading-6 text-foreground/80 [overflow-wrap:anywhere]">{company.description}</p>
+          </details>}
           <CompanyDiscussionPreview companyId={company.id} />
+          {(company.ratingCount ?? 0) > 0 && <CompanyRatingOverview summary={company.ratingBreakdown} companyId={company.id} />}
           <h2 className="mb-3 mt-4 text-lg font-bold">评价概览</h2>
           {mappedReviews.length === 0 && !reviewItems.nextCursor ? (
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -70,7 +75,6 @@ export default async function CompanyPage({ params }: { params: Promise<{ id: st
               <Link href={`/submit/review?companyId=${encodeURIComponent(company.id)}`} className="inline-flex min-h-11 items-center gap-2 text-sm font-semibold text-primary-deep hover:underline">分享你的经历<ArrowUpRight className="size-4" aria-hidden="true" /></Link>
             </div>
           ) : <div data-testid="company-review-feed" className="min-w-0"><CompanyReviewFeed companyId={company.id} reviews={mappedReviews} reviewCount={company.reviewCount ?? mappedReviews.length} initialCursor={reviewItems.nextCursor} previewLimit={1} /></div>}
-          {(company.ratingCount ?? 0) > 0 && <CompanyRatingOverview summary={company.ratingBreakdown} />}
           {reviewCount > 0 ? <div className="mt-6"><CompanyDecisionInsights company={company} /></div> : null}
           {company.dimensionSummary?.some(item => item.count > 0) && <div className="mt-6"><CompanyDimensionSummaryPanel dimensions={company.dimensionSummary} /></div>}
           {reviewCount > 0 ? <div className="mt-8">
