@@ -197,3 +197,76 @@
     animation: star-ring 330ms ease-out both;
   }
 }
+
+.typeBadge {
+  --badge-bg: color-mix(in srgb,var(--orbit-soft) 84%,var(--card));
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: .2rem .38rem;
+  border-radius: 10px;
+  padding: 5px 9px;
+  background: var(--badge-bg);
+  color: var(--orbit);
+  font-size: .8rem;
+  font-weight: 600;
+  line-height: 1.28;
+}
+.typeBadge[data-ready=true] strong {
+  letter-spacing: .045em;
+  font-size: 1rem;
+  font-weight: 800;
+}
+.typeBadge small {
+  font-size: .7rem;
+  font-weight: 500;
+}
+.typeBadge[data-compact=true] {
+  font-size: .75rem;
+  padding: 3px 6px;
+  gap: .18rem;
+  border-radius: 7px;
+}
+.typeBadge[data-compact=true] strong { font-size: .8rem; }
+.typeBadge[data-compact=true][data-ready=true] strong { font-size: .875rem; }
+.typeLink {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  border-radius: 12px;
+  background: var(--orbit-soft);
+  color: var(--orbit);
+  padding-right: 6px;
+}
+.typeLink .typeBadge {
+  padding-right: 3px;
+  background: transparent;
+}
+.typeLink:is(:hover,:focus-visible) {
+  box-shadow: 0 0 0 1px var(--orbit);
+}
+@media (max-width: 410px) {
+  .typeLink .typeBadge {
+    flex-direction: column;
+    gap: 0;
+    padding-inline: 6px 2px;
+    font-size: .75rem;
+  }
+  .typeLink .typeBadge[data-ready=true] strong {
+    font-size: .9rem;
+    letter-spacing: .03em;
+  }
+}
+
+@media (max-width: 365px) {
+  .row .medal {
+    position: relative;
+    z-index: 1;
+    margin-right: -25px;
+    transform: translate(-5px, 14px);
+    box-shadow: 0 1px 5px #0c183620;
+    background-color: var(--card);
+    border: 1px solid var(--row-line);
+  }
+}

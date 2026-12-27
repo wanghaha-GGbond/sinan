@@ -5,6 +5,7 @@ import Link from "next/link"
 import { rankingCup } from "@sinan/shared"
 import { ArrowRight, ChevronDown, SlidersHorizontal, Star } from "lucide-react"
 
+import { CompanyTypeBadge, companyTypeIsSample } from "./company-type-badge"
 import { CompanyLogo } from "@/components/company/company-logo"
 import type { CompanyLeader, CompanyLeaderboardData } from "@/lib/server/company-leaders"
 import { replaceUrlSearchParams, useUrlSearchParams } from "@/lib/use-url-search-params"
@@ -61,10 +62,10 @@ export function CompanyLeaderboard({ year, month, featured }: CompanyLeaderboard
   }
 
   return (
-    <section ref={section} className={`${styles.board} mt-2 scroll-mt-16 px-3 sm:px-5 lg:mt-5`} aria-labelledby="company-leaders-heading">
+    <section ref={section} className={`${styles.board} mt-2 scroll-mt-16 px-2 min-[366px]:px-3 sm:px-5 lg:mt-5`} aria-labelledby="company-leaders-heading">
       <div className={`${styles.boardHeader} pt-4 pb-2 sm:pt-5`}>
         <div aria-live="polite" className="pr-20">
-          <h2 id="company-leaders-heading" className="text-[22px] font-bold leading-tight tracking-tight sm:text-2xl">
+          <h2 id="company-leaders-heading" className="text-[23px] font-bold leading-tight tracking-tight sm:text-[27px]">
             {period === "year" ? "年度" : "本月"}公司评分榜
           </h2>
           <p className="mt-1 flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
@@ -124,21 +125,25 @@ export function CompanyLeaderboard({ year, month, featured }: CompanyLeaderboard
             return <li key={company.id} value={rank} data-rank={ranked ? rank : undefined} className={`${styles.row} min-w-0 pl-2 sm:pl-3 ${index >= limit ? "hidden lg:block" : ""}`}>
               <div className="flex min-w-0 items-center">
                 <Link href={base} prefetch={false}
-                  className="group flex min-h-[60px] min-w-0 flex-1 items-center gap-2 rounded-lg py-2 transition-colors focus-visible:outline-2 focus-visible:outline-ring max-[365px]:gap-1.5 sm:min-h-[68px] sm:gap-3">
+                  className="group flex min-h-[60px] min-w-0 flex-1 items-center gap-2 rounded-lg py-1.5 transition-colors focus-visible:outline-2 focus-visible:outline-ring max-[365px]:gap-1.5 sm:min-h-[68px] sm:gap-3">
                   {ranked && <span className={`${styles.medal} grid size-5 shrink-0 place-items-center rounded-md text-xs font-bold tabular-nums text-muted-foreground`}>
                     {rank}
                   </span>}
                   <CompanyLogo company={company} decorative className="size-8 shrink-0 rounded-lg p-1 sm:size-10" />
                   <span className="min-w-0 flex-1">
-                    <span className="line-clamp-2 text-[15px] font-bold leading-5 [overflow-wrap:anywhere] group-hover:underline sm:text-base">{company.name}</span>
-                    <span className="mt-0.5 block truncate text-xs leading-4 text-muted-foreground sm:text-sm">{company.city} · {company.industry}</span>
-                  </span>
-                  {ranked && company.score !== null && <span className="shrink-0 text-right tabular-nums">
-                    <span className="flex items-center justify-end gap-1 text-lg font-bold leading-6 tracking-tight">
-                      <Star className={`${styles.scoreStar} size-4`} aria-hidden />{company.score.toFixed(1)}
+                    <span className="line-clamp-2 text-base font-bold leading-snug [overflow-wrap:anywhere] group-hover:underline sm:text-lg">{company.name}</span>
+                    <span className="mt-1 flex flex-wrap gap-x-1.5 text-xs leading-4 text-muted-foreground sm:text-sm">
+                      <span className={`max-w-full truncate ${ranked ? "max-[365px]:hidden" : ""}`}>{company.city}</span>
+                      <span className="max-w-full truncate max-[430px]:hidden">{company.industry}</span>
+                      {ranked && <span className="whitespace-nowrap">{company.reviewCount.toLocaleString("zh-CN")} 份<span className="max-[365px]:sr-only">评分</span></span>}
                     </span>
-                    <span className="block text-xs leading-4 text-muted-foreground">{company.reviewCount.toLocaleString("zh-CN")} 份评分</span>
-                  </span>}
+                  </span>
+                  <span className="flex w-[88px] shrink-0 flex-col items-end gap-1 text-right tabular-nums sm:w-auto">
+                    {ranked && company.score !== null && <span className="flex items-center justify-end gap-1 text-xl font-bold leading-6 tracking-tight">
+                      <Star className={`${styles.scoreStar} size-4`} aria-hidden />{company.score.toFixed(1)}
+                    </span>}
+                    <CompanyTypeBadge company={company} compact />
+                  </span>
                 </Link>
                 {ranked && <button type="button" className="grid size-11 shrink-0 place-items-center rounded-full text-muted-foreground hover:bg-muted"
                   aria-label={`${company.name}年度与月度评分对照`} aria-expanded={open} aria-controls={`leader-${company.id}`}
@@ -148,11 +153,18 @@ export function CompanyLeaderboard({ year, month, featured }: CompanyLeaderboard
               </div>
               {ranked && <div hidden={!open} id={`leader-${company.id}`} className="mr-2 mb-2 rounded-xl bg-muted px-3 pt-3 sm:mr-3">
                 {open && <>
+                  <p className="mb-2 text-sm font-medium min-[431px]:hidden">{company.city} · {company.industry}</p>
                   <dl className="flex gap-3">
                     <PeriodScore label={year.label} rows={year.leaders} id={company.id} />
                     <PeriodScore label={month.label} rows={month.leaders} id={company.id} />
                   </dl>
-                  <div className="mt-3 grid grid-cols-2 border-t border-border text-center text-sm font-semibold">
+                  <Link href={base + "#cbti"} prefetch={false} className="mt-2 flex min-h-11 items-center justify-between gap-2 border-t border-border text-sm font-medium hover:underline">
+                    公司 MBTI <span className="inline-flex min-w-0 items-center gap-1 text-[var(--orbit)]">
+                      <span className="truncate">{company.cbti ? (companyTypeIsSample(company) ? "示例 · " : "") + company.cbti.title : "查看征集进度"}</span>
+                      <ArrowRight className="size-4 shrink-0" aria-hidden />
+                    </span>
+                  </Link>
+                  <div className="grid grid-cols-2 border-t border-border text-center text-sm font-semibold">
                     <Link href={base + "/community"} prefetch={false} className="min-h-11 content-center hover:underline">公司社区</Link>
                     <Link href={base + "/ratings"} prefetch={false} className="min-h-11 content-center text-[var(--orbit)] hover:underline">给公司打分</Link>
                   </div>

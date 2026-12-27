@@ -21,6 +21,7 @@ export const forumFiltersSchema = z.object({ companyId: z.uuid().optional(), cat
 }).strict()
 export type ForumFilters = z.infer<typeof forumFiltersSchema>
 export type ForumPost = {
+  latestReply?: string
   hasPhoto?: boolean
   id: string; companyId: string; companyName: string; category: keyof typeof forumCategories;
   title: string; content: string; status: string; authorLabel: string; isMine: boolean;

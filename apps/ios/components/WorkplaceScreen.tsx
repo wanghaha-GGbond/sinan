@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react"
 import { ActivityIndicator, Alert, AppState, KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, TextInput, View } from "react-native"
 import { router, useFocusEffect } from "expo-router"
 import { uuid } from "expo-modules-core"
-import { BadgeCheck, ChevronRight, LockKeyhole, ShieldCheck, UsersRound } from "lucide-react-native"
+import { BadgeCheck, ChevronRight, LockKeyhole, ShieldCheck, Sparkles, UsersRound } from "lucide-react-native"
 import { employmentLabel, passLabel, type WorkPass } from "@sinan/shared"
 import { useWorkplace } from "@sinan/shared/use-workplace"
 import { getCompany, getSession, myWorkplaces, onAccountChange, onExternalSessionChange, readColleagues, writeColleagues } from "../lib/api"
@@ -101,6 +101,7 @@ function Room({ id, owner, name, top }: { id: string; owner: string; name?: stri
   const input = useRef<TextInput>(null)
   const { room, busy, error, role, setRole, proof, setProof, text, edit, quote, reply, publish, send, refresh } = useWorkplace(id, owner, api)
   const pass = room?.pass
+  const relation = pass && (pass.status === "pending" || pass.status === "verified") ? pass.relationship : role
   useEffect(() => {
     const listener = AppState.addEventListener("change", state => { if (state === "active") void refresh() })
     return () => listener.remove()
@@ -138,6 +139,14 @@ function Room({ id, owner, name, top }: { id: string; owner: string; name?: stri
         <Text style={S.meta}>仅供审核人员核验。审核完成或撤回后删除证明图片，认证有效期为 365 天。</Text>
         <Action active disabled={busy || !proof} label={busy ? "提交中…" : "提交任职认证"} onPress={() => proof && send({ action: "apply", relationship: role, proof })} />
       </>}
+      {!!room && !busy && !proof && !text && !quote && <Pressable accessibilityRole="link"
+        style={({ pressed }) => [S.row, { padding: 14, backgroundColor: colors.orbitSoft, borderRadius: 16, opacity: pressed ? 0.7 : 1 }]}
+        onPress={() => router.push({ pathname: "/company/[id]/ratings", params: { id, from: "workplace", role: relation + "_employee" } })}>
+        <Sparkles size={20} color={colors.orbit} />
+        <View style={{ flex: 1, gap: 4 }}><Text style={[S.emphasis, { color: colors.orbit }]}>给公司打分 · {employmentLabel[relation]}</Text>
+          <Text style={S.meta}>6 项打分 + 4 道团队性格题。自愿参与，不影响认证。</Text></View>
+        <ChevronRight size={18} color={colors.orbit} />
+      </Pressable>}
       {(!!pass || !!error) && <Action disabled={busy} label="刷新同事圈" onPress={() => void refresh()} />}
     </View>
     {pass?.joined && room && <>

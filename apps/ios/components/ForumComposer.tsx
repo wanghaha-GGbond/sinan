@@ -1,3 +1,4 @@
+import { conversationTopic } from "@sinan/shared/forum-discovery"
 import { PhotoPicker } from "./PhotoPicker"
 import { useEffect, useRef, useState, type RefObject } from "react"
 import { AccessibilityInfo, Keyboard, Platform, Pressable, Text, TextInput, useWindowDimensions, View } from "react-native"
@@ -40,9 +41,9 @@ export function ForumReceipt({ status, reply, reveal }: {
   </View>
 }
 
-export function ForumComposer({ owner, post, company, drafts, interrupted, published, begin, reveal, returnEditor, input }: {
+export function ForumComposer({ owner, post, company, topic, drafts, interrupted, published, begin, reveal, returnEditor, input }: {
   owner: string; interrupted: ForumInterruption
-  post?: string; company: string; drafts: ForumDrafts; published: (status: ForumOutcome) => void; begin?: () => void
+  post?: string; topic?: number; company: string; drafts: ForumDrafts; published: (status: ForumOutcome) => void; begin?: () => void
   reveal: RevealForumField; returnEditor?: string; input?: RefObject<TextInput | null>
 }) {
   const S = useDirectoryStyles()
@@ -57,7 +58,12 @@ export function ForumComposer({ owner, post, company, drafts, interrupted, publi
   const [available, setAvailable] = useState(height)
   const short = Math.min(field ? available : height, height) < 420
   const restored = useRef(false)
-  const [draft, setDraft] = useState(() => drafts.get(key) ?? empty)
+  const [draft, setDraft] = useState<ForumDraft>(() => {
+    const saved = drafts.get(key)
+    if (saved || topic === undefined) return saved ?? empty
+    const { title, category } = conversationTopic(topic)
+    return { ...empty, title, category }
+  })
   const { title, category, content } = draft
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState("")

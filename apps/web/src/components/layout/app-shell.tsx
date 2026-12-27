@@ -4,6 +4,7 @@ import Link from "next/link"
 import { Suspense } from "react"
 import { WaterMotion } from "@/components/ui/water-motion"
 import { withNext } from "@/lib/navigation"
+import { ratingEntry } from "@/lib/rating-navigation"
 import { usePathname, useSearchParams } from "next/navigation"
 import { Building2, MessageCircle, UserRound } from "lucide-react"
 
@@ -33,6 +34,18 @@ function LoginButton({ href }: { href: string }) {
   )
 }
 
+function RatingAuthLinks({ next }: { next: string }) {
+  return <>
+    <LoginButton href={withNext("/login", next)} />
+    <WebButton asChild variant="primary" className="min-h-11"><Link href={withNext("/register", next)}>注册</Link></WebButton>
+  </>
+}
+
+function RatingAuth({ pathname }: { pathname: string }) {
+  const { returnPath } = ratingEntry(pathname, useSearchParams())
+  return <RatingAuthLinks next={returnPath} />
+}
+
 function isAccountEntry(pathname: string) {
   return ["/login", "/register", "/forgot-password", "/reset-password", "/invite/"].some(path => pathname.startsWith(path))
 }
@@ -43,7 +56,8 @@ function MainNav() {
   if (["/", "/community"].includes(pathname)) return null
   const isAuthRoute = isAccountEntry(pathname)
 
-  const next = pathname === "/rate" || pathname === "/me/workplaces" || /^\/company\/[^/]+\/(ratings|colleagues)$/.test(pathname) ? pathname : undefined
+  const isRating = /^\/company\/[^/]+\/ratings$/.test(pathname)
+  const next = pathname === "/rate" || pathname === "/me/workplaces" || /^\/company\/[^/]+\/colleagues$/.test(pathname) ? pathname : undefined
 
   return (
     <WebNav
@@ -59,7 +73,11 @@ function MainNav() {
                 <Link href="/me">个人主页</Link>
               </WebButton>
             </>
-          ) : isAuthRoute || pathname === "/me" ? null : (
+          ) : isAuthRoute || pathname === "/me" ? null : isRating ? (
+            <Suspense fallback={<RatingAuthLinks next={pathname} />}>
+              <RatingAuth pathname={pathname} />
+            </Suspense>
+          ) : (
             <>
               {/^\/(community(?:\/|$)|company\/[^/]+\/community$)/.test(pathname) ? (
                 <Suspense fallback={<LoginButton href={withNext("/login", pathname)} />}>

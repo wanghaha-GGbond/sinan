@@ -2,6 +2,7 @@ import { ratingComparison, type CompanyRatingResult } from "@sinan/shared"
 import { CircleCheck, ShieldCheck } from "lucide-react"
 import Link from "next/link"
 import { WebButton } from "@/components/ui/web-button"
+import { PersonalStyle } from "./work-style-steps"
 import { REVIEW_RATING_LABELS } from "@/lib/review-ratings"
 
 export function RatingResult({ data, id, companyName, onEdit }: {
@@ -58,6 +59,7 @@ export function RatingResult({ data, id, companyName, onEdit }: {
         </tr>)}
       </tbody>
     </table>
+    {mine.workStyle && <PersonalStyle value={mine.workStyle} />}
     <div className="mt-2 text-xs leading-5 text-muted-foreground">
       {summary.count < 2 ? <p>评分不足 2 份，暂不显示均分。</p>
         : items.some(item => item.average === null) && <p>不足 2 份或缺少数据的分项暂无均分。</p>}

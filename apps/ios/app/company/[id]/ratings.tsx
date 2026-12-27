@@ -2,6 +2,9 @@ import { useCallback, useEffect, useRef, useState } from "react"
 import { ActivityIndicator, Platform, Pressable, ScrollView, StyleSheet, Text, View } from "react-native"
 import { router, useFocusEffect, useLocalSearchParams } from "expo-router"
 import { ChevronUp, Star } from "lucide-react-native"
+import { isWorkStyle, workStyleQuestions, type WorkStyle } from "@sinan/shared"
+import { WorkStyleStep } from "../../../components/WorkStyleStep"
+import { authReturnParams } from "../../../lib/navigation"
 import { themed, useColors } from "../../../components/Appearance"
 import { RatingStar } from "../../../components/CompanyMedals"
 import { CompanyMark } from "../../../components/CompanyMark"
@@ -23,10 +26,12 @@ type Draft = {
   role?: EmployeeRating["role"]
   stars: number
   scores: EmployeeRating["dimensions"]
+  workStyle?: Partial<WorkStyle> | null
+  skipped?: boolean
   expires: number
 }
 
-type Choices = Pick<Draft, "role" | "stars" | "scores">
+type Choices = Pick<Draft, "role" | "stars" | "scores" | "workStyle" | "skipped">
 const guestReturn = createHistoryReturn<Choices & { companyId: string }>()
 
 type Form = {
@@ -41,11 +46,11 @@ const lifetime = 15 * 60_000
 
 const feeling = ["轻点星星打分", "很不满意", "不满意", "一般", "满意", "非常满意"]
 const prompts = {
-  pay_worth: "薪酬和付出是否匹配",
-  growth: "能否学到东西、获得发展",
-  leader: "直属领导是否支持你的工作",
-  overtime_truth: "实际工时与入职前的描述是否一致",
-  promise_delivery: "入职时的承诺是否兑现",
+  pay_worth: "算上加班和奖金，这份薪酬对得起付出吗？",
+  growth: "回头看这半年，你学到了想学的东西吗？",
+  leader: "工作遇到难题，直属领导能给你支持吗？",
+  overtime_truth: "实际下班时间和面试时说的一样吗？",
+  promise_delivery: "入职时谈好的福利和发展机会兑现了吗？",
 }
 
 function Stars({ label, value, onChange, disabled, overall }: { overall?: boolean; disabled: boolean; label: string; value: number; onChange: (v: number) => void }) {
@@ -63,15 +68,22 @@ function Stars({ label, value, onChange, disabled, overall }: { overall?: boolea
 }
 
 export default function RatingScreen() {
-  const { id } = useLocalSearchParams<{ id: string }>()
-  return <Editor key={id} id={id} />
+  const { id, from, role, section } = useLocalSearchParams<{ id: string; from?: string; role?: string; section?: string }>()
+  const workplace = from === "workplace"
+  const initialRole = workplace && (role === "current_employee" || role === "former_employee") ? role : undefined
+  return <Editor key={id} id={id} workplace={workplace} initialRole={initialRole} culture={section === "culture"} />
 }
 
-function Editor({ id }: { id: string }) {
+function Editor({ id, workplace, initialRole, culture }: {
+  id: string; workplace: boolean; initialRole?: EmployeeRating["role"]; culture: boolean
+}) {
   const S = useDirectoryStyles()
   const colors = useColors()
   const R = useStyles()
   const targets = useRef(new Map<string, View>())
+  const jumpToCulture = useRef(culture)
+  const workplaceAction = workplace ? <Action label="返回同事圈"
+    onPress={() => router.navigate({ pathname: "/company/[id]/colleagues", params: { id } })} /> : undefined
   const [name, setName] = useState("")
   const [view, setView] = useState<Screen>({ state: "loading" })
   const [busy, setBusy] = useState(false)
@@ -123,7 +135,8 @@ function Editor({ id }: { id: string }) {
       if (returned || user) guestReturn.clear()
       const form: Form = {
         state: "ready", account: user?.id, data: result, stage: "edit",
-        value: { role: result.mine?.role, stars: result.mine?.stars ?? 0, scores: result.mine?.dimensions ?? empty },
+        value: { role: initialRole ?? result.mine?.role, stars: result.mine?.stars ?? 0, scores: result.mine?.dimensions ?? empty,
+          workStyle: result.mine?.workStyle ?? undefined },
       }
       if (previous) {
         if (previous.expires <= Date.now()) return block("timeout")
@@ -131,7 +144,8 @@ function Editor({ id }: { id: string }) {
         if (previous.owner !== user?.id) return block("changed")
         if (user) form.stage = previous.guest ? "guest" : "recover"
         else {
-          form.value = { role: previous.role, stars: previous.stars, scores: previous.scores }
+          const { role, stars, scores, workStyle, skipped } = previous
+          form.value = { role, stars, scores, workStyle, skipped }
           forget()
         }
       } else if (!user && returned?.companyId === id) {
@@ -145,7 +159,7 @@ function Editor({ id }: { id: string }) {
       else if (cause instanceof ApiError && cause.status === 401 && draft.current?.owner) block("expired")
       else block("failed")
     }
-  }, [id, block, forget])
+  }, [id, initialRole, block, forget])
 
   useFocusEffect(useCallback(() => {
     void load()
@@ -178,11 +192,12 @@ function Editor({ id }: { id: string }) {
   }, [block])
 
   function login() {
-    if (view.state === "ready" && !view.account && (view.value.role || view.value.stars || Object.values(view.value.scores).some(Boolean))) {
+    if (view.state === "ready" && !view.account && (view.value.role || view.value.stars || view.value.workStyle || view.value.skipped || Object.values(view.value.scores).some(Boolean))) {
       remember(view.value)
       guestReturn.save({ companyId: id, ...view.value })
     }
-    router.push({ pathname: "/login", params: { next: `/company/${id}/ratings` } })
+    const params = workplace ? "?from=workplace" + (initialRole ? "&role=" + initialRole : "") : culture ? "?section=culture" : ""
+    router.push({ pathname: "/login", params: authReturnParams(`/company/${encodeURIComponent(id)}/ratings${params}`) })
   }
 
   function discard() {
@@ -203,8 +218,8 @@ function Editor({ id }: { id: string }) {
       if (user.id !== previous.owner || user.id !== view.account) return block("changed")
       if (previous.expires <= Date.now()) return block("timeout")
       forget()
-      const { role, stars, scores } = previous
-      setView({ ...view, stage: "edit", value: { role, stars, scores } })
+      const { role, stars, scores, workStyle, skipped } = previous
+      setView({ ...view, stage: "edit", value: { role, stars, scores, workStyle, skipped } })
       setBusy(false)
     } catch (cause) {
       if (current === epoch.current) block(cause instanceof ApiError && cause.status === 401 ? "expired" : "verify")
@@ -213,16 +228,16 @@ function Editor({ id }: { id: string }) {
 
   async function save() {
     if (view.state !== "ready" || view.stage !== "edit" || !view.account || busy) return
-    const { role, stars, scores } = view.value
-    if (!role || !stars || metrics.some(([key]) => !scores[key])) return
+    const { role, stars, scores, workStyle } = view.value
+    if (!role || !stars || metrics.some(([key]) => !scores[key]) || (workStyle != null && !isWorkStyle(workStyle))) return
     const current = ++epoch.current
     setBusy(true)
     setError("")
     try {
-      const result = await saveCompanyRating(id, { role, stars, dimensions: scores }, view.account)
+      const result = await saveCompanyRating(id, { role, stars, dimensions: scores, workStyle }, view.account)
       if (current !== epoch.current) return
       forget()
-      setView({ ...view, data: result, stage: "saved" })
+      setView({ ...view, data: result, stage: "saved", value: { role, stars, scores, workStyle: result.mine?.workStyle ?? undefined } })
     } catch (cause) {
       if (current !== epoch.current) return
       if ((cause instanceof SessionChangedError && cause.reason === "changed") || (cause instanceof ApiError && cause.status === 409)) block("changed")
@@ -245,7 +260,7 @@ function Editor({ id }: { id: string }) {
       failed: "暂时无法获取评分，请检查网络。",
     }
     return <View style={S.screen}>
-      <SolidTopbar title="公司评分" back />
+      <SolidTopbar title="公司评分" back right={workplaceAction} />
       <ScrollView contentContainerStyle={S.body}>
         {!!name && <Text style={S.title}>{name}</Text>}
         {state === "loading" ? <ActivityIndicator color={colors.muted} accessibilityLabel="正在加载评分" /> : <View style={S.panel}>
@@ -262,8 +277,9 @@ function Editor({ id }: { id: string }) {
   }
 
   const { account, data, value, stage } = view
-  const { role, stars, scores } = value
-  const completed = [!!role, !!stars, ...metrics.map(([key]) => !!scores[key])]
+  const { role, stars, scores, workStyle } = value
+  const partial = !!workStyle && !isWorkStyle(workStyle)
+  const completed = [!!stars, ...metrics.map(([key]) => !!scores[key]), ...workStyleQuestions.map(q => !!workStyle?.[q.key])]
   const missing = metrics.filter(([key]) => !scores[key])
   const pending = [...(!role ? ["身份"] : []), ...(!stars ? ["总体评分"] : []), ...missing.map(([, label]) => label)]
   function anchor(key: string) {
@@ -273,8 +289,8 @@ function Editor({ id }: { id: string }) {
     }
   }
 
-  function revealMissing() {
-    const target = targets.current.get(pending[0])
+  function reveal(key: string) {
+    const target = targets.current.get(key)
     const parent = scroll.current?.getInnerViewNode()
     if (!target || !parent) return
     target.measureLayout(parent, (_, y) => {
@@ -291,11 +307,17 @@ function Editor({ id }: { id: string }) {
     setView({ ...view, value: { ...value, ...fields } })
   }
   return <View style={S.screen}>
-    <SolidTopbar title="公司评分" back />
+    <SolidTopbar title="公司评分" back right={workplaceAction} />
     {/* Start each result and edit at the top, independent of the previous
         screen's scroll offset or an in-progress drag on the submit button. */}
     <ScrollView key={stage === "saved" ? "receipt" : "form"} ref={scroll} contentContainerStyle={[S.body, { gap: 13 }]}
-      onContentSizeChange={() => { if (error) scroll.current?.scrollToEnd({ animated: false }) }}>
+      onContentSizeChange={() => {
+        if (error) scroll.current?.scrollToEnd({ animated: false })
+        else if (stage === "edit" && jumpToCulture.current && targets.current.has("工作风格")) {
+          jumpToCulture.current = false
+          reveal("工作风格")
+        }
+      }}>
         {stage !== "saved" && <View style={R.company}>
           <CompanyMark id={id} name={name} size={40} />
           <View style={R.grow}>
@@ -318,40 +340,49 @@ function Editor({ id }: { id: string }) {
           </View>}
           <View style={[S.row, R.progress]}>
             <Text style={S.name}>{data.mine ? "修改我的打分" : "给我的公司打分"}</Text>
-            <Text accessibilityLiveRegion="polite" style={R.count}>已选 {7 - pending.length} / 7</Text>
+            <Text accessibilityLiveRegion="polite" style={R.count}>已答 {completed.filter(Boolean).length} / 10 题</Text>
           </View>
           <View style={[S.row, { gap: 4 }]} accessibilityRole="progressbar" accessibilityLabel="打分进度"
-            accessibilityValue={{ min: 0, max: 7, now: 7 - pending.length }}>
+            accessibilityValue={{ min: 0, max: 10, now: completed.filter(Boolean).length }}>
             {completed.map((chosen, i) => <View key={i} style={[R.progressBar, chosen && R.chosen]} />)}
           </View>
+          <Text style={S.meta}>6 道星评，4 道工作风格选答。身份单独选择。</Text>
+          {workplace && <Text style={R.count}>打分与任职认证分开处理，不影响审核结果。</Text>}
           <View ref={anchor("身份")} collapsable={false} style={[S.row, { flexWrap: "wrap" }]}>
             {roles.map(([key, label]) => <Action key={key} disabled={busy} label={label} wide active={role === key}
               accessibilityState={{ selected: role === key }} onPress={() => change({ role: key })} />)}
           </View>
           <View ref={anchor("总体评分")} collapsable={false} style={R.overall}>
-            <Text style={S.name}>{stars ? "总体评分" : "你给公司打几星？"}</Text>
+            <Text style={R.question}>1 · 总体评分</Text>
+            <Text style={S.text}>回顾这段经历，你会打几星？</Text>
             <Stars disabled={busy} label="总体评分" value={stars} onChange={n => change({ stars: n })} overall />
             <View style={S.row}>
               {stars > 0 && <Text style={R.starValue}>{stars}<Text style={S.meta}> / 5</Text></Text>}
               <Text accessibilityLiveRegion="polite" style={stars ? R.count : S.meta}>{feeling[stars]}</Text>
             </View>
           </View>
-          {metrics.map(([key, label]) => <View key={key} ref={anchor(label)} collapsable={false} style={R.dimension}>
+          {metrics.map(([key, label], index) => <View key={key} ref={anchor(label)} collapsable={false} style={R.dimension}>
             <View style={{ flexGrow: 1, flexBasis: 148, minWidth: 0 }}>
-              <Text style={R.label}>{label}</Text>
-              <Text style={S.meta}>{prompts[key]}</Text>
+              <Text style={R.label}>{index + 2} · {label}{scores[key] ? `  ${scores[key]} 星` : ""}</Text>
+              <Text style={S.text}>{prompts[key]}</Text>
             </View>
             <Stars disabled={busy} label={label} value={scores[key]} onChange={n => change({ scores: { ...scores, [key]: n } })} />
           </View>)}
-          <Text style={S.meta}>只公开汇总结果，同一账号在同一家公司只计一次。</Text>
+          <Text accessibilityLiveRegion="polite" style={R.count}>必填身份与星评 · 已选 {7 - pending.length} / 7</Text>
+          <View ref={anchor("工作风格")} collapsable={false}>
+            <WorkStyleStep disabled={busy} value={workStyle} existing={data.mine?.workStyle} skipped={value.skipped}
+              onChange={(next, skipped = false) => change({ workStyle: next, skipped })} />
+          </View>
+          {partial && <Text style={R.count}>请答完四道工作风格题，或整组跳过。</Text>}
+          <Text style={S.meta}>只公开汇总结果。同一账号给同一家公司打分只计一次。</Text>
           {!!error && <Text accessibilityRole="alert" style={S.error}>{error}</Text>}
-          {!!pending.length && <Pressable accessibilityRole="button" accessibilityLabel={"补充" + pending[0]} onPress={revealMissing}
+          {!!pending.length && <Pressable accessibilityRole="button" accessibilityLabel={"补充" + pending[0]} onPress={() => reveal(pending[0])}
             style={[S.row, R.missing]}>
             <Text style={[R.count, R.grow]}>还需选择{pending.slice(0, 2).join("、")}{pending.length > 2 ? "等 " + pending.length + " 项" : ""}</Text>
             <Text style={R.count}>去补齐</Text>
             <ChevronUp size={16} color={colors.orbit} accessible={false} />
           </Pressable>}
-          {account ? <Action active disabled={busy || !!pending.length} label={busy ? "提交中…" : data.mine ? "更新打分" : "提交打分"} onPress={save} />
+          {account ? <Action active disabled={busy || !!pending.length || partial} label={busy ? "提交中…" : data.mine ? "更新打分" : "提交打分"} onPress={save} />
             : <Action active label="登录并继续" onPress={login} />}
         </>}
     </ScrollView>
@@ -361,7 +392,7 @@ function Editor({ id }: { id: string }) {
 const useStyles = themed(colors => StyleSheet.create({
   grow: { flex: 1, minWidth: 0 },
   company: { flexDirection: "row", alignItems: "center", gap: 11 },
-  companyName: { fontSize: 20, lineHeight: 27, fontWeight: "800", color: colors.ink },
+  companyName: { fontSize: 22, lineHeight: 29, fontWeight: "800", color: colors.ink },
   guest: { backgroundColor: colors.card, borderColor: colors.borderSoft, borderWidth: 1, paddingLeft: 14, padding: 6, borderRadius: 16 },
   progress: { flexWrap: "wrap", rowGap: 2 },
   progressBar: { height: 4, flex: 1, backgroundColor: colors.border, borderRadius: 3 },
@@ -372,6 +403,7 @@ const useStyles = themed(colors => StyleSheet.create({
     borderWidth: 1, borderColor: colors.borderSoft, borderRadius: 18 },
   dimension: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap",
     columnGap: 12, rowGap: 2, paddingBottom: 8, borderBottomColor: colors.borderSoft, borderBottomWidth: 1 },
-  label: { color: colors.ink, fontSize: 16, lineHeight: 23, fontWeight: "600" },
+  question: { color: colors.ink, fontSize: 19, lineHeight: 26, fontWeight: "800" },
+  label: { color: colors.ink, fontSize: 17, lineHeight: 24, fontWeight: "700" },
   missing: { minHeight: 44, paddingHorizontal: 12, paddingVertical: 8, backgroundColor: colors.orbitSoft, borderRadius: 14 },
 }))

@@ -225,6 +225,13 @@
       "when": 1798358400000,
       "tag": "0031_workplace_rooms",
       "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "7",
+      "when": 1798362000000,
+      "tag": "0032_company_work_style",
+      "breakpoints": true
     }
   ]
 }

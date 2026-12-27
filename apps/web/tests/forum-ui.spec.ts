@@ -551,3 +551,32 @@ test("private feed or membership session errors hide both sides until account ve
   await expect(panel.getByRole("link", { name: /初晴/ })).toHaveCount(0)
   await expect(page.getByTestId("forum-post")).toBeVisible()
 })
+
+test("home autoload keeps posts unique, offers clearly separate prompts and refreshes only on request", async ({ page }) => {
+  await fixture(page)
+  await page.clock.install()
+  const rows = Array.from({ length: 18 }, (_, n) => ({ ...post, id: "20000000-0000-4000-8000-" + String(n + 1).padStart(12, "0"), title: "浏览中的讨论 " + n }))
+  let arrived = false
+  let next = 0
+  await page.route("**/api/forum/posts?**", r => {
+    const params = new URL(r.request().url()).searchParams
+    if (params.has("preview")) return r.fulfill({ json: { id: rows[17].id } })
+    if (params.has("cursor")) {
+      next++
+      return r.fulfill({ json: { posts: rows.slice(7, 17), nextCursor: null } })
+    }
+    return r.fulfill({ json: { posts: arrived ? [rows[17]] : rows.slice(0, 8), nextCursor: "second" } })
+  })
+  await page.route("**/api/forum/explore*", r => r.fulfill({ json: { companies: [{ id: companyId, name: post.companyName, industry: "软件", city: "深圳" }], nextCursor: null } }))
+  await page.goto("/community")
+  await page.getByRole("button", { name: "更多帖子" }).scrollIntoViewIfNeeded()
+  await expect(page.getByTestId("forum-post")).toHaveCount(17)
+  await expect(page.getByTestId("discovery-topic")).toHaveCount(1)
+  expect(next).toBe(1)
+  arrived = true
+  await page.clock.fastForward(46000)
+  await expect(page.getByRole("button", { name: "有新讨论" })).toBeVisible()
+  await expect(page.getByText(rows[17].title, { exact: true })).toHaveCount(0)
+  await page.getByRole("button", { name: "有新讨论" }).click()
+  await expect(page.getByText(rows[17].title, { exact: true })).toBeVisible()
+})

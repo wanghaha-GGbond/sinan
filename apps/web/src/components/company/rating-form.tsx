@@ -1,19 +1,21 @@
 "use client"
 
-import { confirmsRating, type CompanyRatingResult } from "@sinan/shared"
+import { confirmsRating, isWorkStyle, workStyleQuestions, type CompanyRatingResult } from "@sinan/shared"
 import { formHeaders } from "@/lib/form-owner"
 import { useEffect, useId, useRef, useState } from "react"
 import Link from "next/link"
 import { useRouter, useSearchParams } from "next/navigation"
 import { createDraftHandoff } from "@/components/forum/draft-handoff"
 import { useQueryClient } from "@tanstack/react-query"
-import { Loader2, Star, ShieldCheck } from "lucide-react"
+import { ChevronLeft, Loader2, Star, ShieldCheck } from "lucide-react"
 import { WebButton } from "@/components/ui/web-button"
 import { useAuth } from "@/lib/auth-context"
 import { withNext } from "@/lib/navigation"
+import { ratingEntry } from "@/lib/rating-navigation"
 import { REVIEW_RATING_LABELS } from "@/lib/review-ratings"
 import { CompanyPicker } from "./company-picker"
 import { RatingResult } from "./rating-result"
+import { WorkStyleSteps } from "./work-style-steps"
 import styles from "./company-experience.module.css"
 import { CompanyRating } from "./star-rating"
 import { dimensions, RatingBreakdown, RatingSessionChanged, useCompanyRating, type Rating } from "./rating-summary"
@@ -25,7 +27,13 @@ export function RatingPicker() {
 
 const roles = [["current_employee", "在职员工"], ["former_employee", "前员工"], ["intern", "实习生"]]
 const feelings = ["点亮星星，分享整体感受", "很不满意", "不太满意", "一般", "满意", "非常满意"]
-const hints = { pay_worth: "付出与回报是否匹配", growth: "学习、晋升和发展机会", leader: "沟通、反馈与支持", overtime_truth: "实际工时与入职沟通是否一致", promise_delivery: "入职时的承诺是否落实" }
+const hints = {
+  pay_worth: "想想最近一次发薪，你的努力得到了相应回报吗？",
+  growth: "和刚入职时相比，你能独立解决更多问题了吗？",
+  leader: "上次工作遇到困难，直属领导给了你多少支持？",
+  overtime_truth: "实际的下班时间，和入职前沟通的一致吗？",
+  promise_delivery: "面试时谈好的岗位、待遇和机会，后来兑现了吗？",
+}
 
 function Stars({ label, value, change, large }: { label: string; value: number; change: (n: number) => void; large?: boolean }) {
   const [hover, setHover] = useState(0)
@@ -98,7 +106,9 @@ function RatingEditor({ id, companyName, viewer, onSwitch }: { id: string; compa
   const client = useQueryClient()
   const { clearSession, refresh } = useAuth()
   const { query, key, endpoint } = useCompanyRating(id, viewer)
-  const nonce = useSearchParams().get("draft")
+  const search = useSearchParams()
+  const nonce = search.get("draft")
+  const { fromWorkplace, preselected, returnPath } = ratingEntry(path + "/ratings", search)
   const [initial] = useState(() => {
     const value = handoff.read(client, id, viewer, nonce)
     return value && (!value.viewer || value.viewer === viewer) ? value : undefined
@@ -137,9 +147,11 @@ function RatingEditor({ id, companyName, viewer, onSwitch }: { id: string; compa
   if (query.isPending) return <p role="status" className="py-8">正在读取评分…</p>
   if (!query.data) return <button className="py-6 text-primary" onClick={() => void query.refetch()}>暂时无法读取评分，点击重试</button>
   const { mine, summary } = query.data
-  const form = input ?? mine ?? { stars: 0, role: "", dimensions: { pay_worth: 0, growth: 0, leader: 0, overtime_truth: 0, promise_delivery: 0 } }
-  const completed = dimensions.filter(k => form.dimensions[k]).length
-  const missing = !form.role ? "你的身份" : !form.stars ? "总体评分" : dimensions.find(k => !form.dimensions[k])
+  const form: Rating = input ?? (mine ? { ...mine, role: preselected || mine.role, workStyle: mine.workStyle ?? undefined }
+    : { stars: 0, role: preselected, dimensions: { pay_worth: 0, growth: 0, leader: 0, overtime_truth: 0, promise_delivery: 0 } })
+  const answers = [form.stars, ...dimensions.map(k => form.dimensions[k]), ...workStyleQuestions.map(({ key }) => form.workStyle?.[key])]
+  const partialStyle = form.workStyle && !isWorkStyle(form.workStyle)
+  const missing = !form.role ? "你的身份" : !form.stars ? "总体评分" : dimensions.find(k => !form.dimensions[k]) ?? (partialStyle ? "workStyle" : undefined)
   function update(next: Rating) {
     onSwitch(false)
     setError("")
@@ -147,17 +159,19 @@ function RatingEditor({ id, companyName, viewer, onSwitch }: { id: string; compa
     setRestored(false)
     setInput(next)
   }
-  const login = withNext("/login", path + "/ratings")
+  const login = withNext("/login", returnPath)
   function loginWithDraft(rating: Rating) {
-    return handoff.login(client, id, new URL(path + "/ratings", location.origin), { input: rating, viewer })
+    return handoff.login(client, id, new URL(returnPath, location.origin), { input: rating, viewer })
   }
   async function submit() {
     if (busy) return
     if (missing) {
       setError(missing)
-      const target = editor.current?.querySelector<HTMLButtonElement>(`[data-rating="${missing}"] button`)
-      target?.focus({ preventScroll: true })
-      target?.scrollIntoView({ block: "center" })
+      requestAnimationFrame(() => {
+        const target = editor.current?.querySelector<HTMLElement>(missing === "workStyle" ? "#work-style-prompt" : `[data-rating="${missing}"] button`)
+        target?.focus({ preventScroll: true })
+        target?.scrollIntoView({ block: "center" })
+      })
       return
     }
     setError("")
@@ -166,7 +180,12 @@ function RatingEditor({ id, companyName, viewer, onSwitch }: { id: string; compa
     const request = cache.find({ queryKey: key, exact: true })
     const current = () => editor.current && request && cache.find({ queryKey: key, exact: true }) === request
     try {
-      const response = await fetch(endpoint, { method: "PUT", headers: formHeaders(viewer), body: JSON.stringify(form) })
+      // Never send a partial style or the editor's skip flag. Omission keeps
+      // an existing questionnaire. Only explicit removal sends null.
+      const stars = { stars: form.stars, role: form.role, dimensions: form.dimensions }
+      const payload = !form.skipStyle && (isWorkStyle(form.workStyle) || form.workStyle === null)
+        ? { ...stars, workStyle: form.workStyle } : stars
+      const response = await fetch(endpoint, { method: "PUT", headers: formHeaders(viewer), body: JSON.stringify(payload) })
       // A delayed response must not sign a newer session out or hijack navigation.
       if (!current()) return
       if (response.status === 401) {
@@ -183,7 +202,7 @@ function RatingEditor({ id, companyName, viewer, onSwitch }: { id: string; compa
       const result = await response.json()
       if (!current()) return
       if (!response.ok) return setError(response.status === 429 ? "操作频繁，请稍后再试" : result.error || "打分未保存，请重试")
-      if (!confirmsRating(result, form)) return setError("未能确认打分结果，请先核对我的打分。")
+      if (!confirmsRating(result, payload)) return setError("未能确认打分结果，请先核对我的打分。")
       client.setQueryData(key, result)
       for (const name of ["company-directory", "companies", "company-leaderboard"]) void client.invalidateQueries({ queryKey: [name] })
       setPendingDraft(false)
@@ -195,13 +214,23 @@ function RatingEditor({ id, companyName, viewer, onSwitch }: { id: string; compa
   }
   return <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_310px]">
     <section ref={editor} className="min-w-0 scroll-mt-16 rounded-xl border border-border bg-card p-4 max-[360px]:py-3 sm:scroll-mt-20 sm:p-6">
+      {fromWorkplace && <Link href={path + "/colleagues"} prefetch={false} className="mb-1 inline-flex min-h-11 items-center gap-1 text-sm font-semibold text-[var(--orbit)] hover:underline">
+        <ChevronLeft className="size-4" aria-hidden />返回同事圈
+      </Link>}
       {saved ? <RatingResult data={saved} id={id} companyName={companyName} onEdit={() => {
-        setInput(saved.mine)
+        setInput(saved.mine && { ...saved.mine, workStyle: saved.mine.workStyle ?? undefined })
         setSaved(null)
       }} /> : <fieldset disabled={busy} className="min-w-0">
-        <h2 tabIndex={-1} className="text-lg font-bold outline-none sm:text-xl">{mine ? "修改我的打分" : "给我的公司打分"}</h2>
-        <p className="mt-1.5 flex items-start gap-1.5 text-xs leading-5 text-muted-foreground">
-          <ShieldCheck className="mt-0.5 size-4 shrink-0" aria-hidden />只公开汇总分数，账号和任职身份不公开。
+        <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+          <h2 tabIndex={-1} className="text-xl font-bold outline-none sm:text-2xl">{mine ? "修改我的打分" : "给我的公司打分"}</h2>
+          <span className="text-sm font-semibold tabular-nums text-[var(--orbit)]" aria-live="polite">已答 {answers.filter(Boolean).length} / 10</span>
+        </div>
+        <div className="mt-3 flex gap-1" aria-hidden>
+          {answers.map((value, i) => <span key={i} className={`h-1.5 flex-1 rounded-full ${i === 6 ? "ml-1.5" : ""} ${value ? "bg-[var(--orbit)]" : "bg-muted"}`} />)}
+        </div>
+        <p className="mt-2 text-sm leading-6 text-muted-foreground">6 项评分，另有 4 题可选。{fromWorkplace && "打分不影响任职认证。"}</p>
+        <p className="mt-1 flex items-start gap-1.5 text-[13px] leading-5 text-muted-foreground">
+          <ShieldCheck className="mt-0.5 size-4 shrink-0" aria-hidden />仅公开汇总结果，账号和任职身份保密。
         </p>
         {pendingDraft && initial && <div className="mt-3 rounded-lg border border-border px-3 pt-3 text-sm">
           <p>{initial.viewer ? "上次登录已过期，是否恢复你刚才的打分？" : "此标签页有登录前的草稿，是否继续？"}</p>
@@ -216,30 +245,25 @@ function RatingEditor({ id, companyName, viewer, onSwitch }: { id: string; compa
           </div>
         </div>}
         {restored && <p role="status" className="mt-3 text-sm">已恢复登录前的选择{viewer ? "，请确认后提交。" : "。"}</p>}
-        <div className="mt-3 flex gap-2" role="group" aria-label="你的身份" data-rating="你的身份">
+        <p className="mt-4 text-sm font-semibold">你的身份</p>
+        <div className="mt-2 flex gap-2" role="group" aria-label="你的身份" data-rating="你的身份">
           {roles.map(([role, label]) =>
             <button key={role} type="button" aria-pressed={form.role === role} onClick={() => update({ ...form, role })}
-              className="min-h-11 flex-1 rounded-lg border border-input text-sm font-semibold transition-colors hover:bg-muted aria-pressed:border-foreground aria-pressed:bg-muted aria-pressed:text-foreground">{label}</button>)}
+              className="min-h-11 flex-1 rounded-lg border border-input text-sm font-semibold transition-colors hover:bg-muted aria-pressed:border-[var(--orbit)] aria-pressed:bg-[var(--orbit-soft)] aria-pressed:text-[var(--orbit)]">{label}</button>)}
         </div>
         {error === "你的身份" && <p role="alert" className="mt-2 text-sm text-destructive-bright">请选择你的任职身份。</p>}
         <div className={`${styles.ratingHero} mt-4 flex flex-col items-center rounded-2xl py-3`} data-rating="总体评分">
-          <h3 className="text-sm font-semibold">总体评分</h3>
+          <h3 className="font-bold"><span className="mr-2 text-sm tabular-nums text-muted-foreground">01</span>总体评分</h3>
           <Stars label="总体评分" large value={form.stars} change={stars => update({ ...form, stars })} />
           {error === "总体评分" ? <p role="alert" className="text-sm text-destructive-bright">请选择总体评分。</p>
             : <span className="mt-1 text-sm" aria-live="polite">{form.stars > 0 && <><strong className="text-xl tabular-nums">{form.stars}</strong> 星 · </>}{feelings[form.stars]}</span>}
         </div>
-        <div className="mt-4 mb-1 flex items-center justify-between gap-2">
-          <h3 className="font-bold">分项评分</h3>
-          <span className="text-xs tabular-nums text-muted-foreground" aria-live="polite">已评 {completed} / {dimensions.length} 项</span>
-        </div>
-        <div className="mb-1 grid grid-cols-5 gap-1" aria-hidden>
-          {dimensions.map(k => <span key={k} className={`h-1 rounded-full ${form.dimensions[k] ? "bg-[var(--orbit)]" : "bg-muted"}`} />)}
-        </div>
-        <div className="divide-y divide-border">{dimensions.map(k =>
-          <div key={k} data-rating={k} className="flex flex-col gap-1 pt-3 pb-2 sm:flex-row sm:items-center sm:justify-between sm:gap-4 sm:py-3">
-            <div className="flex flex-wrap items-baseline gap-x-2 sm:block">
-              <h4 className="text-sm font-semibold">{REVIEW_RATING_LABELS[k]}</h4>
-              <p className="text-xs leading-5 text-muted-foreground [word-break:normal] sm:mt-0.5">{hints[k]}</p>
+        <h3 className="mt-5 text-lg font-bold">分项评分</h3>
+        <div className="divide-y divide-border">{dimensions.map((k, i) =>
+          <div key={k} data-rating={k} className="flex flex-col gap-1.5 pt-3 pb-2 sm:flex-row sm:items-center sm:justify-between sm:gap-5 sm:py-4">
+            <div>
+              <h4 className="font-semibold"><span className="mr-2 text-sm tabular-nums text-muted-foreground">0{i + 2}</span>{REVIEW_RATING_LABELS[k]}</h4>
+              <p className="mt-1 text-sm leading-5 text-muted-foreground">{hints[k]}</p>
             </div>
             <div className="flex items-center justify-between sm:gap-4">
               <Stars label={REVIEW_RATING_LABELS[k]} value={form.dimensions[k] ?? 0}
@@ -250,6 +274,8 @@ function RatingEditor({ id, companyName, viewer, onSwitch }: { id: string; compa
             </div>
             {error === k && <p role="alert" className="text-sm text-destructive-bright">请给「{REVIEW_RATING_LABELS[k]}」打分。</p>}
           </div>)}</div>
+        <WorkStyleSteps key={error === "workStyle" ? "incomplete" : "style"} form={form} previous={mine?.workStyle}
+          update={update} error={error === "workStyle"} />
         {error && error !== missing && <p role="alert" className="py-2 text-sm text-destructive-bright">{error}</p>}
         {viewer
           ? <WebButton disabled={busy} className="mt-3 w-full" onClick={submit}>{busy ? <><Loader2 className="size-4 animate-spin" aria-hidden />提交中…</> : mine ? "更新打分" : "提交打分"}</WebButton>

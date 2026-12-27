@@ -175,6 +175,12 @@ export function ForumDiscussion({ owner, item, login, interrupted, recovered, up
       {canFold && <Text style={S.emphasis}>{fullPost ? "收起全文" : "展开全文"}</Text>}
     </Pressable>
     {item.hasPhoto && <ForumPhoto key={item.id} id={item.id} />}
+    {visible && !open && !!item.latestReply && <Pressable accessibilityRole="button" onPress={toggle}
+      style={{ minHeight: 44, justifyContent: "center", backgroundColor: colors.surfaceMuted, paddingVertical: 9, paddingHorizontal: 12, borderRadius: 12 }}>
+      <Text style={[S.text, { fontSize: 14, lineHeight: 21 }]} numberOfLines={2}>
+        <Text style={{ color: colors.orbit, fontWeight: "700" }}>最新回复　</Text>{item.latestReply}
+      </Text>
+    </Pressable>}
     <View style={S.row}>
       <Text numberOfLines={1} style={[S.meta, { flex: 1 }]}>{item.isMine ? "我" : item.authorLabel}</Text>
       {visible ? <>

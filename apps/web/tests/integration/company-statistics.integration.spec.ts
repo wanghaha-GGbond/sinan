@@ -290,3 +290,77 @@ test("monthly and annual leaderboards can show twenty eligible companies", async
     await db.delete(users).where(inArray(users.id, authors.map(row => row.id)))
   }
 })
+
+test("work style stays private until five distinct accounts, then updates across company surfaces", async () => {
+  const name = "风格样本" + randomUUID()
+  const [company] = await db.insert(companies).values({
+    name, city: "杭州", industry: "技术", reviewStatus: "reviewable",
+  }).returning({ id: companies.id })
+  companyId = company.id
+  const authors = await db.insert(users).values(Array.from({ length: 5 }, () => ({
+    email: randomUUID() + "@workstyle.invalid",
+  }))).returning({ id: users.id })
+  ratingAuthorIds.push(...authors.map(a => a.id))
+  const tokens = await Promise.all(authors.map(a => signToken({ userId: a.id, role: "user" })))
+  const url = `https://example.test/api/companies/${companyId}/ratings`
+  const context = { params: Promise.resolve({ id: companyId }) }
+  const payload = {
+    stars: 5, role: "current_employee",
+    dimensions: { pay_worth: 4, growth: 3, leader: 4, overtime_truth: 5, promise_delivery: 3 },
+  }
+  const stable = { pace: "S", management: "P", growth: "B", collaboration: "I" }
+  const fast = { pace: "R", management: "F", growth: "G", collaboration: "C" }
+  const headers = (i: number) => ({
+    Authorization: "Bearer " + tokens[i], "X-Sinan-Form-Owner": authors[i].id, "Content-Type": "application/json",
+  })
+  const submit = (i: number, workStyle?: unknown) => save(new NextRequest(url, {
+    method: "PUT", headers: headers(i), body: JSON.stringify({ ...payload, workStyle }),
+  }), context)
+  const mine = async (i: number) => (await (await read(new NextRequest(url, { headers: headers(i) }), context)).json()).mine
+
+  for (const invalid of [{ pace: "R" }, { ...fast, pace: "X" }, { ...fast, name: "private" }]) {
+    expect((await submit(0, invalid)).status).toBe(400)
+  }
+  // This account has both types of response. Its standalone answer prevails.
+  await db.insert(reviews).values({
+    companyId, authorUserId: authors[0].id, authorLabel: "匿名", status: "visible", title: "工作方式测试",
+    directionScore: "8", content: "独立样本边界", questionnaire: {
+      companyPace: "fast", managementStyle: "flexible", growthExperience: "very_fast", collaborationStyle: "cross_team",
+    },
+  })
+  for (const i of [0, 1, 2, 3]) expect((await submit(i, i < 3 ? stable : fast)).status).toBe(200)
+  expect(await mine(0)).toEqual({ ...payload, workStyle: stable })
+  expect(await mine(4)).toBeNull()
+  expect((await getPublicCompanyDetail(companyId))?.cbti).toBeUndefined()
+  expect((await submit(0)).status).toBe(200) // An older client edits stars.
+  expect((await mine(0)).workStyle).toEqual(stable)
+  expect((await submit(4, fast)).status).toBe(200)
+
+  const check = async (code: string) => {
+    const boards = await getCompanyLeaderboard()
+    const cards = [
+      await getPublicCompanyDetail(companyId),
+      boards.year.leaders.find(r => r.id === companyId),
+      boards.month.leaders.find(r => r.id === companyId),
+    ]
+    for (const query of ["?q=" + name, "?page=1&q=" + name, "?catalog=1"]) {
+      const response = await GET(new NextRequest("https://example.test/api/companies/search" + query))
+      expect(response.status).toBe(200)
+      cards.push((await response.json()).companies.find((c: { id: string }) => c.id === companyId))
+    }
+    for (const card of cards) {
+      expect(card).toMatchObject({ cbti: { code, generatedBy: "derived" }, cbtiProgress: { minimum: 5, tied: false } })
+      expect(JSON.stringify(card)).not.toMatch(/"workStyle"|"authorUserId"|"questionnaire"|"signals"/)
+      for (const { id } of authors) expect(JSON.stringify(card)).not.toContain(id)
+    }
+  }
+  await check("SPBI")
+  // Explicit opt-out removes only this answer. The public long review still counts.
+  const cleared = await submit(0, null)
+  expect((await cleared.json()).mine).toEqual({ ...payload, workStyle: null })
+  expect(await mine(0)).toEqual(payload)
+  await check("RFGC")
+  expect((await submit(4, null)).status).toBe(200)
+  expect(await getPublicCompanyDetail(companyId)).toMatchObject({ ratingCount: 5, employeeStars: 5 })
+  expect((await getPublicCompanyDetail(companyId))?.cbti).toBeUndefined()
+})

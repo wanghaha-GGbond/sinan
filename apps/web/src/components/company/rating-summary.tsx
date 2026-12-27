@@ -2,12 +2,18 @@
 
 import Link from "next/link"
 import { useQuery } from "@tanstack/react-query"
-import { isCompanyRatingResult, type CompanyRatingResult, type RatingBreakdown as PublicBreakdown } from "@sinan/shared"
+import { isCompanyRatingResult, type CompanyRatingResult, type WorkStyle, type RatingBreakdown as PublicBreakdown } from "@sinan/shared"
 import { formHeaders } from "@/lib/form-owner"
 import { REVIEW_RATING_LABELS, type ReviewRatingDimensions } from "@/lib/review-ratings"
 
 export const dimensions = Object.keys(REVIEW_RATING_LABELS) as (keyof ReviewRatingDimensions)[]
-export type Rating = { role: string; stars: number; dimensions: ReviewRatingDimensions }
+export type Rating = {
+  role: string
+  stars: number
+  dimensions: ReviewRatingDimensions
+  workStyle?: Partial<WorkStyle> | null
+  skipStyle?: boolean
+}
 
 export class RatingSessionChanged extends Error {}
 

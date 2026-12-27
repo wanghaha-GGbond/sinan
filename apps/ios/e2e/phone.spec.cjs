@@ -43,6 +43,7 @@ async function phone(page, respond = () => undefined) {
         "/api/companies/leaderboard": { year: period, month: period },
         ["/api/companies/" + id]: { company },
         "/api/forum/posts": empty,
+        "/api/forum/explore": { companies: [], nextCursor: null },
         "/api/forum/follows": { companyIds: [] },
         "/api/forum/notifications": { unreadCount: 0, items: [], nextCursor: null },
       }
@@ -538,6 +539,36 @@ test("long review rechecks its owner on return and never sends a draft under ano
   expect(errors).toEqual([])
 })
 
+test("the home feed continues on scroll, handles a failed page and keeps prompts separate", async ({ page }) => {
+  const posts = Array.from({ length: 16 }, (_, index) => ({
+    id: "entry-" + index, companyId: id, companyName: company.name, category: "question",
+    title: "社区讨论 " + index, content: "说说你心中理想的工作日是什么样子。", createdAt: company.createdAt,
+    status: "visible", authorLabel: "匿名成员", isMine: false, usefulCount: 0, isUseful: false, replyCount: 0,
+  }))
+  let pages = 0
+  const errors = await phone(page, url => {
+    if (url.pathname === "/api/forum/posts") {
+      if (!url.searchParams.has("cursor")) return { json: { posts: posts.slice(0, 8), nextCursor: "next" } }
+      if (++pages === 1) return { status: 503, json: { error: "请重试" } }
+      return { json: { posts: posts.slice(7), nextCursor: null } }
+    }
+    if (url.pathname === "/api/forum/explore") return { json: { companies: [company], nextCursor: null } }
+  })
+  await page.goto("/")
+  await button(page, "更多讨论").scrollIntoViewIfNeeded()
+  await button(page, "加载失败，重试").click()
+  await expect(page.getByText("社区讨论 7", { exact: true })).toHaveCount(1)
+  await expect(page.getByText("社区讨论 15", { exact: true })).toHaveCount(1)
+  await expect(page.getByTestId("discovery-topic")).toHaveCount(1)
+  expect(pages).toBe(2)
+  await button(page, "聊这个话题").click()
+  await expect(page).toHaveURL(/topic=0/)
+  await button(page, "登录后发帖").click()
+  await signIn(page)
+  await expect(page.getByLabel("帖子标题", { exact: true })).toHaveValue("入职第一周，最希望有人提前告诉你什么？")
+  expect(errors).toEqual([])
+})
+
 test("browser back restores the expanded second-page community post and its private reply draft", async ({ page }) => {
   const posts = Array.from({ length: 16 }, (_, index) => ({
     id: "post-" + index, companyId: "company-" + index, companyName: "示例企业" + index,
@@ -558,7 +589,7 @@ test("browser back restores the expanded second-page community post and its priv
   })
   await page.goto("/")
   await tab(page, "最多赞同").click()
-  await button(page, "更多讨论").click()
+  await button(page, "更多讨论").scrollIntoViewIfNeeded()
   await page.getByText(posts[10].title, { exact: true }).click()
   await expect(page.getByText("团队会一起复盘。")).toBeVisible()
   const draft = page.getByLabel("回复内容", { exact: true })
@@ -2115,5 +2146,50 @@ test("private long reviews drop a late page when the session changes and clear r
   await button(page, "加载更多评价").click()
   await expect(button(page, "登录")).toBeVisible()
   await expect(page.getByText(/的私有记录/)).toHaveCount(0)
+  expect(errors).toEqual([])
+})
+
+test("work style survives login cancellation, deliberate recovery, retry and community handoff", async ({ page }) => {
+  const writes = []
+  const errors = await phone(page, (url, request) => {
+    if (!url.pathname.endsWith("/ratings")) return
+    if (request.method() === "PUT") {
+      writes.push(request.postDataJSON())
+      if (writes.length === 1) return { status: 503, json: { error: "本次未保存" } }
+    }
+    return { json: { mine: writes.at(-1) ?? null, summary: { stars: 4.6, count: 4 } } }
+  })
+  await page.goto("/company/" + id + "/ratings")
+  await button(page, "前员工").click()
+  await button(page, "总体评分 3 星").click()
+  await button(page, "薪酬值得 4 星").click()
+  await button(page, "马上调整").click()
+  await button(page, "一线自己定").click()
+  await button(page, "登录后打分").click()
+  await button(page, "‹ 返回").click()
+  await expect(page.getByText("已选 3 / 7")).toBeVisible()
+  await expect(button(page, "接手新挑战")).toBeVisible()
+  await button(page, "登录后打分").click()
+  await signIn(page)
+  await button(page, "恢复草稿").click()
+  await expect(page.getByText("已选 3 / 7")).toBeVisible()
+  await expect(button(page, "接手新挑战")).toBeVisible()
+  await expect(button(page, "提交打分")).toBeDisabled()
+  for (const label of ["成长空间", "直属领导", "加班真实度", "承诺兑现"]) await button(page, label + " 4 星").click()
+  await expect(button(page, "提交打分")).toBeDisabled()
+  await button(page, "接手新挑战").click()
+  await button(page, "各自攻关").click()
+  await expect(page.getByText("RFGI", { exact: true })).toBeVisible()
+  expect(writes).toHaveLength(0)
+  await button(page, "提交打分").click()
+  await expect(page.getByText("本次未保存")).toBeVisible()
+  await button(page, "提交打分").click()
+  await expect(page.getByText("你的打分已计入")).toBeVisible()
+  expect(writes).toHaveLength(2)
+  expect(writes[0]).toEqual(writes[1])
+  expect(writes[0].workStyle).toEqual({ pace: "R", management: "F", growth: "G", collaboration: "I" })
+  expect(writes[0]).toMatchObject({ stars: 3, role: "former_employee", dimensions: { growth: 4 } })
+  await button(page, "去公司社区").click()
+  await expect(page).toHaveURL(new RegExp("community\\?.*companyId=" + id))
   expect(errors).toEqual([])
 })

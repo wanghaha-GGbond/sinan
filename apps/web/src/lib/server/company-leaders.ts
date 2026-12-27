@@ -1,9 +1,13 @@
+import type { CBTIProfile, CBTIProgress } from "@sinan/shared"
 import { and, eq, gte, isNull, lt, sql } from "drizzle-orm"
 
 import { companies } from "@/db/schema/companies"
+import { publicStylesForCompanies } from "./company-statistics"
 import { ratingSamples } from "@/db/schema/company-ratings"
 
 export type CompanyLeader = {
+  cbti?: CBTIProfile
+  cbtiProgress?: CBTIProgress
   id: string
   name: string
   city: string
@@ -107,7 +111,9 @@ export async function getCompanyLeaderboard(): Promise<CompanyLeaderboardData> {
         .limit(8),
     ])
 
+    const styles = await publicStylesForCompanies([...annualRows, ...monthlyRows, ...featuredRows].map(row => row.id))
     const toLeaders = (rows: typeof annualRows): CompanyLeader[] => rows.map((row) => ({
+      ...styles.get(row.id),
       id: row.id,
       name: row.name ?? row.fullName,
       city: row.city,
@@ -122,6 +128,7 @@ export async function getCompanyLeaderboard(): Promise<CompanyLeaderboardData> {
       year: { label: year.label, leaders: toLeaders(annualRows) },
       month: { label: month.label, leaders: toLeaders(monthlyRows) },
       featured: featuredRows.map((row) => ({
+        ...styles.get(row.id),
         id: row.id,
         name: row.name ?? row.fullName,
         city: row.city,

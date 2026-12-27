@@ -1,3 +1,4 @@
+import { isDiscoveryPage, type DiscoveryPage } from "@sinan/shared/forum-discovery"
 import * as SecureStore from "expo-secure-store"
 import AsyncStorage from "@react-native-async-storage/async-storage"
 import { Platform } from "react-native"
@@ -441,9 +442,9 @@ export async function submitReview(input: {
   )
 }
 
-export type CompanyPreview = Pick<CompanyListItem, "id" | "name" | "shortName" | "industry" | "city" | "employeeStars" | "ratingCount" | "description">
+export type CompanyPreview = Pick<CompanyListItem, "id" | "name" | "shortName" | "industry" | "city" | "employeeStars" | "ratingCount" | "description" | "cbti" | "cbtiProgress">
 export type DirectoryPage = { total: number; companies: CompanyPreview[]; cities: string[]; nextPage: number | null }
-type Leader = Pick<CompanyPreview, "id" | "name" | "industry" | "city"> & { score: number; reviewCount: number }
+type Leader = Pick<CompanyPreview, "id" | "name" | "industry" | "city" | "cbti" | "cbtiProgress"> & { score: number; reviewCount: number }
 export type Leaderboard = Record<"year" | "month", { label: string; leaders: Leader[] }>
 export function getLeaderboard() {
   return request<Leaderboard>("/api/companies/leaderboard")
@@ -478,6 +479,7 @@ export async function saveCompanyRating(id: string, rating: EmployeeRating, owne
 
 export const categories = { question: "提问", experience: "工作体验", interview: "面试交流", career: "职业发展" }
 export type ForumPost = {
+  latestReply?: string
   hasPhoto?: boolean
   id: string; companyId: string; companyName: string; title: string; content: string
   authorLabel: string; usefulCount: number; replyCount: number; createdAt: string
@@ -522,6 +524,14 @@ async function privateRead<T>(path: string, owner?: string, validate?: (value: u
   return inSession(token, () => request<T>(path, { headers }, validate, token))
 }
 
+export function forumExplore(after: string, signal: AbortSignal) {
+  return request<DiscoveryPage>("/api/forum/explore" + (after ? "?after=" + encodeURIComponent(after) : ""), { signal }, isDiscoveryPage)
+}
+export function forumHead(companyId: string | undefined, signal: AbortSignal) {
+  const params = new URLSearchParams({ preview: "latest" })
+  if (companyId) params.set("companyId", companyId)
+  return request<{ id: string | null }>("/api/forum/posts?" + params, { signal })
+}
 export function forumFeed(companyId?: string, cursor?: string, view: ForumView = "latest", owner?: string) {
   const params = new URLSearchParams()
   if (companyId) params.set("companyId", companyId)

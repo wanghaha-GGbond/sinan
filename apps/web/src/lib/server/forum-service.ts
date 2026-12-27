@@ -35,13 +35,16 @@ const usefulCount = sql<number>`(select count(*)::integer from forum_votes v whe
 
 const hasPhoto = sql<boolean>`exists(select 1 from forum_photos fp where fp.post_id = ${forumPosts.id})`
 function fields(viewer?: string) {
-  const replyCount = sql<number>`(select count(*)::integer from forum_replies r where r.post_id = ${forumPosts.id} and r.status = 'visible' and r.deleted_at is null and ${unblocked(viewer, sql`r.author_user_id`) ?? sql`true`})`
-  return { row: forumPosts, hasPhoto, companyName: companies.name, usefulCount, replyCount,
+  const publicReply = sql`r.post_id = ${forumPosts.id} and r.status = 'visible' and r.deleted_at is null and ${unblocked(viewer, sql`r.author_user_id`) ?? sql`true`}`
+  const replyCount = sql<number>`(select count(*)::integer from forum_replies r where ${publicReply})`
+  const latestReply = sql<string | null>`(select left(r.content, 100) from forum_replies r
+    where ${publicReply} and ${forumPosts.status} = 'visible' order by r.created_at desc, r.id desc limit 1)`
+  return { row: forumPosts, latestReply, hasPhoto, companyName: companies.name, usefulCount, replyCount,
     isUseful: viewer ? sql<boolean>`exists(select 1 from forum_votes v where v.post_id = ${forumPosts.id} and v.user_id = ${viewer}::uuid)` : sql<boolean>`false` }
 }
-function postView(item: { row: PostRow; hasPhoto: boolean; companyName: string; usefulCount: number; replyCount: number; isUseful: boolean }, viewer?: string): ForumPost {
+function postView(item: { row: PostRow; latestReply: string | null; hasPhoto: boolean; companyName: string; usefulCount: number; replyCount: number; isUseful: boolean }, viewer?: string): ForumPost {
   const r = item.row
-  return { ...(item.hasPhoto ? { hasPhoto: true } : {}), id: r.id, companyId: r.companyId, companyName: item.companyName, category: r.category as ForumPost["category"],
+  return { ...(item.latestReply ? { latestReply: item.latestReply } : {}), ...(item.hasPhoto ? { hasPhoto: true } : {}), id: r.id, companyId: r.companyId, companyName: item.companyName, category: r.category as ForumPost["category"],
     title: r.title, content: r.content, status: r.status, authorLabel: "匿名成员", isMine: Boolean(viewer && r.authorUserId === viewer),
     usefulCount: Number(item.usefulCount), replyCount: Number(item.replyCount), isUseful: item.isUseful, createdAt: r.createdAt.toISOString() }
 }
@@ -70,6 +73,25 @@ export async function companyDiscussionPreview(companyId: string, viewer?: strin
       isNull(forumPosts.deletedAt), unblocked(viewer, forumPosts.authorUserId)))
     .orderBy(desc(forumPosts.createdAt), desc(forumPosts.id)).limit(3)
   return { posts }
+}
+
+// Never substitute editorial suggestions for anonymous posts or private feeds.
+export async function exploreCompanies(after?: string) {
+  const db = await database()
+  const rows = await db.select({ id: companies.id, name: companies.name, city: companies.city, industry: companies.industry })
+    .from(companies).where(and(companyVisible, after ? gt(companies.id, after) : undefined))
+    .orderBy(asc(companies.id)).limit(9)
+  return { companies: rows.slice(0, 8), nextCursor: rows.length > 8 ? rows[7].id : null }
+}
+
+export async function latestForumPost(companyId?: string, viewer?: string) {
+  const db = await database()
+  const [post] = await db.select({ id: forumPosts.id })
+    .from(forumPosts).innerJoin(companies, eq(companies.id, forumPosts.companyId))
+    .where(and(companyVisible, companyId ? eq(forumPosts.companyId, companyId) : undefined,
+      eq(forumPosts.status, "visible"), isNull(forumPosts.deletedAt), unblocked(viewer, forumPosts.authorUserId)))
+    .orderBy(desc(forumPosts.createdAt), desc(forumPosts.id)).limit(1)
+  return { id: post?.id ?? null }
 }
 
 export async function getForumFeed(filters: ForumFilters, viewer?: string) {

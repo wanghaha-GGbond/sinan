@@ -7,6 +7,8 @@ import { TabNavigationGuard, type TabGuard } from "../lib/tabNavigation"
 import { SolidTopbar } from "./SinanPrimitives"
 import { Action, useDirectoryStyles } from "./DirectoryUI"
 import { useColors } from "./Appearance"
+import { RefreshCw } from "lucide-react-native"
+import { ForumExplore, NewDiscussions, type ExploreHandle } from "./ForumExplore"
 import { CompanyOrbit } from "./CompanyOrbit"
 import { FollowingCompanies, type FollowFilter } from "./FollowingCompanies"
 import { ForumComposer, ForumReceipt, type ForumDrafts, type ForumOutcome } from "./ForumComposer"
@@ -104,11 +106,11 @@ function currentMember() {
 }
 
 type Props = {
-  companyId?: string; name?: string; initialView?: "mine" | "following"; compose?: boolean
+  companyId?: string; name?: string; initialView?: "mine" | "following"; compose?: boolean; topic?: number
   replyTo?: string; replyId?: string; previewCompanyId?: string
 }
 
-export function CommunityFeed({ companyId, name, initialView, compose, replyTo, replyId, previewCompanyId }: Props) {
+export function CommunityFeed({ companyId, name, initialView, compose, topic, replyTo, replyId, previewCompanyId }: Props) {
   const S = useDirectoryStyles()
   const colors = useColors()
   const [view, setView] = useState<ForumView>(initialView ?? "latest")
@@ -123,6 +125,8 @@ export function CommunityFeed({ companyId, name, initialView, compose, replyTo, 
   const [refresh, setRefresh] = useState(0)
   const request = useRef(0)
   const paging = useRef(false)
+  const seenPages = useRef(new Set<string>())
+  const explore = useRef<ExploreHandle>(null)
   // An in-flight submission must never erase the next user's work.
   const [drafts, setDrafts] = useState<ForumDrafts>(() => new Map())
   const currentDrafts = useRef(drafts)
@@ -323,6 +327,7 @@ export function CommunityFeed({ companyId, name, initialView, compose, replyTo, 
   useFocusEffect(useCallback(() => {
     const current = ++request.current
     paging.current = false
+    seenPages.current = new Set()
     setGate(undefined)
     setVerificationError(false)
     setResumed(undefined)
@@ -422,8 +427,9 @@ export function CommunityFeed({ companyId, name, initialView, compose, replyTo, 
         try {
           const next = await forumFeed(companyId, cursor, sort, owner.current)
           if (current !== request.current) return null
-          if (!Array.isArray(next.posts) || cursor === next.nextCursor) throw new Error("分页加载失败")
+          if (!Array.isArray(next.posts) || (next.nextCursor && (cursor === next.nextCursor || seenPages.current.has(next.nextCursor)))) throw new Error("分页加载失败")
           next.posts.forEach(post => entries.set(post.id, post))
+          seenPages.current.add(cursor)
           cursor = next.nextCursor
           pages.current++
         } catch (cause) {
@@ -487,7 +493,8 @@ export function CommunityFeed({ companyId, name, initialView, compose, replyTo, 
     try {
       const data = await forumFeed(companyId, cursor, view, owner.current)
       if (current !== request.current) return
-      if (!Array.isArray(data.posts) || data.nextCursor === cursor) throw new Error("分页加载失败")
+      if (!Array.isArray(data.posts) || (data.nextCursor && (cursor === data.nextCursor || seenPages.current.has(data.nextCursor)))) throw new Error("分页加载失败")
+      seenPages.current.add(cursor)
       const pending = retryPosition.current
       if (pending && data.posts.some(item => item.id === pending.anchor?.id)) {
         restore.current = pending
@@ -513,6 +520,7 @@ export function CommunityFeed({ companyId, name, initialView, compose, replyTo, 
     if (history.read()) history.clear()
     leftViaLink.current = false
     setChecking(true)
+    scroll.current?.scrollTo({ y: 0, animated: false })
     setRefresh(n => n + 1)
   }
 
@@ -528,6 +536,7 @@ export function CommunityFeed({ companyId, name, initialView, compose, replyTo, 
       params.set("name", name || "")
     }
     if (write) params.set("compose", "1")
+    if (write && topic !== undefined) params.set("topic", String(topic))
     if (personal && !postId) params.set("feed", view)
     const next = params.toString() ? "/community?" + params : "/"
     beforeOpen(postId)
@@ -586,7 +595,13 @@ export function CommunityFeed({ companyId, name, initialView, compose, replyTo, 
       : <Action accent label="＋ 发帖" accessibilityLabel="发帖" onPress={composePost} />} />
     <ScrollView ref={scroll} scrollEventThrottle={16} onScrollBeginDrag={() => { movement.current++ }} onScroll={event => {
       const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent
+      const down = contentOffset.y > offset.current
       offset.current = Math.max(0, contentOffset.y)
+      if (down && !checking && !busy && !failed && !moreFailed && !restore.current &&
+        contentSize.height - layoutMeasurement.height - offset.current < 480) {
+        if (cursor) void more()
+        else explore.current?.more()
+      }
       // An interrupted return lands at the end of the available pages. Do
       // not move the reader again on retry if they have since scrolled away.
       if (!restore.current && retryPosition.current) {
@@ -605,7 +620,7 @@ export function CommunityFeed({ companyId, name, initialView, compose, replyTo, 
           </View>
         </View>
         {!checking && user && <View style={{ display: writing ? "flex" : "none" }}>
-          <ForumComposer key={user} owner={user} interrupted={interrupted} company={companyId} drafts={drafts}
+          <ForumComposer key={user} topic={topic} owner={user} interrupted={interrupted} company={companyId} drafts={drafts}
             reveal={reveal} returnEditor={writing ? returnEditor : undefined} published={status => {
               if (external.current || owner.current !== user) return
               setWriting(false)
@@ -615,7 +630,7 @@ export function CommunityFeed({ companyId, name, initialView, compose, replyTo, 
       </> : !filtered && !following && !checking && <CompanyOrbit posts={posts} initialCompany={initialCompany}
         beforeOpen={company => beforeOpen(undefined, undefined, company)} />}
       {!checking && outcome && <ForumReceipt status={outcome} reveal={reveal} />}
-      {!filtered && <View accessibilityRole="tablist" style={[S.row, { justifyContent: "flex-start", flexWrap: "wrap", gap: 24 }]}>
+      {!filtered && <View accessibilityRole="tablist" style={[S.row, { justifyContent: "flex-start", flexWrap: "wrap", gap: 16 }]}>
         {views.filter(key => !companyId || key !== "following").map(key => {
           const active = view === key
           return <Pressable key={key} accessibilityRole="tab" aria-selected={active} accessibilityState={{ selected: active }}
@@ -633,6 +648,10 @@ export function CommunityFeed({ companyId, name, initialView, compose, replyTo, 
             <Text style={{ fontSize: 16, color: active ? colors.orbit : colors.muted, fontWeight: active ? "700" : "500" }}>{labels[key]}</Text>
           </Pressable>
         })}
+        <Pressable accessibilityRole="button" accessibilityLabel="刷新讨论" disabled={busy || checking}
+          style={{ marginLeft: "auto", minHeight: 44, minWidth: 44, alignItems: "center", justifyContent: "center" }} onPress={refreshFeed}>
+          <RefreshCw size={17} color={colors.muted} />
+        </Pressable>
       </View>}
       {following && !checking && user && <FollowingCompanies key={user} owner={user} fromPersonal={filtered} filter={followFilter} reveal={reveal}
         change={setFollowFilter} beforeOpen={() => beforeOpen()} denied={denyPrivate} emptyFeed={!busy && !failed && !posts.length} />}
@@ -660,6 +679,11 @@ export function CommunityFeed({ companyId, name, initialView, compose, replyTo, 
           <Text style={S.text}>{companyId ? "还没有公开讨论，来分享你的工作体验吧。" : "还没有帖子，去公司社区聊聊吧。"}</Text>
           {!companyId && <Action label="找公司讨论" onPress={() => router.navigate("/search")} />}
         </View> : cursor && <Action label={moreFailed ? "加载失败，重试" : "更多讨论"} onPress={more} />}
+      {!filtered && !checking && !busy && !failed && !cursor && !personal &&
+        (companyId ? !!posts.length && <Action label="接着逛社区 →" onPress={() => router.navigate("/")} />
+          : <ForumExplore ref={explore} beforeOpen={beforeOpen} refresh={refreshFeed} />)}
     </ScrollView>
+    {!filtered && !checking && !failed && !writing && view === "latest" && <NewDiscussions key={refresh}
+      first={posts[0]?.id} companyId={companyId} refresh={refreshFeed} />}
   </View>
 }

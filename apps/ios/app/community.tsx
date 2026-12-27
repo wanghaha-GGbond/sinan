@@ -1,9 +1,10 @@
+import { conversationTopics } from "@sinan/shared/forum-discovery"
 import { useLocalSearchParams } from "expo-router"
 import { CommunityFeed } from "../components/CommunityFeed"
 
 export default function CompanyCommunityScreen() {
-  const { companyId, name, compose, feed, replyTo, replyId } = useLocalSearchParams<{
-    companyId?: string; name?: string; compose?: string; feed?: string; replyTo?: string; replyId?: string
+  const { companyId, name, compose, topic, feed, replyTo, replyId } = useLocalSearchParams<{
+    companyId?: string; name?: string; compose?: string; topic?: string; feed?: string; replyTo?: string; replyId?: string
   }>()
   if (typeof replyTo === "string" && replyTo) {
     const focus = typeof replyId === "string" && replyId ? replyId : undefined
@@ -12,6 +13,8 @@ export default function CompanyCommunityScreen() {
       replyId={focus} previewCompanyId={fromCompany} />
   }
   const view = feed === "mine" || feed === "following" ? feed : undefined
-  return <CommunityFeed key={[companyId, view, compose].join("/")} companyId={companyId}
+  const starter = typeof topic === "string" && /^\d{1,2}$/.test(topic) && Number(topic) < conversationTopics.length &&
+    companyId && compose === "1" && !view ? Number(topic) : undefined
+  return <CommunityFeed topic={starter} key={[companyId, view, compose, starter].join("/")} companyId={companyId}
     name={name} initialView={view} compose={compose === "1"} />
 }

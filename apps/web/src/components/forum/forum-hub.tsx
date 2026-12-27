@@ -3,6 +3,7 @@ import { PostPhoto } from "./photo"
 import { useRef, useState } from "react"
 import "./planet.css"
 import { PlanetBrowser, usePlanetOrbit } from "./planet-browser"
+import { ExploreTopics, LoadMore, StreamBar } from "./forum-stream"
 import { ForumHeader } from "./forum-header"
 import Link from "next/link"
 import dynamic from "next/dynamic"
@@ -86,8 +87,9 @@ export function ForumHub({ company, directory = false }: { company?: CompanyList
     },
   })
   const followError = change.variables?.owner === user?.id && change.variables?.id === selected?.id ? change.error : null
+  const postsKey = ["forum", "posts", user?.id ?? "anonymous", companyId, feed, sort, category, q]
   const posts = useInfiniteQuery({
-    queryKey: ["forum", "posts", user?.id ?? "anonymous", companyId, feed, sort, category, q], initialPageParam: "",
+    queryKey: postsKey, initialPageParam: "",
     enabled: !legacy && !finding && (feed === "all" || (!loading && Boolean(user))),
     queryFn: async ({ pageParam, signal }) => {
       const query = new URLSearchParams({ feed, sort })
@@ -99,7 +101,8 @@ export function ForumHub({ company, directory = false }: { company?: CompanyList
       const result = await forumFetch<ForumPage>(`/api/forum/posts?${query}`, { signal, headers })
       if (!Array.isArray(result.posts)) throw new Error("帖子返回格式不正确")
       return result
-    }, getNextPageParam: page => page.nextCursor ?? undefined, staleTime: 0, gcTime: 0, retry: false,
+    }, getNextPageParam: (page, _, __, seen) => page.nextCursor && !seen.includes(page.nextCursor) ? page.nextCursor : undefined,
+    staleTime: 0, gcTime: 0, retry: false, refetchOnWindowFocus: false,
   })
   // Either private request can detect a cross-tab change before the browser
   // delivers the storage event. Never keep showing the successful side.
@@ -111,6 +114,20 @@ export function ForumHub({ company, directory = false }: { company?: CompanyList
     void refresh()
   }
   const rows = checkAccount ? [] : Array.from(new Map((posts.data?.pages.flatMap(p => p.posts) ?? []).map(p => [p.id, p])).values())
+  const publicStream = feed === "all" && !category && !q
+  function refreshPosts() {
+    if (posts.isFetching) return
+    // Restart from the head instead of replaying every cursor on refresh.
+    client.setQueryData<typeof posts.data>(postsKey, data => data && ({ pages: data.pages.slice(0, 1), pageParams: data.pageParams.slice(0, 1) }))
+    void posts.refetch()
+    window.scrollTo({ top: 0, behavior: "instant" })
+  }
+  function chooseStream(nextView: string) {
+    const next = new URLSearchParams(params)
+    if (nextView === "following") next.set("feed", "following"); else next.delete("feed")
+    if (nextView === "useful") next.set("sort", "useful"); else next.delete("sort")
+    replaceUrlSearchParams(next)
+  }
   const reopened = useReadingReturn(returnTo, user?.id, !loading && !legacy && !finding, posts)
   const emptyFeed = posts.isSuccess && !rows.some(post => post.status === "visible")
   const suggestions = useForumCompanies("", !company && !finding && !legacy && emptyFeed && !companyId && feed === "all")
@@ -246,11 +263,13 @@ export function ForumHub({ company, directory = false }: { company?: CompanyList
             <span className="truncate">{label}</span><X className="size-4 shrink-0" aria-hidden />
           </button>)}
         </div>}
+        {feed !== "mine" && <StreamBar key={JSON.stringify(postsKey)} company={companyId} feed={feed} sort={sort} first={rows[0]?.id}
+          watch={publicStream && sort === "latest" && posts.isSuccess} busy={posts.isFetching} refresh={refreshPosts} choose={chooseStream} />}
         {followingHome && user && <FollowingCompanies key={user.id} owner={user.id} query={follows} />}
         {feed !== "all" && !user && !loading ? <div className="rounded-xl border border-border bg-card p-6"><WebButton asChild variant="secondary"><Link href={withNext("/login", returnTo)}>登录后查看{feed === "mine" ? "我的发布" : "关注动态"}</Link></WebButton></div>
           : followingHome && user && !rows.length && !posts.isError && !follows.isSuccess ? null
           : posts.isPending ? <p role="status" className="rounded-xl border border-border bg-card p-6 text-sm text-muted-foreground">正在加载论坛…</p>
-          : posts.isError && !posts.isFetchNextPageError ? <div role="alert" className="rounded-xl border border-border bg-card p-6"><p className="text-sm">论坛暂时无法加载</p><WebButton variant="secondary" size="sm" className="mt-3" onClick={() => void posts.refetch()}>重试论坛</WebButton></div>
+          : posts.isError && !posts.isFetchNextPageError && !rows.length ? <div role="alert" className="rounded-xl border border-border bg-card p-6"><p className="text-sm">论坛暂时无法加载</p><WebButton variant="secondary" size="sm" className="mt-3" onClick={() => void posts.refetch()}>重试论坛</WebButton></div>
           : showStarters ? <>
             {!selected && directoryQuery.isPending ?
               <p role="status" className="p-6 text-sm text-muted-foreground">正在加载公司话题…</p>
@@ -292,7 +311,13 @@ export function ForumHub({ company, directory = false }: { company?: CompanyList
                 remember={open => rememberPost(client, user?.id, post.id, href, posts.data?.pages.length ?? 1, open)} />
             })}
         {posts.isFetchNextPageError && <p role="alert" className="text-sm text-destructive">后续帖子加载失败，已加载内容保留。</p>}
-        {posts.hasNextPage && <WebButton variant="secondary" disabled={posts.isFetchingNextPage} className="w-full" onClick={() => void posts.fetchNextPage()}>{posts.isFetchingNextPage ? "正在加载…" : posts.isFetchNextPageError ? "重试更多帖子" : "更多帖子"}</WebButton>}
+        {posts.isRefetchError && !!rows.length && <p role="alert" className="text-sm text-destructive">刷新失败，请重试。</p>}
+        {posts.hasNextPage && <LoadMore subject="帖子" busy={posts.isFetching} failed={posts.isFetchNextPageError}
+          load={() => void posts.fetchNextPage({ cancelRefetch: false })} />}
+        {posts.isSuccess && !posts.hasNextPage && publicStream && !companyId && <ExploreTopics write={compose} refresh={refreshPosts} />}
+        {posts.isSuccess && !posts.hasNextPage && !!rows.length && companyId && <div className="flex justify-center gap-5 p-4 text-sm text-[var(--orbit)]">
+          <button className="min-h-11" type="button" onClick={() => compose()}>发起新讨论</button>
+          <Link className="inline-flex min-h-11 items-center" href="/community">接着逛社区 →</Link></div>}
       </div>
     </div>}
   </div></section></>
@@ -321,6 +346,10 @@ function ForumPostCard({ post, href, topicHref, embedded, reopened, remember }: 
       <p className="line-clamp-3 whitespace-pre-wrap">{post.content}</p>
     </Link>
     {post.hasPhoto && <PostPhoto id={post.id} />}
+    {post.status === "visible" && !reading && post.latestReply && <button type="button" onClick={() => setReading(true)}
+      className="mt-3 min-h-11 w-full rounded-xl bg-muted px-3 py-2.5 text-left text-sm leading-6 text-muted-foreground hover:text-foreground">
+      <span className="line-clamp-2"><strong className="mr-2 text-[var(--orbit)]">最新回复</strong>{post.latestReply}</span>
+    </button>}
     {post.status === "visible"
       ? <ForumActions postId={post.id} usefulCount={post.usefulCount} isUseful={post.isUseful}>
           <button type="button" aria-expanded={!!reading} aria-controls={reading === null ? undefined : repliesId}

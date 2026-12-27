@@ -5,6 +5,7 @@ import { ArrowLeftRight, ChevronDown, ChevronRight, Info, Star } from "lucide-re
 import { getLeaderboard, type Leaderboard } from "../lib/api"
 import { CompanyTrophy, RankingLight } from "./CompanyMedals"
 import { themed, useColors } from "./Appearance"
+import { CultureBadge, cultureLabel } from "./CompanyCulture"
 import { CompanyMark } from "./CompanyMark"
 import { Action, useDirectoryStyles } from "./DirectoryUI"
 
@@ -85,12 +86,12 @@ export function CompanyRanking({ visible, board, setBoard, beforeOpen, onReady, 
       <CompanyTrophy />
     </View>
     {rules && <Text style={[S.meta, R.rules]} accessibilityLiveRegion="polite">
-      按当期平均分排序，同分时评分份数多的优先。至少 3 份评分才会上榜，每期最多展示 20 家。本月评分也计入年度榜。
+      按当期平均分排序，同分时评分份数多的优先。至少 3 份评分才会上榜，每期最多展示 20 家。本月评分也计入年度榜。公司 MBTI 来自工作风格问卷，与榜单评分分开计算。
     </Text>}
     {error ? <Action label="无法加载榜单，点击重试" onPress={() => setRetry(n => n + 1)} /> :
       !selected ? <ActivityIndicator accessibilityLabel="正在加载榜单" color={colors.muted} style={R.loader} /> : <>
         <View style={[S.row, R.caption]}>
-          <Text style={[S.meta, R.periodLabel]}>{selected.label} · 至少 3 份评分{demo ? " · 示例" : ""}</Text>
+          <Text style={[S.meta, R.periodLabel]}>{selected.label} · 至少 3 份评分{demo ? " · 含示例" : ""}</Text>
           {rows.length > 0 && <Pressable accessibilityRole="button" accessibilityState={{ selected: compare }}
             aria-pressed={compare} onPress={() => setBoard({ ...board, compare: !compare })} style={R.control}>
             <ArrowLeftRight size={14} color={colors.orbit} accessible={false} />
@@ -105,12 +106,13 @@ export function CompanyRanking({ visible, board, setBoard, beforeOpen, onReady, 
               : match ? caption + " " + match.score.toFixed(1) + " 分 · " + match.reviewCount + " 份" : caption + "未上榜"
             return <Link key={item.id} push asChild href={`/company/${item.id}`}>
               <Pressable accessibilityRole="link" onPress={beforeOpen}
-                accessibilityLabel={`第 ${index + 1} 名，${item.name}，${item.industry}，${item.city}，${item.score.toFixed(1)} 分，${item.reviewCount} 份评分${compare ? "，" + secondary : ""}`}>
+                accessibilityLabel={`第 ${index + 1} 名，${item.name}，${item.industry}，${item.city}，${item.score.toFixed(1)} 分，${item.reviewCount} 份评分，${cultureLabel(item)}${compare ? "，" + secondary : ""}`}>
                 {({ pressed }) => <View style={[S.row, R.leader, index === 0 && R.leaderFirst, pressed && R.pressed]}>
                   <Text style={[R.rank, index === 0 && R.gold, index === 1 && R.silver, index === 2 && R.bronze]}>{index + 1}</Text>
-                  <CompanyMark id={item.id} name={item.name} size={32} />
+                  <CompanyMark id={item.id} name={item.name} size={34} />
                   <View style={R.grow}>
                     <Text numberOfLines={2} style={R.name}>{item.name}</Text>
+                    <CultureBadge company={item} />
                     {!!secondary && <Text numberOfLines={compare ? 2 : 1} style={[R.note, compare && match && R.compare]}>{secondary}</Text>}
                   </View>
                   <View style={R.score}>
@@ -140,25 +142,25 @@ export function CompanyRanking({ visible, board, setBoard, beforeOpen, onReady, 
 
 const useStyles = themed(colors => StyleSheet.create({
   board: { paddingHorizontal: 10, paddingTop: 8, paddingBottom: 6, gap: 0, borderWidth: 0, overflow: "hidden" },
-  title: { color: colors.ink, fontWeight: "800", fontSize: 23, lineHeight: 30 },
+  title: { color: colors.ink, fontWeight: "800", fontSize: 25, lineHeight: 34 },
   periods: { flexDirection: "row", alignSelf: "flex-start", backgroundColor: "#7996BB28", borderRadius: 24, paddingHorizontal: 4 },
   periodButton: { minHeight: 44, justifyContent: "center", alignItems: "center" },
-  periodName: { color: colors.inkSoft, fontSize: 13, lineHeight: 20, fontWeight: "600", paddingVertical: 8, paddingHorizontal: 12, overflow: "hidden", borderRadius: 20 },
+  periodName: { color: colors.inkSoft, fontSize: 14, lineHeight: 20, fontWeight: "600", paddingVertical: 8, paddingHorizontal: 12, overflow: "hidden", borderRadius: 20 },
   chosen: { backgroundColor: "#1159E7", color: "#FFFFFF", fontWeight: "700" },
   control: { flexDirection: "row", gap: 4, minHeight: 44, minWidth: 44, alignItems: "center" },
   rules: { padding: 12, backgroundColor: colors.surfaceMuted, borderRadius: 12, marginTop: 6 },
   caption: { minHeight: 44, flexWrap: "wrap", rowGap: 0 },
-  periodLabel: { fontSize: 12, flexShrink: 1, color: colors.textSecondary },
-  compare: { fontSize: 12, color: colors.orbit, fontWeight: "600" },
+  periodLabel: { fontSize: 13, flexShrink: 1, color: colors.textSecondary },
+  compare: { fontSize: 13, color: colors.orbit, fontWeight: "600" },
   loader: { paddingVertical: 20 },
   empty: { paddingBottom: 12 },
-  leader: { minHeight: 60, paddingVertical: 7, paddingLeft: 8, paddingRight: 5, borderRadius: 14,
+  leader: { gap: 6, minHeight: 76, paddingVertical: 7, paddingLeft: 8, paddingRight: 5, borderRadius: 14,
     backgroundColor: colors.surface + "DA", borderWidth: 1, borderColor: colors.onPrimary + "88",
     shadowColor: "#021E52", shadowOffset: { width: 0, height: 3 }, shadowOpacity: 0.07, shadowRadius: 6 },
   leaderFirst: { backgroundColor: colors.riskSoft, borderColor: "#EBAE4A" },
-  grow: { flex: 1, minWidth: 0 },
+  grow: { flex: 1, minWidth: 0, gap: 2 },
   pressed: { opacity: 0.65 },
-  name: { color: colors.ink, fontWeight: "700", fontSize: 16, lineHeight: 22 },
+  name: { color: colors.ink, fontWeight: "700", fontSize: 18, lineHeight: 25 },
   note: { color: colors.muted, fontSize: 12, lineHeight: 18 },
   rank: { minWidth: 21, textAlign: "center", color: colors.muted, fontSize: 13, lineHeight: 22,
     borderRadius: 6, overflow: "hidden", fontVariant: ["tabular-nums"], fontWeight: "800" },
@@ -167,7 +169,7 @@ const useStyles = themed(colors => StyleSheet.create({
   bronze: { backgroundColor: "#FFC39C", color: "#823909" },
   score: { alignItems: "flex-end", maxWidth: "35%" },
   stars: { flexDirection: "row", alignItems: "center", gap: 4 },
-  number: { color: colors.ink, fontSize: 19, lineHeight: 24, fontWeight: "700", fontVariant: ["tabular-nums"] },
+  number: { color: colors.ink, fontSize: 22, lineHeight: 28, fontWeight: "700", fontVariant: ["tabular-nums"] },
   expand: { flexDirection: "row", alignItems: "center", justifyContent: "center", minHeight: 46, gap: 4 },
   expandText: { color: colors.orbit, fontWeight: "600", fontSize: 14 },
 }))

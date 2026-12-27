@@ -377,3 +377,72 @@ test("a guest rating screen never renders a personal response", async ({ page })
   await expect(page.getByRole("button", { name: "实习生" })).toHaveCount(0)
   await expect(page.getByText("修改我的打分")).toHaveCount(0)
 })
+
+test("workplace rating preserves the optional answers across sign-in and confirms the employee's own style", async ({ page }) => {
+  const fixture = await ratingFixture(page)
+  await page.setViewportSize({ width: 320, height: 740 })
+  await page.goto(fixture.path + "?from=workplace&role=former_employee")
+  const button = (name: string | RegExp) => page.getByRole("button", { name, exact: typeof name === "string" })
+  await expect(page.getByRole("link", { name: "返回同事圈" })).toHaveAttribute("href", `/company/${fixture.id}/colleagues`)
+  await expect(button("前员工")).toHaveAttribute("aria-pressed", "true")
+  for (const name of ["总体评分", "薪酬值得", "成长空间", "直属领导", "加班真实度", "承诺兑现"]) {
+    await button(name + " 4 星").click()
+  }
+  await button(/马上调整/).click()
+  await page.getByRole("link", { name: "登录后打分" }).click()
+  await expect(page).toHaveURL(url => url.pathname === "/login" && !!url.searchParams.get("next")?.includes("from=workplace&role=former_employee&draft="))
+  await fixture.signIn()
+  await button("恢复草稿").click()
+  await expect(button("前员工")).toHaveAttribute("aria-pressed", "true")
+  await button("提交打分").click()
+  await expect(page.getByText("请答完四题，或选择跳过这组问题。")).toBeVisible()
+  expect(fixture.writes).toHaveLength(0)
+  for (const choice of [/一线自己定/, /接手新挑战/, /各自攻关/]) await button(choice).click()
+  const preview = page.getByTestId("personal-work-style")
+  await expect(preview).toContainText("RFGI")
+  await button("提交打分").click()
+  await expect(page.getByText("打分暂时无法保存")).toBeVisible()
+  await expect(preview).toContainText("RFGI")
+  fixture.retry()
+  await button("提交打分").click()
+  await expect(page.getByRole("heading", { name: "你的打分已计入" })).toBeVisible()
+  await expect(preview).toContainText("RFGI")
+  expect(fixture.writes).toHaveLength(2)
+  expect(fixture.writes[1]).toEqual(fixture.writes[0])
+  expect(fixture.writes[0]).toMatchObject({
+    role: "former_employee", stars: 4,
+    workStyle: { pace: "R", management: "F", growth: "G", collaboration: "I" },
+  })
+  expect(await page.evaluate(() => JSON.stringify([sessionStorage, localStorage, history.state]))).not.toContain("workStyle")
+})
+
+test("skipping the four style questions keeps a submitted questionnaire distinct from explicit removal", async ({ page }) => {
+  const fixture = await ratingFixture(page)
+  fixture.login()
+  const writes: Record<string, unknown>[] = []
+  const workStyle = { pace: "S", management: "P", growth: "B", collaboration: "I" }
+  const dimensions = { pay_worth: 4, growth: 3, leader: 4, overtime_truth: 4, promise_delivery: 4 }
+  const mine = { stars: 4, role: "current_employee", dimensions, workStyle }
+  await page.route("**/api/companies/*/ratings", route => {
+    const request = route.request()
+    if (request.method() === "PUT") {
+      const vote = request.postDataJSON()
+      writes.push(vote)
+      Object.assign(mine, vote)
+    }
+    return route.fulfill({ json: { mine, summary: { count: 3, stars: 4, ...dimensions } } })
+  })
+  await page.goto(fixture.path)
+  const button = (name: string) => page.getByRole("button", { name, exact: true })
+  await button("跳过这 4 题").click()
+  await button("更新打分").click()
+  await expect(page.getByTestId("personal-work-style")).toContainText("SPBI")
+  expect(writes[0]).not.toHaveProperty("workStyle")
+  await button("修改打分").click()
+  await button("移除旧回答").click()
+  await button("确认移除").click()
+  await button("更新打分").click()
+  await expect(page.getByRole("heading", { name: "你的打分已计入" })).toBeVisible()
+  expect(writes[1]).toHaveProperty("workStyle", null)
+  await expect(page.getByTestId("personal-work-style")).toHaveCount(0)
+})

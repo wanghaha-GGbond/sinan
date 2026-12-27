@@ -5,6 +5,7 @@ import { Check, ChevronDown, Search, Star, X } from "lucide-react-native"
 import { themed, useColors } from "../components/Appearance"
 import { SolidTopbar } from "../components/SinanPrimitives"
 import { CompanyRanking, type BoardView } from "../components/CompanyRanking"
+import { CultureBadge } from "../components/CompanyCulture"
 import { CompanyMark } from "../components/CompanyMark"
 import { Action, useDirectoryStyles } from "../components/DirectoryUI"
 import { getDirectory, type CompanyPreview, type DirectoryPage } from "../lib/api"
@@ -40,19 +41,20 @@ function CompanyCard({ company, intent, beforeOpen }: {
           <View style={S.row}>
             <CompanyMark id={company.id} name={name} size={40} />
             <View style={styles.grow}>
-              <Text style={S.name}>{name}</Text>
+              <Text style={styles.companyName}>{name}</Text>
               <Text style={S.meta}>{[company.industry, company.city].filter(Boolean).join(" · ")}</Text>
             </View>
             {rated && <View style={styles.stars}>
               <Star size={16} color={colors.gold} fill={colors.gold} accessible={false} />
-              <Text style={S.name}>{company.employeeStars?.toFixed(1)}</Text>
+              <Text style={styles.score}>{company.employeeStars?.toFixed(1)}</Text>
             </View>}
           </View>
-          {fullName !== name && <Text style={styles.legalName} numberOfLines={2}>{fullName}</Text>}
           <View style={styles.metadata}>
-            <Text style={S.meta}>{rated ? count + " 份评分" + (demo ? "（含示例）" : "") : "暂无评分"}</Text>
+            <CultureBadge company={company} />
+            <Text style={S.meta}>{rated ? count + " 份评分" + (demo ? "（含示例）" : "") : demo && company.cbti ? "暂无评分 · 含示例" : "暂无评分"}</Text>
             {!!company.reviewCount && <Text style={S.meta}>{company.reviewCount} 条长评价</Text>}
           </View>
+          {fullName !== name && <Text style={styles.legalName} numberOfLines={2}>{fullName}</Text>}
         </View>}
       </Pressable>
     </Link>
@@ -258,7 +260,9 @@ const useStyles = themed(colors => StyleSheet.create({
   reset: { minWidth: 44, minHeight: 44, alignItems: "center", justifyContent: "center" },
   option: { minHeight: 48, paddingVertical: 10, borderBottomWidth: 1, borderBottomColor: colors.borderSoft },
   stars: { flexDirection: "row", alignItems: "center", gap: 4, alignSelf: "flex-start" },
-  identity: { gap: 7 },
+  companyName: { fontSize: 19, lineHeight: 26, fontWeight: "800", color: colors.ink },
+  score: { fontSize: 22, lineHeight: 28, fontWeight: "800", color: colors.ink },
+  identity: { gap: 9 },
   legalName: { color: colors.textSecondary, fontSize: 13, lineHeight: 20 },
   metadata: { flexDirection: "row", alignItems: "center", flexWrap: "wrap", columnGap: 10, rowGap: 3 },
 }))

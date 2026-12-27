@@ -1,6 +1,7 @@
 import Link from "next/link"
 import type { ReactNode } from "react"
 import { ArrowUpRight, Star, ChevronRight, MapPin, MessagesSquare, PenLine, UsersRound } from "lucide-react"
+import { CompanyTypeBadge, companyTypeIsSample } from "./company-type-badge"
 import { CompanyLogo } from "./company-logo"
 import { CompanyRating, companyDisplayScore } from "./star-rating"
 import { CompanySectionNav, type CompanySection } from "./company-section-nav"
@@ -30,6 +31,7 @@ export function CompanyPageHeader({ company, active }: { company: CompanyListIte
   const subpageName = "min-w-0 text-lg font-bold leading-snug [word-break:normal] sm:text-xl"
   const score = company.employeeStars ?? companyDisplayScore(company.directionScore, companyRatingSampleCount(company))
   const samples = company.employeeStars != null ? company.ratingCount : companyRatingSampleCount(company)
+  const sampleData = companyTypeIsSample(company) || (process.env.NEXT_PUBLIC_DEMO_RATINGS === "true" && !!company.ratingCount)
   const reviewUrl = `/submit/review?companyId=${encodeURIComponent(company.id)}`
   return <>
     <nav aria-label="面包屑" className={`${compact ? "hidden lg:flex" : "flex"} min-w-0 items-center gap-1.5 text-sm text-muted-foreground`}>
@@ -46,7 +48,7 @@ export function CompanyPageHeader({ company, active }: { company: CompanyListIte
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
             {overview ? (
-              <h1 className="min-w-0 text-xl font-bold leading-snug tracking-tight [word-break:normal] sm:text-2xl">{company.name}</h1>
+              <h1 className="min-w-0 text-2xl font-bold leading-tight tracking-tight [word-break:normal] sm:text-3xl">{company.name}</h1>
             ) : <>
               <span title={company.name} className={`${subpageName} group-hover:underline ${reviews ? "line-clamp-2 max-sm:text-base" : ""}`}>{company.name}</span>
               <SectionTitle className={`text-sm font-medium text-muted-foreground ${reviews ? "max-[361px]:sr-only" : ""}`}>{active === "同事圈" ? active : active === "承诺" ? "公司承诺记录" : "公司" + active}</SectionTitle>
@@ -59,26 +61,27 @@ export function CompanyPageHeader({ company, active }: { company: CompanyListIte
             {company.claimedStatus === "claimed" && <span className="text-primary-deep">企业已认证</span>}
           </p>
         </div>
-        {overview && <div className="flex shrink-0 flex-col items-end text-sm font-medium sm:flex-row sm:gap-5">
-          <a href="#cbti" className="inline-flex min-h-11 items-center gap-1 hover:underline">
-            {company.cbti?.code ?? "CBTI"}<ChevronRight className="size-4" aria-hidden />
-          </a>
-          {website && <a href={website} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center gap-1 text-muted-foreground hover:underline">
-            官网<ArrowUpRight className="size-4" aria-hidden />
-          </a>}
-        </div>}
+        {overview && website && <a href={website} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 shrink-0 items-center gap-1 text-sm text-muted-foreground hover:underline">
+          官网<ArrowUpRight className="size-4" aria-hidden />
+        </a>}
       </CompanyIdentity>
       {reviews && <WebButton asChild size="sm" className="shrink-0 gap-1 px-2.5 sm:px-4">
         <Link href={reviewUrl}><PenLine className="size-4 max-[360px]:hidden" aria-hidden />写评价</Link>
       </WebButton>}
       </div>
       {!compact && <div className="flex flex-wrap items-center justify-between gap-x-5 gap-y-3 py-4">
-        <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1">
-          <CompanyRating score={score} prominent />
-          <div className="text-xs leading-5 text-muted-foreground sm:text-sm">
-            {samples ? <p>{samples.toLocaleString("zh-CN")} 份评分{process.env.NEXT_PUBLIC_DEMO_RATINGS === "true" && company.ratingCount ? "（含示例）" : ""}</p> : null}
+        <div className="min-w-0 max-sm:w-full">
+          <div className="flex flex-wrap items-center justify-between gap-1 sm:justify-start sm:gap-4">
+            <CompanyRating score={score} prominent />
+            <a href="#cbti" className={styles.typeLink}>
+              <CompanyTypeBadge company={company} />
+              <ChevronRight aria-hidden className="size-3.5" />
+            </a>
+          </div>
+          <div className="mt-1 flex flex-wrap items-center gap-x-2 text-[13px] leading-5 text-muted-foreground sm:text-sm">
+            {samples ? <p>{samples.toLocaleString("zh-CN")} 份评分{sampleData ? "（含示例）" : ""}</p> : sampleData ? <p>MBTI 含示例</p> : null}
             {count > 0 && <Link href={`${base}/reviews`} className="inline-flex min-h-11 items-center hover:underline">{count.toLocaleString("zh-CN")} 条公开评价</Link>}
-            {count > 0 && <span className="ml-2">{company.verifiedIdentityCount ?? 0} 位验证贡献者</span>}
+            {count > 0 && <span>{company.verifiedIdentityCount ?? 0} 位验证贡献者</span>}
           </div>
         </div>
         <div className="grid w-full grid-cols-3 items-center gap-2 sm:flex sm:w-auto sm:gap-3">

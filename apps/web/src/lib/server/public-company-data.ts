@@ -11,6 +11,7 @@ import { companies as mockCompanies } from "@/lib/mock-data"
 import { toPublicCompanyView } from "@/lib/server/company-view"
 import { toPublicReviewView } from "@/lib/server/review-view"
 import { analyzePublicCBTI } from "@/lib/server/company-cbti"
+import { ratingStyleSignals } from "./company-statistics"
 import { ratingSummary } from "./ratings"
 import { summarizeCompanyDimensions } from "@/lib/server/company-dimensions"
 import { extractPublicDimensionScores } from "@/lib/review-questionnaire"
@@ -159,6 +160,7 @@ export async function getPublicCompanyDetail(companyId: string): Promise<Company
     ratingSummary(companyId),
     db
       .select({
+        styleResponses: ratingStyleSignals(companyId),
         avgDirection: sql<number>`round(avg(${reviews.directionScore})::numeric, 1)`,
         recommendCount: sql<number>`count(*) filter (where ${reviews.recommendToJoin} = true)`,
         totalCount: companyReviewHistoryCount(companyId),
@@ -217,7 +219,7 @@ export async function getPublicCompanyDetail(companyId: string): Promise<Company
       { score: "6-8", count: Number(aggregate?.score6to8 ?? 0) },
       { score: "8-10", count: Number(aggregate?.score8to10 ?? 0) },
     ],
-    ...analyzePublicCBTI(signalRows),
+    ...analyzePublicCBTI([...signalRows, ...aggregate.styleResponses]),
     dimensionSummary: summarizeCompanyDimensions(signalRows),
   }
 }

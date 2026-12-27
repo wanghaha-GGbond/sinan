@@ -4,7 +4,7 @@ import { and, eq, isNull, or, sql } from "drizzle-orm"
 import { companies } from "@/db/schema/companies"
 import { companyStatistics, type CompanyStatistics } from "@/lib/server/company-statistics"
 import { toPublicCompanyView } from "@/lib/server/company-view"
-import { inferPublicCBTI } from "@/lib/server/company-cbti"
+import { analyzePublicCBTI } from "@/lib/server/company-cbti"
 import { mockCompanyToPublicView } from "@/lib/server/public-company-data"
 import { companies as mockCompanies } from "@/lib/mock-data"
 import { directoryPageSize, directorySort, filterAndSortCompanies } from "@/lib/company-directory"
@@ -100,12 +100,13 @@ export async function GET(request: NextRequest) {
         createdAt: companies.createdAt, size: companies.size, description: companies.description,
         statistics: sql<CompanyStatistics | null>`case when ${companies.id} in (
           select company_id from reviews where status in ('visible', 'limited_visible') and deleted_at is null
+          union all select company_id from company_ratings where work_style is not null
         ) then ${companyStatistics()} end`,
       }).from(companies).where(and(...conditions))
         .orderBy(sql`${companies.source} = 'import'`, sql`${companies.createdAt} desc`, companies.id)
       return NextResponse.json({
         companies: rows.map(({ statistics, ...company }) => ({
-          ...company, ...(statistics ? publicMetrics(statistics) : {}),
+          ...company, ...(statistics ? { ...publicMetrics(statistics), ...analyzePublicCBTI(statistics.signals) } : {}),
         })),
       }, { headers: publicCacheHeaders })
     }
@@ -152,7 +153,7 @@ export async function GET(request: NextRequest) {
         companies: rows.map(({ company: row, statistics: aggregate }) => ({
           ...toPublicCompanyView(row),
           ...publicMetrics(aggregate),
-          cbti: inferPublicCBTI(aggregate.signals),
+          ...analyzePublicCBTI(aggregate.signals),
         })),
       },
       { headers: publicCacheHeaders },

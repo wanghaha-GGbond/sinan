@@ -32,7 +32,7 @@ async function openDiscussion(page: Page, embedded = false) {
   })
   const feed = embedded ? `/company/${companyId}/community` : "/community"
   await page.goto(feed + "?sort=useful&category=experience")
-  await page.getByRole("button", { name: "更多帖子" }).click()
+  await page.getByRole("button", { name: "更多帖子" }).scrollIntoViewIfNeeded()
   const card = page.getByTestId("forum-post").filter({ hasText: target.title })
   const title = card.getByRole("link", { name: /第 11 篇团队讨论/ })
   await expect(card.locator(".forum-author")).toHaveCount(embedded ? 0 : 1)

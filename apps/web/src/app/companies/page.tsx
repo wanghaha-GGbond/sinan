@@ -13,7 +13,7 @@ export default async function CompaniesPage() {
   return (
     <section className="mx-auto min-h-[75vh] w-full max-w-page px-4 py-5 sm:px-8 sm:py-9">
       <div className="mb-4 flex items-center justify-between gap-2">
-        <h1 className="text-[26px] font-bold tracking-tight sm:text-3xl">公司库</h1>
+        <h1 className="text-[28px] font-bold tracking-tight sm:text-4xl">公司库</h1>
         <Link href="/rate" className="inline-flex min-h-11 items-center gap-1.5 rounded-full bg-[var(--orbit)] px-4 text-sm font-semibold text-background hover:opacity-90">
           <Star className="size-4 fill-current" aria-hidden />给我的公司打分
         </Link>

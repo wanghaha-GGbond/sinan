@@ -1,4 +1,5 @@
 import { index, integer, jsonb, numeric, pgTable, pgView, primaryKey, text, timestamp, uuid } from "drizzle-orm/pg-core"
+import type { WorkStyle } from "@sinan/shared"
 import { companies } from "./companies"
 import { users } from "./users"
 import type { ReviewRatingDimensions } from "./reviews"
@@ -9,6 +10,7 @@ export const companyRatings = pgTable("company_ratings", {
   role: text("role", { enum: ["current_employee", "former_employee", "intern"] }).notNull(),
   stars: integer("stars").notNull(),
   dimensions: jsonb("dimensions").$type<ReviewRatingDimensions>().notNull(),
+  workStyle: jsonb("work_style").$type<WorkStyle>(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
 }, t => [
   primaryKey({ columns: [t.companyId, t.userId] }),

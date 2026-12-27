@@ -4,6 +4,8 @@
 // A server response that changes shape must fail as an API error instead of
 // silently rendering partial or fabricated content in the native app.
 
+import { isCBTIProfile, isCBTIProgress, isWorkStyle, workStyleQuestions, type CBTIProfile, type CBTIProgress, type WorkStyle } from "./work-style"
+
 export type ApiUser = {
   id: string
   displayName: string | null
@@ -109,6 +111,7 @@ export const ratingDimensionKeys = ["pay_worth", "growth", "leader", "overtime_t
 type RatingKey = (typeof ratingDimensionKeys)[number]
 export type RatingBreakdown = Partial<Record<RatingKey, number | null>>
 export type EmployeeRating = {
+  workStyle?: WorkStyle | null
   role: "current_employee" | "former_employee" | "intern"
   stars: number
   dimensions: Record<RatingKey, number>
@@ -119,6 +122,8 @@ export type CompanyRatingResult = {
 }
 
 export type CompanyApiItem = {
+  cbti?: CBTIProfile
+  cbtiProgress?: CBTIProgress
   ratingBreakdown?: RatingBreakdown
   employeeStars?: number | null
   ratingCount?: number
@@ -329,7 +334,7 @@ export function isCompanyRatingResult(value: unknown): value is CompanyRatingRes
   // A zero direction score from a long review contributes a legitimate zero.
   if (!isNumber(stars) || stars < 0 || stars > 5) return false
   if (mine === null) return true
-  if (!isRecord(mine) || !isStar(mine.stars) ||
+  if (!isRecord(mine) || !isStar(mine.stars) || (mine.workStyle != null && !isWorkStyle(mine.workStyle)) ||
       !isString(mine.role) || !["current_employee", "former_employee", "intern"].includes(mine.role)) return false
   const answers = mine.dimensions
   return isRecord(answers) && ratingDimensionKeys.every(key => isStar(answers[key]))
@@ -346,11 +351,13 @@ export function ratingComparison({ mine, summary }: CompanyRatingResult) {
   })
 }
 
-export function confirmsRating(value: unknown, input: { role: string; stars: number; dimensions: Partial<EmployeeRating["dimensions"]> }): value is CompanyRatingResult {
+export function confirmsRating(value: unknown, input: { role: string; stars: number; dimensions: Partial<EmployeeRating["dimensions"]>; workStyle?: WorkStyle | null }): value is CompanyRatingResult {
   if (!isCompanyRatingResult(value)) return false
   const { mine } = value
   return mine !== null && mine.role === input.role && mine.stars === input.stars &&
-    ratingDimensionKeys.every(key => mine.dimensions[key] === input.dimensions[key])
+    ratingDimensionKeys.every(key => mine.dimensions[key] === input.dimensions[key]) &&
+    (input.workStyle === undefined || (input.workStyle === null ? mine.workStyle === null
+      : workStyleQuestions.every(({ key }) => mine.workStyle?.[key] === input.workStyle?.[key])))
 }
 
 export function isCompanyApiItem(value: unknown): value is CompanyApiItem {
@@ -361,6 +368,8 @@ export function isCompanyApiItem(value: unknown): value is CompanyApiItem {
   const validSource = ["platform_seed", "user_added", "platform_verified", "import"].includes(String(value.source))
 
   return (
+    (value.cbti === undefined || isCBTIProfile(value.cbti)) &&
+    (value.cbtiProgress === undefined || isCBTIProgress(value.cbtiProgress)) &&
     (value.ratingBreakdown === undefined || (isRecord(value.ratingBreakdown) && validBreakdown(value.ratingBreakdown))) &&
     (value.employeeStars == null || (typeof value.employeeStars === "number" && value.employeeStars >= 0 && value.employeeStars <= 5)) &&
     (value.ratingCount === undefined || (Number.isSafeInteger(value.ratingCount) && Number(value.ratingCount) >= 0)) &&

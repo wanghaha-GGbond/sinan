@@ -78,3 +78,19 @@ test("personal comparisons distinguish the overall audience from each dimension 
     expect(isCompanyRatingResult({ summary: { ...summary, dimensionCounts: { growth } }, mine })).toBe(false)
   }
 })
+
+test("the work-style receipt must echo all four choices or an explicit removal", () => {
+  const vote = { role: "intern", stars: 4, dimensions: { pay_worth: 1, growth: 2, leader: 3, overtime_truth: 4, promise_delivery: 5 } }
+  const workStyle = { pace: "R", management: "P", growth: "G", collaboration: "C" } as const
+  const summary = { count: 1, stars: 4 }
+  const response = (style: unknown) => ({ summary, mine: { ...vote, workStyle: style } })
+  for (const bad of [{}, { ...workStyle, growth: "I" }, { ...workStyle, displayName: "private" }, [workStyle]]) {
+    expect(isCompanyRatingResult(response(bad))).toBe(false)
+  }
+  expect(confirmsRating(response(workStyle), vote)).toBe(true)
+  expect(confirmsRating(response(workStyle), { ...vote, workStyle })).toBe(true)
+  expect(confirmsRating(response({ ...workStyle, management: "F" }), { ...vote, workStyle })).toBe(false)
+  expect(confirmsRating(response(undefined), { ...vote, workStyle })).toBe(false)
+  expect(confirmsRating(response(undefined), { ...vote, workStyle: null })).toBe(false)
+  expect(confirmsRating(response(null), { ...vote, workStyle: null })).toBe(true)
+})

@@ -58,10 +58,10 @@ function ComposerForm({ composerRef, companyId: initialCompanyId, selected, retu
   const openedBy = useRef<HTMLElement | null>(null)
   const [term, setTerm] = useState("")
   const picker = useForumCompanies(term, open && !initialCompanyId)
-  const restored = useForumCompanies("", !!draft?.companyId && !initialCompanyId, draft?.companyId)
   const router = useRouter(), busy = useRef(false)
   const submission = useRef<{ signature: string; id: string } | null>(null)
   const [companyId, setCompanyId] = useState(initialCompanyId || draft?.companyId || "")
+  const restored = useForumCompanies("", !!companyId && !initialCompanyId && !picker.data?.some(item => item.id === companyId), companyId)
   // Follow filters only until a draft, explicit topic or first edit owns the choice.
   const [selectedCategory, setSelectedCategory] = useState(draft?.category)
   const category = selectedCategory ?? forumCategorySchema.safeParse(params.get("category")).data ?? "question"

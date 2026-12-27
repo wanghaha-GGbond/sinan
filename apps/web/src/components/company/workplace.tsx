@@ -1,6 +1,6 @@
 "use client"
 
-import { BadgeCheck, ChevronRight, LockKeyhole, RefreshCw, ShieldCheck, UsersRound } from "lucide-react"
+import { BadgeCheck, ChevronRight, LockKeyhole, RefreshCw, Sparkles, ShieldCheck, UsersRound } from "lucide-react"
 import Link from "next/link"
 import { useEffect, useRef } from "react"
 import { useQuery } from "@tanstack/react-query"
@@ -70,6 +70,7 @@ function History({ owner }: { owner: string }) {
 function Room({ id, name, owner }: { id: string; name?: string; owner: string }) {
   const { room, busy, error, role, setRole, proof, setProof, text, edit, quote, reply, publish, send, refresh } = useWorkplace(id, owner, api)
   const pass = room?.pass
+  const relation = pass && (pass.status === "pending" || pass.status === "verified") ? pass.relationship : role
   const editor = useRef<HTMLTextAreaElement>(null)
   useEffect(() => {
     function resume() { if (document.visibilityState === "visible") void refresh() }
@@ -118,6 +119,14 @@ function Room({ id, name, owner }: { id: string; name?: string; owner: string })
           <p className={hint}>仅供审核人员核验。审核完成或撤回后删除证明图片，认证有效期为 365 天。</p>
           <button className={primary} disabled={busy || !proof} onClick={() => proof && send({ action: "apply", relationship: role, proof })}>{busy ? "提交中…" : "提交任职认证"}</button>
         </>}
+      {room && !busy && !proof && !text && !quote && <Link prefetch={false}
+        href={`/company/${id}/ratings?from=workplace&role=${relation}_employee`}
+        className="flex items-center gap-3 rounded-2xl bg-[var(--orbit-soft)] px-4 py-3 text-[var(--orbit)] hover:underline">
+        <Sparkles size={20} aria-hidden className="shrink-0" />
+        <span className="min-w-0 flex-1"><strong className="text-sm">给公司打分 · {employmentLabel[relation]}</strong>
+          <span className="mt-1 block text-xs leading-5 text-muted-foreground">6 项打分 + 4 道团队性格题。自愿参与，不影响认证。</span></span>
+        <ChevronRight size={18} aria-hidden />
+      </Link>}
     </section>
     {pass?.joined && room && <section aria-label="圈内讨论" className="grid gap-3">
       <h2 className="mt-2 text-lg font-bold">圈内讨论</h2>

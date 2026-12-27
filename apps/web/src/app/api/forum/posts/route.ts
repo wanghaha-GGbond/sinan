@@ -4,12 +4,18 @@ import { z } from "zod"
 import { forumFiltersSchema, forumPostInput, ForumError } from "@/lib/forum"
 import { matchesFormOwner, ownerChanged } from "@/lib/form-owner"
 import { getAuthUserFromRequest } from "@/lib/server/auth"
-import { getForumFeed, createForumPost, companyDiscussionPreview } from "@/lib/server/forum-service"
+import { getForumFeed, latestForumPost, createForumPost, companyDiscussionPreview } from "@/lib/server/forum-service"
 import { forumRoute, forumJson, readForumJson, limitForumWrite, forumUser } from "@/lib/server/forum-http"
 const companyPreviewParams = z.object({ preview: z.literal("company"), companyId: z.uuid() }).strict()
 export async function GET(request: NextRequest) {
   return forumRoute(async () => {
     const params = Object.fromEntries(request.nextUrl.searchParams)
+    if (params.preview === "latest") {
+      const probe = z.object({ preview: z.literal("latest"), companyId: z.uuid().optional() }).strict().safeParse(params)
+      if (!probe.success) throw new ForumError(400, "最新讨论参数无效")
+      const viewer = await getAuthUserFromRequest(request)
+      return forumJson(await latestForumPost(probe.data.companyId, viewer?.userId))
+    }
     if (params.preview !== undefined) {
       const preview = companyPreviewParams.safeParse(params)
       if (!preview.success) throw new ForumError(400, "讨论预览参数无效")

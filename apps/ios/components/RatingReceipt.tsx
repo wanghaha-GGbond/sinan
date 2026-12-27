@@ -3,6 +3,7 @@ import { AccessibilityInfo, Platform, StyleSheet, Text, View } from "react-nativ
 import { CircleCheck } from "lucide-react-native"
 import { ratingComparison, ratingDimensionKeys, type CompanyRatingResult } from "@sinan/shared"
 import { themed, useColors } from "./Appearance"
+import { MyWorkStyle } from "./CompanyCulture"
 import { Action, useDirectoryStyles } from "./DirectoryUI"
 
 const labels = {
@@ -23,7 +24,7 @@ export function RatingReceipt({ name, data, community, edit }: {
     if (mine && Platform.OS === "ios") AccessibilityInfo.announceForAccessibility(confirmation)
   }, [mine])
 
-  // saveCompanyRating only resolves after the response matches all seven choices.
+  // saveCompanyRating checks the star ratings and every submitted work-style response.
   if (!mine) return null
   const single = summary.count < 2
   const items = ratingComparison(data)
@@ -76,6 +77,7 @@ export function RatingReceipt({ name, data, community, edit }: {
       {!single && items.some(item => item.average == null) &&
         <Text style={S.meta}>不足 2 份或缺少数据的分项暂无均分。</Text>}
     </View>
+    {mine.workStyle && <MyWorkStyle value={mine.workStyle} />}
     <Text style={S.meta}>只公开汇总结果。打分和任职身份不会带入公司社区。</Text>
   </View>
 }

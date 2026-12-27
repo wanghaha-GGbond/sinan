@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm"
 import { directoryPageSize, type DirectoryPage, type DirectorySort } from "@/lib/company-directory"
+import { publicStylesForCompanies } from "./company-statistics"
 import { independentCompanyRatingCondition } from "./review-visibility"
 
 /** Count readable reviews separately from independent rating samples. Paginate
@@ -47,5 +48,7 @@ export async function getDirectoryPage(page: number, q: string, city: string, so
       coalesce((select json_agg(to_jsonb(page_rows) - 'match_priority' order by ${order}) from page_rows),'[]') as companies
   `)
   const row = result.rows[0] as { total: number; rated_count: number; cities: string[]; companies: DirectoryPage["companies"] }
-  return { companies: row.companies, total: row.total, ratedCount: row.rated_count, cities: row.cities, nextPage: offset + directoryPageSize < row.total ? page + 1 : null }
+  const styles = await publicStylesForCompanies(row.companies.map(company => company.id))
+  const companies = row.companies.map(company => ({ ...company, ...styles.get(company.id) }))
+  return { companies, total: row.total, ratedCount: row.rated_count, cities: row.cities, nextPage: offset + directoryPageSize < row.total ? page + 1 : null }
 }
