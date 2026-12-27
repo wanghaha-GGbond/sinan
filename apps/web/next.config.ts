@@ -12,6 +12,7 @@ const nextConfig: NextConfig = {
   // Keep the development route badge out of visual QA captures; compile and
   // runtime errors remain visible in the terminal and browser console.
   devIndicators: false,
+  env: { NEXT_PUBLIC_NATIVE_PHOTOS: isCloudflareBuild ? "off" : "on" },
   // 127.0.0.1 is a default dev access host on this machine; without this
   // entry Next blocks /_next/static chunks and HMR for it.
   allowedDevOrigins: ["127.0.0.1"],
@@ -25,6 +26,11 @@ const nextConfig: NextConfig = {
   // workerd entry. Include that entry from the monorepo's hoisted dependencies.
   ...(isCloudflareBuild
     ? {
+        // A runtime guard alone still leaves an unusable native binary in
+        // the traced bundle. Redirect only our decoder on the Worker target.
+        turbopack: {
+          resolveAlias: { "./work-photo": "./src/lib/server/work-photo-worker.ts" },
+        },
         outputFileTracingRoot: path.resolve(appDirectory, "../.."),
         outputFileTracingIncludes: {
           "/*": ["../../node_modules/pg-cloudflare/dist/**", "../../node_modules/pg-cloudflare/esm/**"],

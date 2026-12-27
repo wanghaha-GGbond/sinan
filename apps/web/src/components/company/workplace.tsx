@@ -31,7 +31,7 @@ export function Workplace({ id, name }: { id?: string; name?: string }) {
       : !user ? <section className={panel}>
         <Heading name={name} />
         <p className={hint}>{id ? "在职和曾任职的同事都可以申请。通过任职认证并主动加入后，才能阅读和参与圈内讨论。" : "登录后管理在职和以往的任职认证，进入已加入的同事圈。"}</p>
-        <Link href={withNext("/login", id ? path(id) : "/me/workplaces")} className={primary}>{id ? "登录后申请认证" : "登录查看任职经历"}</Link>
+        <Link href={withNext("/login", id ? path(id) : "/me/workplaces")} className={primary}>{id ? "登录查看同事圈" : "登录查看任职经历"}</Link>
       </section> : id ? <Room key={user.id + id} id={id} name={name} owner={user.id} /> : <History key={user.id} owner={user.id} />}
     {id && <nav className="flex flex-wrap items-center justify-between gap-2">
       <Link className={link} href={"/company/" + id + "/community"}>浏览公开社区</Link>
@@ -106,7 +106,9 @@ function Room({ id, name, owner }: { id: string; name?: string; owner: string })
               <button className="min-h-11 text-destructive" disabled={busy} onClick={() => { if (confirm("撤回将清除证明并退出同事圈，已发布的讨论会保留。确定撤回？")) send({ action: "withdraw", passId: pass.id }) }}>撤回认证</button>
             </div>
           </details>
-        </> : <>
+        </> : process.env.NEXT_PUBLIC_NATIVE_PHOTOS === "off" ? (
+          <p className={hint}>任职证明上传暂未开放。你仍可以参与公开讨论。</p>
+        ) : <>
           {pass && <p role="status" className={hint}>上次认证{passLabel[pass.status]}，可重新提交。</p>}
           <p className={hint}>不论现在还是曾经在这里工作，都可以申请。人工审核通过后，由你决定是否加入。</p>
           <div className="grid grid-cols-2 gap-1 rounded-full bg-muted p-1" role="group" aria-label="任职关系">

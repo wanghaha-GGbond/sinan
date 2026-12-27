@@ -242,7 +242,7 @@ function ComposerForm({ composerRef, companyId: initialCompanyId, selected, retu
         onKeyDown={submitWithShortcut} minLength={10} maxLength={3000} required
         className="max-h-[45dvh] min-h-28 resize-none border-none bg-transparent p-1 text-base leading-7 shadow-none dark:bg-transparent"
         placeholder="分享经历，或说说你正在面对的问题。" />
-      {signedIn && <PhotoPicker value={photo} disabled={saving} change={value => { edited.current = true; setPhoto(value) }} />}
+      {signedIn && process.env.NEXT_PUBLIC_NATIVE_PHOTOS !== "off" && <PhotoPicker value={photo} disabled={saving} change={value => { edited.current = true; setPhoto(value) }} />}
       <div className="text-xs leading-5 text-muted-foreground">
         <div className="flex items-start justify-between gap-2">
           <p>匿名发布，审核后公开。<br />请隐去姓名和联系方式。</p>
