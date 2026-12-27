@@ -1,6 +1,6 @@
 import Link from "next/link"
 import type { ReactNode } from "react"
-import { ArrowUpRight, ChevronRight, MessagesSquare, PenLine, UsersRound } from "lucide-react"
+import { ArrowLeftRight, ArrowUpRight, ChevronRight, MessagesSquare, PenLine, UsersRound } from "lucide-react"
 import { CompanyTypeBadge, companyTypeIsSample } from "./company-type-badge"
 import { CompanyLogo } from "./company-logo"
 import { CompanyRating, companyDisplayScore } from "./star-rating"
@@ -40,6 +40,10 @@ export function CompanyPageHeader({ company, active }: { company: CompanyListIte
       <Link href="/companies" className="inline-flex min-h-11 shrink-0 items-center hover:underline">找公司</Link>
       <ChevronRight className="size-3.5 shrink-0" aria-hidden />
       {overview ? <span className="truncate">{company.name}</span> : <Link href={base} className="min-h-11 min-w-0 truncate leading-[44px] hover:underline">{company.name}</Link>}
+      {overview && <Link href={`/compare?left=${encodeURIComponent(company.id)}`} prefetch={false}
+        className="ml-auto inline-flex min-h-11 shrink-0 items-center gap-1.5 font-semibold text-[var(--orbit)] hover:underline">
+        <ArrowLeftRight aria-hidden className="size-3.5" />对比公司
+      </Link>}
     </nav>
     <header data-testid="company-page-header">
       <div className={reviews ? "flex items-center justify-between gap-2" : "contents"}>

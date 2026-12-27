@@ -92,17 +92,25 @@ export function FollowingCompanies({ owner, fromPersonal, filter, change, before
       {visible.length ? "找到 " + visible.length + " 家公司" : "没有匹配的公司，试试其他名称或简称。"}
     </Text>}
     {visible.map(({ id, name }) =>
-      <Link key={id} push asChild href={fromPersonal
-        ? { pathname: "/company/[id]/community", params: { id, name } }
-        : { pathname: "/community", params: { companyId: id, name } }}>
-        <Pressable accessibilityRole="link" accessibilityLabel={name + "社区"} onPress={beforeOpen}>
-          {({ pressed }) => <View style={[S.row, { minHeight: 44, opacity: pressed ? 0.65 : 1 }]}>
-            <CompanyMark id={id} name={name} />
-            <Text style={[S.text, { color: colors.ink, flex: 1 }]}>{name}</Text>
-            <ChevronRight size={18} color={colors.muted} accessible={false} />
-          </View>}
-        </Pressable>
-      </Link>)}
+      <View key={id} style={S.row}>
+        <Link push asChild href={fromPersonal
+          ? { pathname: "/company/[id]/community", params: { id, name } }
+          : { pathname: "/community", params: { companyId: id, name } }}>
+          <Pressable accessibilityRole="link" accessibilityLabel={name + "社区"} onPress={beforeOpen} style={{ flex: 1, minWidth: 0 }}>
+            {({ pressed }) => <View style={[S.row, { minHeight: 44, opacity: pressed ? 0.65 : 1 }]}>
+              <CompanyMark id={id} name={name} />
+              <Text style={[S.text, { color: colors.ink, flex: 1 }]}>{name}</Text>
+              <ChevronRight size={18} color={colors.muted} accessible={false} />
+            </View>}
+          </Pressable>
+        </Link>
+        <Link push asChild href={{ pathname: "/compare", params: { left: id } }}>
+          <Pressable accessibilityRole="link" accessibilityLabel={"对比" + name} onPress={beforeOpen}
+            style={{ minWidth: 44, minHeight: 44, alignItems: "center", justifyContent: "center" }}>
+            <Text style={[S.meta, { color: colors.orbit, fontWeight: "600" }]}>对比</Text>
+          </Pressable>
+        </Link>
+      </View>)}
     {emptyFeed && !keyword && <Text style={[S.meta, { paddingVertical: 12 }]}>关注的公司暂无公开讨论。</Text>}
   </View>
 }

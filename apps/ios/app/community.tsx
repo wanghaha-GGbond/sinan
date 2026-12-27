@@ -1,10 +1,11 @@
+import { isComparisonKey } from "@sinan/shared/company-comparison"
 import { conversationTopics } from "@sinan/shared/forum-discovery"
 import { useLocalSearchParams } from "expo-router"
 import { CommunityFeed } from "../components/CommunityFeed"
 
 export default function CompanyCommunityScreen() {
-  const { companyId, name, compose, topic, feed, replyTo, replyId } = useLocalSearchParams<{
-    companyId?: string; name?: string; compose?: string; topic?: string; feed?: string; replyTo?: string; replyId?: string
+  const { companyId, name, compose, topic, feed, replyTo, replyId, ask } = useLocalSearchParams<{
+    ask?: string; companyId?: string; name?: string; compose?: string; topic?: string; feed?: string; replyTo?: string; replyId?: string
   }>()
   if (typeof replyTo === "string" && replyTo) {
     const focus = typeof replyId === "string" && replyId ? replyId : undefined
@@ -15,6 +16,11 @@ export default function CompanyCommunityScreen() {
   const view = feed === "mine" || feed === "following" ? feed : undefined
   const starter = typeof topic === "string" && /^\d{1,2}$/.test(topic) && Number(topic) < conversationTopics.length &&
     companyId && compose === "1" && !view ? Number(topic) : undefined
-  return <CommunityFeed topic={starter} key={[companyId, view, compose, starter].join("/")} companyId={companyId}
+  // Only the shared prompt key crosses routes. Never accept a title, body
+  // or another company's data from a link.
+  const prompt = isComparisonKey(ask) && typeof companyId === "string" && /^[a-zA-Z0-9_-]{1,128}$/.test(companyId)
+    && compose === "1" && topic === undefined && feed === undefined && replyTo === undefined && replyId === undefined
+    ? ask : undefined
+  return <CommunityFeed topic={starter} ask={prompt} key={[companyId, view, compose, starter, prompt].join("/")} companyId={companyId}
     name={name} initialView={view} compose={compose === "1"} />
 }

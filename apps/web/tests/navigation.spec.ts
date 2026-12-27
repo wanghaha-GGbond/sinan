@@ -11,7 +11,7 @@ test("community, companies and profile have independent navigation", () => {
     expect(links.map(link => link.href)).toEqual(["/community", "/companies", "/me"])
     expect(links.filter(link => link.active).map(link => link.href)).toEqual(["/me"])
   }
-  for (const path of ["/companies", "/rate", "/company/abc", "/company/abc/community", "/company/abc/ratings", "/search", "/submit/review"]) {
+  for (const path of ["/companies", "/compare", "/rate", "/company/abc", "/company/abc/community", "/company/abc/ratings", "/search", "/submit/review"]) {
     expect(mainNavigation(path).filter(link => link.active).map(link => link.href)).toEqual(["/companies"])
   }
   expect(isPersonalArea("/researcher")).toBe(false)

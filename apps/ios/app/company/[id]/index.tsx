@@ -47,7 +47,12 @@ export default function CompanyScreen() {
   const active = !failed && company?.id === id ? company : undefined
   return <View style={S.container}>
     <SolidTopbar title="公司详情" back right={
-      <SolidButton title="公司库" size="sm" variant="secondary" onPress={() => router.navigate("/search")} />
+      <View style={S.tools}>
+        {active?.reviewStatus === "reviewable" && <Link push asChild href={{ pathname: "/compare", params: { left: id } }}>
+          <Pressable accessibilityRole="link" style={S.compare}><Text style={S.compareText}>对比公司</Text></Pressable>
+        </Link>}
+        <SolidButton title="公司库" size="sm" variant="secondary" onPress={() => router.navigate("/search")} />
+      </View>
     } />
     {active && <View style={S.navigation}>
       <Pressable accessibilityRole="button" accessibilityState={{ selected: !reviewsInView }}
@@ -219,6 +224,9 @@ function CompanyReviews({ company, reading, list, reviewsTop }: {
 
 const useStyles = themed(colors => StyleSheet.create({
   container: { flex: 1, backgroundColor: colors.bg },
+  tools: { flexDirection: "row", alignItems: "center", gap: 12 },
+  compare: { minHeight: 44, justifyContent: "center" },
+  compareText: { color: colors.orbit, fontSize: 13, fontWeight: "600" },
   navigation: { width: "100%", maxWidth: 760, alignSelf: "center", flexDirection: "row", paddingHorizontal: 10,
     borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border },
   navItem: { minHeight: 46, flex: 1, minWidth: 44, alignItems: "center", justifyContent: "center",

@@ -1,6 +1,7 @@
 import { useCallback, useContext, useEffect, useRef, useState } from "react"
 import { ActivityIndicator, Platform, Pressable, RefreshControl, ScrollView, Text, View } from "react-native"
 import { router, useFocusEffect } from "expo-router"
+import { comparisonStarter, type ComparisonKey } from "@sinan/shared/company-comparison"
 import { createHistoryReturn } from "../lib/historyReturn"
 import { authReturnParams } from "../lib/navigation"
 import { TabNavigationGuard, type TabGuard } from "../lib/tabNavigation"
@@ -106,11 +107,11 @@ function currentMember() {
 }
 
 type Props = {
-  companyId?: string; name?: string; initialView?: "mine" | "following"; compose?: boolean; topic?: number
+  companyId?: string; name?: string; initialView?: "mine" | "following"; compose?: boolean; topic?: number; ask?: ComparisonKey
   replyTo?: string; replyId?: string; previewCompanyId?: string
 }
 
-export function CommunityFeed({ companyId, name, initialView, compose, topic, replyTo, replyId, previewCompanyId }: Props) {
+export function CommunityFeed({ companyId, name, initialView, compose, topic, ask, replyTo, replyId, previewCompanyId }: Props) {
   const S = useDirectoryStyles()
   const colors = useColors()
   const [view, setView] = useState<ForumView>(initialView ?? "latest")
@@ -537,6 +538,7 @@ export function CommunityFeed({ companyId, name, initialView, compose, topic, re
     }
     if (write) params.set("compose", "1")
     if (write && topic !== undefined) params.set("topic", String(topic))
+    if (write && ask && !postId) params.set("ask", ask)
     if (personal && !postId) params.set("feed", view)
     const next = params.toString() ? "/community?" + params : "/"
     beforeOpen(postId)
@@ -550,6 +552,7 @@ export function CommunityFeed({ companyId, name, initialView, compose, topic, re
     setWriting(v => !v)
   }
 
+  const guestQuestion = !checking && !user && compose && companyId && !filtered && topic === undefined ? comparisonStarter(ask) : undefined
   const signIn = user ? undefined : (postId?: string) => login(false, postId)
   const title = replyTo ? "帖子讨论" : view === "mine" ? labels.mine : filtered ? "关注的公司动态" : companyId ? name || "公司社区" : "在场"
   if (gate) {
@@ -619,8 +622,12 @@ export function CommunityFeed({ companyId, name, initialView, compose, topic, re
             <Action accent disabled={checking} label={writing && user ? "收起" : !user && compose ? "登录后发帖" : "＋ 发帖"} onPress={composePost} />
           </View>
         </View>
+        {guestQuestion && <View style={{ gap: 3 }}>
+          <Text style={S.meta}>登录后可编辑提问</Text>
+          <Text style={S.text}>{guestQuestion.title}</Text>
+        </View>}
         {!checking && user && <View style={{ display: writing ? "flex" : "none" }}>
-          <ForumComposer key={user} topic={topic} owner={user} interrupted={interrupted} company={companyId} drafts={drafts}
+          <ForumComposer key={user} topic={topic} ask={ask} owner={user} interrupted={interrupted} company={companyId} drafts={drafts}
             reveal={reveal} returnEditor={writing ? returnEditor : undefined} published={status => {
               if (external.current || owner.current !== user) return
               setWriting(false)

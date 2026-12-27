@@ -5,6 +5,7 @@ import { ChevronUp, PenLine, Search } from "lucide-react"
 import { useRouter, useSearchParams } from "next/navigation"
 import { submitWithShortcut } from "./forum-keyboard"
 import { z } from "zod"
+import { comparisonStarter } from "@sinan/shared/src/company-comparison"
 import { useGuestDraft } from "./guest-draft"
 import { useForumCompanies, type ForumCompany } from "./use-forum-companies"
 import { WebButton } from "@/components/ui/web-button"
@@ -54,6 +55,10 @@ function ComposerForm({ composerRef, companyId: initialCompanyId, selected, retu
   const scope = "post:" + initialCompanyId
   const { draft, continueAfterLogin } = useGuestDraft(scope, draftSchema, owner)
   const requested = params.get("compose") === "1"
+  // The URL carries a topic, never the other company, a score or draft text.
+  // A restored draft is authoritative even if one of its fields is empty.
+  const initial = draft ?? (requested && initialCompanyId && !params.has("draft") && params.getAll("ask").length === 1
+    ? comparisonStarter(params.get("ask")) : undefined)
   const [open, setOpen] = useState(requested || !!draft)
   const openedBy = useRef<HTMLElement | null>(null)
   const [term, setTerm] = useState("")
@@ -63,9 +68,9 @@ function ComposerForm({ composerRef, companyId: initialCompanyId, selected, retu
   const [companyId, setCompanyId] = useState(initialCompanyId || draft?.companyId || "")
   const restored = useForumCompanies("", !!companyId && !initialCompanyId && !picker.data?.some(item => item.id === companyId), companyId)
   // Follow filters only until a draft, explicit topic or first edit owns the choice.
-  const [selectedCategory, setSelectedCategory] = useState(draft?.category)
+  const [selectedCategory, setSelectedCategory] = useState(initial?.category)
   const category = selectedCategory ?? forumCategorySchema.safeParse(params.get("category")).data ?? "question"
-  const [title, setTitle] = useState(draft?.title ?? ""), [content, setContent] = useState(draft?.content ?? "")
+  const [title, setTitle] = useState(initial?.title ?? ""), [content, setContent] = useState(initial?.content ?? "")
   const [pending, setPending] = useState<DiscussionStarter>()
   const [folded, setFolded] = useState(false)
   const [photo, setPhoto] = useState<string>()

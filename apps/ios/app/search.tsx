@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react"
 import { ActivityIndicator, FlatList, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native"
 import { Link, router, useFocusEffect, useLocalSearchParams } from "expo-router"
-import { Check, ChevronDown, ChevronRight, MessageCircle, PenLine, Search, X } from "lucide-react-native"
+import { Check, ChevronDown, ChevronRight, Columns2, MessageCircle, PenLine, Search, X } from "lucide-react-native"
 import { themed, useColors } from "../components/Appearance"
 import { SolidTopbar } from "../components/SinanPrimitives"
 import { CompanyGlass, CompanyRanking, type BoardView } from "../components/CompanyRanking"
@@ -213,7 +213,7 @@ export default function DirectoryScreen() {
             <X color={colors.muted} size={20} />
           </Pressable>}
         </View>
-        <View style={[S.row, styles.wrap, { justifyContent: "flex-start" }]}>
+        <View style={[S.row, styles.wrap, { justifyContent: "flex-start", gap: 4 }]}>
           {(["city", "sort"] as const).map(key => {
             const active = key === "city" ? !!city : sort !== defaults.sort
             const label = key === "city" ? city || "全部地区" : sorts[sort]
@@ -226,6 +226,12 @@ export default function DirectoryScreen() {
           })}
           {changed && <Pressable accessibilityRole="button" accessibilityLabel="重置筛选" style={styles.reset}
             onPress={() => apply({ city: "", sort: defaults.sort })}><Text style={S.emphasis}>重置</Text></Pressable>}
+          {!picking && <Link push asChild href="/compare">
+            <Pressable accessibilityRole="link" accessibilityLabel="公司对比" onPress={beforeOpen} style={styles.compare}>
+              <Columns2 size={15} color={colors.orbit} accessible={false} />
+              <Text style={[styles.actionText, styles.emphasis]}>{changed ? "对比" : "公司对比"}</Text>
+            </Pressable>
+          </Link>}
         </View>
       </View>
       <CompanyRanking visible={showRanking} board={board} setBoard={setBoard} beforeOpen={beforeOpen}
@@ -268,6 +274,7 @@ const useStyles = themed(colors => StyleSheet.create({
   field: { flex: 1, minWidth: 0, minHeight: 44, fontSize: 16, color: colors.ink, paddingVertical: 8, outlineStyle: "solid", outlineColor: "transparent", outlineWidth: 0 },
   clear: { minHeight: 44, minWidth: 44, justifyContent: "center", alignItems: "center" },
   filter: { gap: 4, paddingRight: 10, maxWidth: "100%" },
+  compare: { marginLeft: "auto", minHeight: 44, minWidth: 44, flexDirection: "row", gap: 5, alignItems: "center" },
   reset: { minWidth: 44, minHeight: 44, alignItems: "center", justifyContent: "center" },
   option: { minHeight: 48, paddingVertical: 10, borderBottomWidth: 1, borderBottomColor: colors.borderSoft },
   section: { minHeight: 44, alignContent: "center" },

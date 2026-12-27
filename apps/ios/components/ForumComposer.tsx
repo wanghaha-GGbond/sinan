@@ -1,3 +1,4 @@
+import { comparisonStarter, type ComparisonKey } from "@sinan/shared/company-comparison"
 import { conversationTopic } from "@sinan/shared/forum-discovery"
 import { PhotoPicker } from "./PhotoPicker"
 import { useEffect, useRef, useState, type RefObject } from "react"
@@ -41,9 +42,9 @@ export function ForumReceipt({ status, reply, reveal }: {
   </View>
 }
 
-export function ForumComposer({ owner, post, company, topic, drafts, interrupted, published, begin, reveal, returnEditor, input }: {
+export function ForumComposer({ owner, post, company, topic, ask, drafts, interrupted, published, begin, reveal, returnEditor, input }: {
   owner: string; interrupted: ForumInterruption
-  post?: string; topic?: number; company: string; drafts: ForumDrafts; published: (status: ForumOutcome) => void; begin?: () => void
+  post?: string; topic?: number; ask?: ComparisonKey; company: string; drafts: ForumDrafts; published: (status: ForumOutcome) => void; begin?: () => void
   reveal: RevealForumField; returnEditor?: string; input?: RefObject<TextInput | null>
 }) {
   const S = useDirectoryStyles()
@@ -60,7 +61,8 @@ export function ForumComposer({ owner, post, company, topic, drafts, interrupted
   const restored = useRef(false)
   const [draft, setDraft] = useState<ForumDraft>(() => {
     const saved = drafts.get(key)
-    if (saved || topic === undefined) return saved ?? empty
+    if (saved) return saved
+    if (topic === undefined) return post ? empty : comparisonStarter(ask) ?? empty
     const { title, category } = conversationTopic(topic)
     return { ...empty, title, category }
   })

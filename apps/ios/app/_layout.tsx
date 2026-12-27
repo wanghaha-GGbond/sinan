@@ -65,6 +65,7 @@ function Navigation() {
       <Tabs.Screen name="index" options={{ title: "社区" }} />
       <Tabs.Screen name="search" options={{ title: "公司" }} />
       <Tabs.Screen name="me" options={{ title: "我的" }} />
+      <Tabs.Screen name="compare" options={{ title: "公司对比", href: null }} />
       <Tabs.Screen name="cbti" options={{ title: "工位人设", href: null }} />
     </Tabs>
   </TabNavigationGuard.Provider>

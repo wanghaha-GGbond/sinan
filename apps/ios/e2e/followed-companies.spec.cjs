@@ -55,6 +55,10 @@ async function offline(page) {
       if (following || pathname === "/api/forum/follows") {
         if (!state.owner || owner !== state.owner) state.errors.push("unverified owner: " + owner)
       } else if (owner) state.errors.push("owner on public request")
+      // The empty public feed mounts its first discovery page before switching tabs.
+      if (pathname === "/api/forum/explore" && method === "GET" && !url.search) {
+        return send({ json: { companies: [], nextCursor: null } })
+      }
       if (pathname === "/api/forum/posts" && method === "GET") {
         if (!following) return send({ json: feed() })
         return send(await state.posts(++state.discussions))

@@ -6,7 +6,7 @@ export function isPersonalArea(pathname: string) {
 
 export function mainNavigation(pathname: string) {
   const circle = /^\/company\/[^/]+\/colleagues(?:\/|$)/.test(pathname)
-  const company = !circle && ["/companies", "/company", "/search", "/submit", "/rate", "/rankings"].some(root => within(pathname, root))
+  const company = !circle && ["/companies", "/company", "/search", "/submit", "/rate", "/rankings", "/compare"].some(root => within(pathname, root))
   return [
     { href: "/community", label: "社区", active: circle || pathname === "/" || within(pathname, "/community") },
     { href: "/companies", label: "公司", active: company },

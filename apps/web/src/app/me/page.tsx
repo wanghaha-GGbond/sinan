@@ -33,7 +33,6 @@ import { SessionUnavailable } from "@/components/common/session-unavailable"
 import { Progress } from "@/components/ui/progress"
 import { Badge } from "@/components/ui/badge"
 import { useAuth } from "@/lib/auth-context"
-import { getFavoritedCompanyIds } from "@/lib/favorites-storage"
 import { formHeaders } from "@/lib/form-owner"
 import { getMeDashboard } from "@/lib/api/me"
 import { isMyReviewPage, myReviewPresentation, type MyReview } from "@sinan/shared"
@@ -68,12 +67,6 @@ type Badge = {
   unlocked: boolean
   progress?: number
   target?: number
-}
-
-type FavoriteCompany = {
-  companyId: string
-  companyName: string
-  createdAt: string
 }
 
 type VerificationSummary = {
@@ -119,7 +112,6 @@ type DashboardData = {
   badges: Badge[]
   myReviews: MyReview[]
   myReviewsNextCursor?: string | null
-  favoriteCompanies: FavoriteCompany[]
   verifications: VerificationSummary[]
   invites: InviteStats
 }
@@ -171,14 +163,9 @@ export default function MePage() {
   const dashboard = snapshot && snapshot.owner === authUser?.id ? snapshot.data : null
   const [dashboardLoading, setDashboardLoading] = useState(true)
   const [dashboardError, setDashboardError] = useState<string | null>(null)
-  const [hydrated, setHydrated] = useState(false)
-  const [extraFavoriteIds, setExtraFavoriteIds] = useState<string[]>([])
-
-  // Hydrate client-only state (localStorage) after mount
+  // Old mock bookmarks had no owner. Never attribute them to a signed-in account.
   useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    setExtraFavoriteIds(getFavoritedCompanyIds())
-    setHydrated(true)
+    try { localStorage.removeItem("sinan_favorite_companies") } catch { /* Storage may be disabled. */ }
   }, [])
 
   // Fetch dashboard data when auth user is available
@@ -315,19 +302,11 @@ export default function MePage() {
   const dailyTasks = dashboard.dailyTasks ?? DEFAULT_TASKS
   const badges = dashboard.badges ?? DEFAULT_BADGES
   const myReviews = dashboard.myReviews ?? []
-  const favoriteCompanies = dashboard.favoriteCompanies ?? []
   const verifications = dashboard.verifications ?? []
   const invites = dashboard.invites ?? { total: 0, used: 0, unused: [] }
 
   const displayName = dashboard.user?.displayName ?? authUser?.displayName ?? "指路人"
   const trustLevel = dashboard.user?.trustLevel ?? authUser?.trustLevel ?? 0
-
-  // Merge API favorites with localStorage favorites
-  const allFavoriteIds = new Set([
-    ...favoriteCompanies.map((f) => f.companyId),
-    ...extraFavoriteIds,
-  ])
-  const favoriteSet = allFavoriteIds
 
   return (
     <MeContent
@@ -338,10 +317,6 @@ export default function MePage() {
       myReviews={myReviews}
       myReviewsNextCursor={dashboard.myReviewsNextCursor ?? null}
       badges={badges}
-      favoriteCompanies={favoriteCompanies}
-      favoriteSet={favoriteSet}
-      hydrated={hydrated}
-      extraFavoriteIds={extraFavoriteIds}
       verifications={verifications}
       invites={invites}
       identity={{
@@ -369,10 +344,6 @@ type MeContentProps = {
   myReviews: MyReview[]
   myReviewsNextCursor: string | null
   badges: Badge[]
-  favoriteCompanies: FavoriteCompany[]
-  favoriteSet: Set<string>
-  hydrated: boolean
-  extraFavoriteIds?: string[]
   verifications?: VerificationSummary[]
   invites?: InviteStats
   identity: IdentityCardData
@@ -440,16 +411,11 @@ function MeContent({
   myReviews,
   myReviewsNextCursor,
   badges,
-  favoriteCompanies,
-  favoriteSet,
-  hydrated,
-  extraFavoriteIds = [],
   verifications = [],
   invites = { total: 0, used: 0, unused: [] },
   identity,
 }: MeContentProps) {
   const { user, logout, loggingOut, refresh } = useAuth()
-  const [favoritesOpen, setFavoritesOpen] = useState(false)
   const [badgesOpen, setBadgesOpen] = useState(false)
   const [copiedCode, setCopiedCode] = useState<string | null>(null)
   const [cardData, setCardData] = useState(identity)
@@ -553,6 +519,7 @@ function MeContent({
       <nav aria-label="我的社区" className="grid rounded-2xl border border-border bg-card p-1 sm:grid-cols-2">
         <Shortcut href="/me/notifications" label="消息与审核结果" icon={Bell} />
         <Shortcut href="/community?feed=mine" label="我的帖子" icon={MessageCircle} />
+        <Shortcut href="/me/following" label="我关注的公司" icon={Bookmark} />
         <Shortcut href="/community?feed=following" label="关注的公司动态" icon={Building2} />
         {dialogueEnabled({ NEXT_PUBLIC_DIALOGUE_ENABLED: process.env.NEXT_PUBLIC_DIALOGUE_ENABLED }) ? <Shortcut href="/me/dialogues" label="我的对话报名" icon={Ticket} /> : null}
         {pointsEnabled() ? <Shortcut href="/me/points" label="积分与任务" icon={Award} /> : null}
@@ -760,70 +727,6 @@ function MeContent({
             ) : null}
           </div>
         )}
-      </section>
-
-      {/* My favorites — localStorage hybrid (API favoriteCompanies service not yet implemented).
-          Distilled: collapsed by default since most visitors come here for the dashboard,
-          not to re-scan their saved companies. Tap to expand. */}
-      <section className="border-t border-border py-2">
-        <button
-          type="button"
-          className="flex min-h-11 w-full items-center justify-between text-left"
-          onClick={() => setFavoritesOpen((v) => !v)}
-          aria-expanded={favoritesOpen}
-          aria-controls="me-my-favorites"
-          data-testid="me-toggle-favorites"
-        >
-          <h2 className="text-base font-semibold text-foreground">我的收藏</h2>
-          <span className="flex items-center gap-2 text-xs text-muted-foreground" data-testid="me-favorites-count">
-            共 {favoriteSet.size} 家公司
-            <ChevronRight
-              className={`size-3.5 transition-transform ${favoritesOpen ? "rotate-90" : ""}`}
-            />
-          </span>
-        </button>
-        {favoritesOpen ? (
-          <div id="me-my-favorites" className="mt-4">
-            {favoriteSet.size === 0 && hydrated ? (
-              <WebEmptyState
-                title="还没有收藏公司"
-                action={
-                  <WebButton asChild variant="secondary" size="sm">
-                    <Link href="/search">去发现公司</Link>
-                  </WebButton>
-                }
-              />
-            ) : (
-              <div className="grid gap-3 sm:grid-cols-2" data-testid="me-my-favorites">
-                {favoriteCompanies.map((fav) => (
-                  <Link
-                    key={fav.companyId}
-                    href={`/company/${fav.companyId}`}
-                    className="flex items-center justify-between gap-3 rounded-2xl border border-border/60 bg-card p-4 transition hover:border-primary/50 hover:bg-muted-hover"
-                  >
-                    <div className="min-w-0">
-                      <p className="truncate text-sm font-semibold text-foreground">{fav.companyName}</p>
-                      <p className="mt-1 text-xs text-muted-foreground">已收藏公司</p>
-                    </div>
-                    <div className="flex shrink-0 items-center gap-1 text-primary">
-                      <Bookmark className="size-4 fill-current" />
-                    </div>
-                  </Link>
-                ))}
-                {extraFavoriteIds
-                  .filter((id) => !favoriteCompanies.some((f) => f.companyId === id))
-                  .map((id) => (
-                    <div key={id} className="flex items-center justify-between gap-3 rounded-2xl border border-border/60 bg-card p-4">
-                      <p className="truncate text-sm font-semibold text-foreground">{id}</p>
-                      <div className="flex shrink-0 items-center gap-1 text-primary">
-                        <Bookmark className="size-4 fill-current" />
-                      </div>
-                    </div>
-                  ))}
-              </div>
-            )}
-          </div>
-        ) : null}
       </section>
 
       {/* Badges — also distilled (collapsed by default, summary count visible). */}

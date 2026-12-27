@@ -1,4 +1,6 @@
+import { isComparisonResponse, type ComparisonSelection } from "@sinan/shared/company-comparison"
 import { isDiscoveryPage, type DiscoveryPage } from "@sinan/shared/forum-discovery"
+import { isComparisonChoices } from "@sinan/shared/company-comparison"
 import * as SecureStore from "expo-secure-store"
 import AsyncStorage from "@react-native-async-storage/async-storage"
 import { Platform } from "react-native"
@@ -285,9 +287,17 @@ export async function searchCompanies(query = "") {
   return result.companies
 }
 
-export async function getCompany(companyId: string) {
-  const result = await request(`/api/companies/${encodeURIComponent(companyId)}`, {}, isCompanyDetailApiResponse)
+export async function getCompany(companyId: string, view?: "compare") {
+  const suffix = view === "compare" ? "?view=compare" : ""
+  const result = await request(`/api/companies/${encodeURIComponent(companyId)}${suffix}`, {}, isCompanyDetailApiResponse)
   return result.company
+}
+
+export async function searchComparisonCompanies(query: string) {
+  const params = new URLSearchParams({ picker: "1" })
+  if (query.trim()) params.set("q", query.trim())
+  const result = await request(`/api/companies/search?${params}`, {}, isComparisonChoices)
+  return result.companies.filter(item => item.reviewStatus === undefined || item.reviewStatus === "reviewable")
 }
 
 // Bind each response object to the exact session that read it. Weak keys
@@ -618,4 +628,21 @@ export async function writeColleagues(id: string, owner: string, data: import("@
   const token = await verifiedToken(owner)
   return inSession(token, () => request<{ done: string }>("/api/workplaces/" + encodeURIComponent(id),
     { method: "POST", headers: { "X-Sinan-Form-Owner": encodeURIComponent(owner) }, body: JSON.stringify(data) }, undefined, token))
+}
+
+export async function getComparisonMember() {
+  const token = await getToken()
+  if (!token) return null
+  return inSession(token, () => readSession(token))
+}
+
+export async function savedComparisonRequest(owner: string, desired?: ComparisonSelection | null) {
+  const path = "/api/me/comparison"
+  if (desired === undefined) return privateRead(path, owner, isComparisonResponse)
+  const token = await verifiedToken(owner)
+  return inSession(token, () => request(path, {
+    method: desired === null ? "DELETE" : "PUT",
+    headers: { "X-Sinan-Form-Owner": encodeURIComponent(owner) },
+    body: desired === null ? undefined : JSON.stringify(desired),
+  }, isComparisonResponse, token))
 }

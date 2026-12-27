@@ -62,7 +62,7 @@ function MainNav() {
   return (
     <WebNav
       links={isAuthRoute ? [] : mainNavigation(pathname)}
-      showSearch={!isAuthRoute && !['/', '/community', '/companies', '/search'].includes(pathname)}
+      showSearch={!isAuthRoute && !['/', '/community', '/companies', '/compare', '/search'].includes(pathname)}
       rightSlot={
         <>
           <ThemeToggle />
