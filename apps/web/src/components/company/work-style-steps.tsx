@@ -7,12 +7,12 @@ import type { Rating } from "./rating-summary"
 
 export function PersonalStyle({ value }: { value: WorkStyle }) {
   const { code, title, summary } = describeWorkStyle(value)
-  return <div className="mt-3 rounded-2xl bg-[var(--orbit-soft)] p-4" data-testid="personal-work-style">
+  return <div className="mt-3 rounded-xl bg-[var(--orbit-soft)] p-4" data-testid="personal-work-style">
     <div className="flex items-center gap-2 text-sm font-semibold text-[var(--orbit)]">
       <Compass aria-hidden className="size-4" />你感受到的工作风格
     </div>
     <p className="mt-1 flex flex-wrap items-baseline gap-x-2 font-semibold">
-      <strong className="text-2xl font-extrabold tracking-wide">{code}</strong>{title}
+      <strong className="text-xl font-semibold tracking-wide">{code}</strong>{title}
     </p>
     <p className="mt-1 text-sm leading-6">{summary}</p>
     <p className="mt-2 text-xs leading-5 text-muted-foreground">仅反映你的感受，公司 MBTI 由多人回答汇总。</p>
@@ -47,7 +47,7 @@ export function WorkStyleSteps({ form, previous, update, error }: Props) {
 
   return <section className="mt-4 scroll-mt-20 border-t border-border pt-4" id="work-style" data-rating="workStyle" aria-labelledby="work-style-title">
     <div className="flex flex-wrap items-center justify-between gap-x-2">
-      <h3 id="work-style-title" className="text-lg font-bold">公司 MBTI</h3>
+      <h3 id="work-style-title" className="text-base font-semibold">公司 MBTI</h3>
       <span className="text-[13px] text-muted-foreground">第 7–10 题 · 选答</span>
     </div>
     {skipStyle || removing ? <>
@@ -78,10 +78,10 @@ export function WorkStyleSteps({ form, previous, update, error }: Props) {
           {question.choices.map(choice => {
             const selected = workStyle?.[question.key] === choice.value
             return <button key={choice.value} type="button" aria-pressed={selected}
-              className="flex min-h-16 items-center justify-between gap-2 rounded-2xl border border-border p-3 text-left hover:bg-muted aria-pressed:border-[var(--orbit)] aria-pressed:bg-[var(--orbit-soft)]"
+              className="flex min-h-16 items-center justify-between gap-2 rounded-xl border border-border p-3 text-left hover:bg-muted aria-pressed:border-[var(--orbit)] aria-pressed:bg-[var(--orbit-soft)]"
               onClick={() => change({ ...workStyle, [question.key]: choice.value })}>
               <span>
-                <span className="block font-semibold">{choice.label}</span>
+                <span className="block text-[15px] font-semibold">{choice.label}</span>
                 <span className="mt-1 block text-[13px] leading-5 text-muted-foreground">{choice.description}</span>
               </span>
               {selected ? <Check aria-hidden className="size-5 shrink-0 text-[var(--orbit)]" />

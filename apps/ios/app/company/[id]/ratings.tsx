@@ -6,7 +6,7 @@ import { isWorkStyle, workStyleQuestions, type WorkStyle } from "@sinan/shared"
 import { WorkStyleStep } from "../../../components/WorkStyleStep"
 import { authReturnParams } from "../../../lib/navigation"
 import { themed, useColors } from "../../../components/Appearance"
-import { RatingStar } from "../../../components/CompanyMedals"
+import { CompanyTitle } from "../../../components/CompanyTitle"
 import { CompanyMark } from "../../../components/CompanyMark"
 import { SolidTopbar } from "../../../components/SinanPrimitives"
 import { Action, useDirectoryStyles } from "../../../components/DirectoryUI"
@@ -58,11 +58,10 @@ function Stars({ label, value, onChange, disabled, overall }: { overall?: boolea
   return <View style={{ flexDirection: "row" }}>
     {[1,2,3,4,5].map(n => <Pressable key={n} accessibilityRole="button" accessibilityLabel={label + " " + n + " 星"}
       disabled={disabled} aria-pressed={value === n} accessibilityState={{ selected: value === n, disabled }} onPress={() => onChange(n)}
-      style={({ pressed }) => ({ width: overall ? 50 : 44, height: overall ? 50 : 44, justifyContent: "center", alignItems: "center",
+      style={({ pressed }) => ({ width: overall ? 48 : 44, height: 44, justifyContent: "center", alignItems: "center",
         opacity: pressed ? 0.7 : 1, transform: [{ scale: pressed ? 0.9 : 1 }] })}>
-      {overall ? <RatingStar selected={n <= value} /> :
-        <Star accessible={false} size={25} strokeWidth={1.6}
-          color={n <= value ? "#DE9717" : colors.mutedLight} fill={n <= value ? "#FFC43E" : "none"} />}
+      <Star accessible={false} size={overall ? 28 : 21} strokeWidth={1.6}
+        color={n <= value ? colors.gold : colors.mutedLight} fill={n <= value ? colors.gold : "none"} />
     </Pressable>)}
   </View>
 }
@@ -310,7 +309,7 @@ function Editor({ id, workplace, initialRole, culture }: {
     <SolidTopbar title="公司评分" back right={workplaceAction} />
     {/* Start each result and edit at the top, independent of the previous
         screen's scroll offset or an in-progress drag on the submit button. */}
-    <ScrollView key={stage === "saved" ? "receipt" : "form"} ref={scroll} contentContainerStyle={[S.body, { gap: 13 }]}
+    <ScrollView key={stage === "saved" ? "receipt" : "form"} ref={scroll} contentContainerStyle={[S.body, { gap: 12 }]}
       onContentSizeChange={() => {
         if (error) scroll.current?.scrollToEnd({ animated: false })
         else if (stage === "edit" && jumpToCulture.current && targets.current.has("工作风格")) {
@@ -319,11 +318,11 @@ function Editor({ id, workplace, initialRole, culture }: {
         }
       }}>
         {stage !== "saved" && <View style={R.company}>
-          <CompanyMark id={id} name={name} size={40} />
+          <CompanyMark id={id} name={name} size={36} />
           <View style={R.grow}>
-            <Text accessibilityRole="header" style={R.companyName}>{name}</Text>
+            <CompanyTitle name={name} score={data.summary.stars} heading />
             <Text style={S.meta}>{data.summary.stars == null ? "暂无评分" :
-              `★ ${data.summary.stars.toFixed(1)} / 5  ·  ${data.summary.count} 份评分${process.env.EXPO_PUBLIC_DEMO_RATINGS === "true" ? "（含示例）" : ""}`}</Text>
+              `${data.summary.count} 份评分${process.env.EXPO_PUBLIC_DEMO_RATINGS === "true" ? "（含示例）" : ""}`}</Text>
           </View>
         </View>}
         {stage === "saved" ? <RatingReceipt name={name} data={data}
@@ -334,39 +333,46 @@ function Editor({ id, workplace, initialRole, culture }: {
           <Action label={busy ? "正在核验账号…" : "恢复草稿"} disabled={busy} active onPress={restore} />
           <Action label="放弃草稿" disabled={busy} onPress={discard} />
         </View> : <>
-          {!account && <View style={[S.row, R.guest]}>
-            <Text style={[S.meta, R.grow]}>先选星级，登录后确认提交。</Text>
-            <Action label="登录后打分" active onPress={login} />
+          {!account && <View style={S.row}>
+            <Text style={[S.meta, R.grow]}>可以先打分，登录后再提交。</Text>
+            <Pressable accessibilityRole="button" onPress={login} style={({ pressed }) => [R.login, pressed && { opacity: 0.6 }]}>
+              <Text style={R.count}>登录后打分</Text>
+            </Pressable>
           </View>}
           <View style={[S.row, R.progress]}>
-            <Text style={S.name}>{data.mine ? "修改我的打分" : "给我的公司打分"}</Text>
+            <Text style={R.title}>{data.mine ? "修改我的打分" : "给我的公司打分"}</Text>
             <Text accessibilityLiveRegion="polite" style={R.count}>已答 {completed.filter(Boolean).length} / 10 题</Text>
           </View>
           <View style={[S.row, { gap: 4 }]} accessibilityRole="progressbar" accessibilityLabel="打分进度"
             accessibilityValue={{ min: 0, max: 10, now: completed.filter(Boolean).length }}>
-            {completed.map((chosen, i) => <View key={i} style={[R.progressBar, chosen && R.chosen]} />)}
+            {completed.map((chosen, i) => <View key={i} style={[R.progressBar, i === 6 && { marginLeft: 4 }, chosen && R.chosen]} />)}
           </View>
-          <Text style={S.meta}>6 道星评，4 道工作风格选答。身份单独选择。</Text>
+          <Text style={S.meta}>6 项星评 · 4 道工作风格选答</Text>
           {workplace && <Text style={R.count}>打分与任职认证分开处理，不影响审核结果。</Text>}
-          <View ref={anchor("身份")} collapsable={false} style={[S.row, { flexWrap: "wrap" }]}>
-            {roles.map(([key, label]) => <Action key={key} disabled={busy} label={label} wide active={role === key}
-              accessibilityState={{ selected: role === key }} onPress={() => change({ role: key })} />)}
+          <View ref={anchor("身份")} collapsable={false} style={R.roles}>
+            {roles.map(([key, label]) => <Pressable key={key} accessibilityRole="button" disabled={busy}
+              aria-pressed={role === key} accessibilityState={{ selected: role === key, disabled: busy }}
+              onPress={() => change({ role: key })}
+              style={({ pressed }) => [R.role, role === key && R.selected, (pressed || busy) && { opacity: 0.65 }]}>
+              <Text style={[R.roleText, role === key && R.selectedText]}>{label}</Text>
+            </Pressable>)}
           </View>
           <View ref={anchor("总体评分")} collapsable={false} style={R.overall}>
-            <Text style={R.question}>1 · 总体评分</Text>
-            <Text style={S.text}>回顾这段经历，你会打几星？</Text>
+            <Text style={R.label}><Text style={R.index}>01  </Text>总体评分</Text>
             <Stars disabled={busy} label="总体评分" value={stars} onChange={n => change({ stars: n })} overall />
-            <View style={S.row}>
-              {stars > 0 && <Text style={R.starValue}>{stars}<Text style={S.meta}> / 5</Text></Text>}
-              <Text accessibilityLiveRegion="polite" style={stars ? R.count : S.meta}>{feeling[stars]}</Text>
-            </View>
+            <Text accessibilityLiveRegion="polite" style={stars ? R.value : S.meta}>
+              {stars > 0 ? stars + " 星 · " : ""}{feeling[stars]}
+            </Text>
           </View>
           {metrics.map(([key, label], index) => <View key={key} ref={anchor(label)} collapsable={false} style={R.dimension}>
-            <View style={{ flexGrow: 1, flexBasis: 148, minWidth: 0 }}>
-              <Text style={R.label}>{index + 2} · {label}{scores[key] ? `  ${scores[key]} 星` : ""}</Text>
-              <Text style={S.text}>{prompts[key]}</Text>
+            <View style={{ flexGrow: 1, flexBasis: 200, minWidth: 0, gap: 3 }}>
+              <Text style={R.label}><Text style={R.index}>0{index + 2}  </Text>{label}</Text>
+              <Text style={R.prompt}>{prompts[key]}</Text>
             </View>
-            <Stars disabled={busy} label={label} value={scores[key]} onChange={n => change({ scores: { ...scores, [key]: n } })} />
+            <View style={[S.row, { flexGrow: 1, flexWrap: "wrap" }]}>
+              <Stars disabled={busy} label={label} value={scores[key]} onChange={n => change({ scores: { ...scores, [key]: n } })} />
+              <Text accessibilityLiveRegion="polite" style={R.value}>{scores[key] ? scores[key] + " 星" : ""}</Text>
+            </View>
           </View>)}
           <Text accessibilityLiveRegion="polite" style={R.count}>必填身份与星评 · 已选 {7 - pending.length} / 7</Text>
           <View ref={anchor("工作风格")} collapsable={false}>
@@ -392,18 +398,23 @@ function Editor({ id, workplace, initialRole, culture }: {
 const useStyles = themed(colors => StyleSheet.create({
   grow: { flex: 1, minWidth: 0 },
   company: { flexDirection: "row", alignItems: "center", gap: 11 },
-  companyName: { fontSize: 22, lineHeight: 29, fontWeight: "800", color: colors.ink },
-  guest: { backgroundColor: colors.card, borderColor: colors.borderSoft, borderWidth: 1, paddingLeft: 14, padding: 6, borderRadius: 16 },
+  login: { minHeight: 44, justifyContent: "center", paddingHorizontal: 4 },
+  title: { color: colors.ink, fontSize: 17, lineHeight: 24, fontWeight: "600" },
   progress: { flexWrap: "wrap", rowGap: 2 },
-  progressBar: { height: 4, flex: 1, backgroundColor: colors.border, borderRadius: 3 },
+  progressBar: { height: 3, flex: 1, backgroundColor: colors.border, borderRadius: 2 },
   chosen: { backgroundColor: colors.orbit },
   count: { color: colors.orbit, fontWeight: "600", fontSize: 13, lineHeight: 19 },
-  starValue: { fontWeight: "800", fontSize: 22, color: colors.ink },
-  overall: { alignItems: "center", gap: 5, paddingVertical: 16, backgroundColor: colors.card,
-    borderWidth: 1, borderColor: colors.borderSoft, borderRadius: 18 },
-  dimension: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap",
-    columnGap: 12, rowGap: 2, paddingBottom: 8, borderBottomColor: colors.borderSoft, borderBottomWidth: 1 },
-  question: { color: colors.ink, fontSize: 19, lineHeight: 26, fontWeight: "800" },
-  label: { color: colors.ink, fontSize: 17, lineHeight: 24, fontWeight: "700" },
+  roles: { flexDirection: "row", borderRadius: 12, padding: 3, backgroundColor: colors.surfaceHover },
+  role: { flex: 1, minHeight: 44, justifyContent: "center", alignItems: "center", borderRadius: 9, paddingVertical: 4 },
+  roleText: { fontSize: 14, lineHeight: 20, color: colors.textSecondary, textAlign: "center" },
+  selected: { backgroundColor: colors.orbitSoft },
+  selectedText: { color: colors.orbit, fontWeight: "600" },
+  overall: { alignItems: "center", gap: 4, paddingVertical: 12, backgroundColor: colors.card, borderRadius: 12 },
+  value: { color: colors.inkSoft, fontSize: 13, lineHeight: 19, fontWeight: "600", fontVariant: ["tabular-nums"] },
+  dimension: { flexDirection: "row", alignItems: "center", flexWrap: "wrap",
+    columnGap: 24, rowGap: 2, paddingBottom: 8, borderBottomColor: colors.borderSoft, borderBottomWidth: 1 },
+  label: { color: colors.ink, fontSize: 15, lineHeight: 22, fontWeight: "600" },
+  index: { color: colors.muted, fontSize: 13, fontWeight: "500", fontVariant: ["tabular-nums"] },
+  prompt: { color: colors.textSecondary, fontSize: 14, lineHeight: 21 },
   missing: { minHeight: 44, paddingHorizontal: 12, paddingVertical: 8, backgroundColor: colors.orbitSoft, borderRadius: 14 },
 }))

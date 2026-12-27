@@ -347,8 +347,8 @@ function ForumPostCard({ post, href, topicHref, embedded, reopened, remember }: 
     </Link>
     {post.hasPhoto && <PostPhoto id={post.id} />}
     {post.status === "visible" && !reading && post.latestReply && <button type="button" onClick={() => setReading(true)}
-      className="mt-3 min-h-11 w-full rounded-xl bg-muted px-3 py-2.5 text-left text-sm leading-6 text-muted-foreground hover:text-foreground">
-      <span className="line-clamp-2"><strong className="mr-2 text-[var(--orbit)]">最新回复</strong>{post.latestReply}</span>
+      className="mt-2 min-h-11 w-full border-l-2 border-border py-1 pl-2.5 text-left text-sm leading-[21px] text-muted-foreground hover:text-foreground">
+      <span className="line-clamp-2"><strong className="mr-2 font-medium text-[var(--orbit)]">最新回复</strong>{post.latestReply}</span>
     </button>}
     {post.status === "visible"
       ? <ForumActions postId={post.id} usefulCount={post.usefulCount} isUseful={post.isUseful}>

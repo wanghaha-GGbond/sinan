@@ -645,7 +645,7 @@ export function CommunityFeed({ companyId, name, initialView, compose, topic, re
               setView(key)
               refreshFeed()
             }}>
-            <Text style={{ fontSize: 16, color: active ? colors.orbit : colors.muted, fontWeight: active ? "700" : "500" }}>{labels[key]}</Text>
+            <Text style={{ fontSize: 15, color: active ? colors.orbit : colors.muted, fontWeight: active ? "600" : "500" }}>{labels[key]}</Text>
           </Pressable>
         })}
         <Pressable accessibilityRole="button" accessibilityLabel="刷新讨论" disabled={busy || checking}

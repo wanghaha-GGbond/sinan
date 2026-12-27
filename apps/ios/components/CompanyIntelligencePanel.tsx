@@ -1,14 +1,14 @@
 import { useCallback, useState } from "react"
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native"
 import { Link, router, useFocusEffect } from "expo-router"
-import { ChevronDown, ChevronRight, ShieldCheck, Star } from "lucide-react-native"
+import { ChevronDown, ChevronRight, MessageCircle, PenLine, ShieldCheck } from "lucide-react-native"
 
 import { companyRating, type CompanyListItem } from "../lib/api"
 import { RADIUS } from "../theme"
 import { themed, useColors } from "./Appearance"
 import { SolidButton } from "./SolidButton"
-import { SolidCard } from "./SolidCard"
-import { CompanyCulture } from "./CompanyCulture"
+import { CompanyTitle, isCompanyScore } from "./CompanyTitle"
+import { CompanyCulture, CultureBadge } from "./CompanyCulture"
 import { CompanyMark } from "./CompanyMark"
 import { ratingMetrics } from "./RatingReceipt"
 
@@ -98,48 +98,43 @@ export function CompanyIntelligencePanel({ company }: { company: CompanyListItem
   const colors = useColors()
   const name = company.shortName || company.name
   const count = company.ratingCount ?? 0
-  const score = count > 0 && typeof company.employeeStars === "number" && company.employeeStars >= 0 && company.employeeStars <= 5
+  const score = count > 0 && isCompanyScore(company.employeeStars)
     ? company.employeeStars : null
   return <>
-    <SolidCard variant="elevated" style={S.panel}>
+    <View style={S.panel}>
       <View style={S.identity}>
-        <CompanyMark id={company.id} name={name} size={48} />
+        <CompanyMark id={company.id} name={name} size={42} />
         <View style={S.company}>
-          <Text accessibilityRole="header" style={S.title}>{name}</Text>
-          <Text style={S.meta}>{[company.industry, company.city, company.size].filter(Boolean).join(" · ")}</Text>
+          <CompanyTitle name={name} score={score} heading />
+          <View style={S.metadata}>
+            <CultureBadge company={company} />
+            <Text style={S.meta}>{score === null ? "暂无员工评分" : count + " 份评分"}
+              {process.env.EXPO_PUBLIC_DEMO_RATINGS === "true" && (score !== null || !!company.cbti) && "（含示例）"}</Text>
+          </View>
+          <Text style={S.meta}>{[company.city, company.industry, company.size].filter(Boolean).join(" · ")}</Text>
         </View>
       </View>
-      {score === null ? <Text style={S.label}>暂无员工评分</Text> :
-        <View style={S.rating}>
-          <View style={S.score}>
-            <Text style={S.number}>{score.toFixed(1)}</Text>
-            <Text style={S.meta}>/ 5</Text>
-          </View>
-          <View style={S.scoreMeta}>
-            <View style={S.stars} aria-hidden accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-              {[0, 1, 2, 3, 4].map(i => <View key={i}>
-                <Star size={17} color={colors.border} fill={colors.border} />
-                <View style={[S.clip, { width: Math.max(0, Math.min(1, score - i)) * 17 }]}>
-                  <Star size={17} color={colors.gold} fill={colors.gold} />
-                </View>
-              </View>)}
-            </View>
-            <Text style={S.meta}>{count} 份评分{process.env.EXPO_PUBLIC_DEMO_RATINGS === "true" && "（含示例）"}</Text>
-          </View>
-        </View>}
       <View style={S.actions}>
-        <SolidButton title="给公司打分" testID="company-rate" style={S.action}
-          onPress={() => router.push(`/company/${company.id}/ratings`)} />
-        <SolidButton title="公司社区" testID="company-community" variant="secondary" style={S.action}
-          onPress={() => router.push({ pathname: "/company/[id]/community", params: { id: company.id, name } })} />
+        <Pressable accessibilityRole="button" accessibilityLabel="给公司打分" testID="company-rate"
+          style={({ pressed }) => [S.action, S.rate, pressed && { opacity: 0.7 }]}
+          onPress={() => router.push(`/company/${company.id}/ratings`)}>
+          <PenLine color={colors.orbit} size={15} accessible={false} />
+          <Text style={[S.actionText, { color: colors.orbit }]}>给公司打分</Text>
+        </Pressable>
+        <Pressable accessibilityRole="button" accessibilityLabel="公司社区" testID="company-community"
+          style={({ pressed }) => [S.action, pressed && { opacity: 0.7 }]}
+          onPress={() => router.push({ pathname: "/company/[id]/community", params: { id: company.id, name } })}>
+          <MessageCircle color={colors.textSecondary} size={15} accessible={false} />
+          <Text style={S.actionText}>公司社区</Text>
+        </Pressable>
       </View>
       <CompanyCulture company={company} />
       {score !== null && <RatingBreakdown key={company.id} id={company.id} summary={company.ratingBreakdown} />}
-    </SolidCard>
+    </View>
     <Link push asChild href={{ pathname: "/company/[id]/colleagues", params: { id: company.id } }}>
       <Pressable accessibilityRole="link" accessibilityLabel={name + "同事圈，认证现任或曾任经历后加入"}>
         {({ pressed }) => <View style={[S.circle, pressed && { opacity: 0.7 }]}>
-          <ShieldCheck color={colors.orbit} size={24} accessible={false} />
+          <ShieldCheck color={colors.orbit} size={20} accessible={false} />
           <View style={S.company}>
             <Text style={S.circleLabel}>同事圈</Text>
             <Text style={S.caption}>认证现任或曾任经历后加入</Text>
@@ -153,35 +148,33 @@ export function CompanyIntelligencePanel({ company }: { company: CompanyListItem
 }
 
 const useStyles = themed(colors => StyleSheet.create({
-  panel: { padding: 16, gap: 14, borderRadius: RADIUS.xl },
-  identity: { flexDirection: "row", alignItems: "center", gap: 12 },
+  panel: { gap: 8 },
+  identity: { flexDirection: "row", alignItems: "center", gap: 12, paddingBottom: 4 },
   company: { flex: 1, minWidth: 0, gap: 2 },
-  title: { fontSize: 26, lineHeight: 34, fontWeight: "800", color: colors.ink },
-  meta: { maxWidth: "100%", fontSize: 13, lineHeight: 20, color: colors.muted },
-  rating: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: 14, rowGap: 4 },
-  score: { flexDirection: "row", alignItems: "baseline", gap: 5 },
-  scoreMeta: { gap: 2 },
-  stars: { flexDirection: "row", gap: 3 },
-  clip: { position: "absolute", left: 0, top: 0, overflow: "hidden" },
-  number: { fontSize: 40, lineHeight: 47, fontWeight: "800", color: colors.ink, fontVariant: ["tabular-nums"] },
+  metadata: { flexDirection: "row", alignItems: "center", flexWrap: "wrap", columnGap: 10, rowGap: 1 },
+  meta: { maxWidth: "100%", fontSize: 12, lineHeight: 18, color: colors.muted },
   actions: { flexDirection: "row", flexWrap: "wrap", gap: 10 },
-  action: { flexGrow: 1, flexBasis: 112, paddingHorizontal: 10 },
-  breakdown: { borderTopWidth: 1, borderColor: colors.borderSoft, paddingTop: 14, gap: 10 },
-  row: { flexDirection: "row", alignItems: "center", gap: 12 },
-  label: { color: colors.ink, fontSize: 16, fontWeight: "700", lineHeight: 23 },
-  axis: { minWidth: 76, fontSize: 14, color: colors.textSecondary, lineHeight: 19 },
-  track: { flex: 1, backgroundColor: colors.surfaceHover, height: 6, borderRadius: RADIUS.sm },
-  fill: { height: 6, borderRadius: RADIUS.sm, backgroundColor: colors.orbit },
-  circle: { flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 14, paddingVertical: 12, borderRadius: 16, backgroundColor: colors.orbitSoft },
-  circleLabel: { fontSize: 16, lineHeight: 22, fontWeight: "700", color: colors.orbit },
-  caption: { color: colors.textSecondary, fontSize: 13, lineHeight: 19 },
-  value: { textAlign: "right", color: colors.ink, fontSize: 14, fontWeight: "700", fontVariant: ["tabular-nums"] },
-  profile: { paddingHorizontal: 2, gap: 10 },
-  heading: { fontSize: 18, fontWeight: "800", color: colors.ink },
-  fact: { color: colors.muted, fontSize: 14, lineHeight: 21, minWidth: 64 },
-  link: { color: colors.orbit, fontSize: 14, fontWeight: "600" },
+  action: { flexGrow: 1, flexBasis: 112, paddingHorizontal: 10, minHeight: 44, flexDirection: "row",
+    alignItems: "center", justifyContent: "center", gap: 6 },
+  rate: { backgroundColor: colors.orbitSoft, borderRadius: RADIUS.md },
+  actionText: { flexShrink: 1, color: colors.textSecondary, fontSize: 13, lineHeight: 19, fontWeight: "600" },
+  breakdown: { borderTopWidth: StyleSheet.hairlineWidth, borderColor: colors.borderSoft, paddingTop: 12, gap: 8 },
+  row: { flexDirection: "row", alignItems: "center", gap: 10 },
+  label: { color: colors.ink, fontSize: 15, fontWeight: "600", lineHeight: 21 },
+  axis: { minWidth: 68, fontSize: 13, color: colors.textSecondary, lineHeight: 19 },
+  track: { flex: 1, backgroundColor: colors.surfaceHover, height: 4, borderRadius: RADIUS.sm },
+  fill: { height: 4, borderRadius: RADIUS.sm, backgroundColor: colors.orbit },
+  circle: { flexDirection: "row", alignItems: "center", gap: 10, minHeight: 54, paddingVertical: 10,
+    borderTopWidth: StyleSheet.hairlineWidth, borderBottomWidth: StyleSheet.hairlineWidth, borderColor: colors.borderSoft },
+  circleLabel: { fontSize: 15, lineHeight: 21, fontWeight: "600", color: colors.ink },
+  caption: { color: colors.muted, fontSize: 12, lineHeight: 18 },
+  value: { textAlign: "right", color: colors.ink, fontSize: 13, fontWeight: "600", fontVariant: ["tabular-nums"] },
+  profile: { gap: 8 },
+  heading: { fontSize: 15, fontWeight: "600", color: colors.ink },
+  fact: { color: colors.muted, fontSize: 13, lineHeight: 19, minWidth: 64 },
+  link: { color: colors.orbit, fontSize: 13, fontWeight: "500" },
   expand: { minHeight: 44, minWidth: 48, gap: 4, flexDirection: "row", alignItems: "center" },
-  description: { color: colors.textSecondary, fontSize: 15, lineHeight: 23 },
+  description: { color: colors.textSecondary, fontSize: 13, lineHeight: 20 },
   tags: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
-  tag: { maxWidth: "100%", color: colors.riskForeground, backgroundColor: colors.riskSoft, borderRadius: RADIUS.md, paddingHorizontal: 10, paddingVertical: 6, fontSize: 12, fontWeight: "600" },
+  tag: { maxWidth: "100%", color: colors.riskForeground, fontSize: 12, fontWeight: "500" },
 }))

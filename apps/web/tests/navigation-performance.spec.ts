@@ -12,23 +12,30 @@ async function isolateApis(page: Page) {
   await page.route("**/api/forum/posts?**", route => route.fulfill({ json: { posts: [], nextCursor: null } }))
 }
 
-test("discovery reuses its catalog and the directory requests one bounded page", async ({ page }) => {
+test("discovery, the directory and suggestions share the first page without fetching the full catalog", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 })
   await isolateApis(page)
   const requests: URLSearchParams[] = []
-  await page.route("**/api/companies/search**", (route) => {
-    requests.push(new URL(route.request().url()).searchParams)
-    return fulfillCompanySearch(route, { json: { companies: catalog } })
+  // A development StrictMode remount aborts the first fetch. Count only
+  // completed downloads, including any duplicate that actually transferred.
+  page.on("requestfinished", request => {
+    const url = new URL(request.url())
+    if (url.pathname === "/api/companies/search") requests.push(url.searchParams)
   })
+  await page.route("**/api/companies/search**", route => fulfillCompanySearch(route, { json: { companies: catalog } }))
   await page.goto("/")
   await expect(page.getByRole("heading", { name: "社区", exact: true })).toBeVisible()
   await expect(page.getByRole("region", { name: "星球探索" }).getByRole("link", { name: "进入测试公司甲公司论坛" })).toBeVisible()
   await page.getByRole("navigation", { name: "社区板块" }).getByRole("link", { name: "找公司", exact: true }).click()
   await expect(page.getByRole("heading", { name: "测试公司甲" })).toBeVisible()
+  await expect.poll(() => requests.filter(p => p.get("page") === "1").map(p => p.get("sort")).sort()).toEqual(["recent", "reviews"])
 
   await page.getByTestId("home-recommend-feed").getByRole("link", { name: "全部公司", exact: true }).click()
   await expect(page.getByTestId("company-directory")).toBeVisible()
   await expect(page.getByRole("heading", { name: "测试公司甲" })).toBeVisible()
-  expect(requests.map(p => [p.get("picker"), p.get("catalog"), p.get("page")])).toEqual([["1", null, null], [null, "1", null], [null, null, "1"]])
+  expect(requests.some(p => p.has("catalog"))).toBe(false)
+  expect(requests.filter(p => p.has("picker"))).toHaveLength(1)
+  expect(requests).toHaveLength(3)
 
   await page.getByRole("link", { name: "返回在场首页" }).click()
   await page.getByRole("navigation", { name: "社区板块" }).getByRole("link", { name: "找公司", exact: true }).click()

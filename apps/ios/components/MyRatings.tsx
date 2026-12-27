@@ -82,10 +82,15 @@ function RatingPages({ requested, onMore, onOpen, onLoaded, owner, onAccountChan
         <Pressable accessibilityRole="link" onPress={onOpen}>
           {({ pressed }) => <View style={[S.row, { minHeight: 56, opacity: pressed ? 0.65 : 1 }]}>
             <View style={{ flex: 1 }}>
-              <Text style={S.emphasis} numberOfLines={1}>{item.companyName}</Text>
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 7 }}>
+                <Text style={[S.emphasis, { flexShrink: 1 }]} numberOfLines={1}>{item.companyName}</Text>
+                <View style={{ flexDirection: "row", alignItems: "center", gap: 3 }}>
+                  <Star size={13} fill={colors.gold} color={colors.gold} accessible={false} />
+                  <Text style={S.action}>{item.stars} 星</Text>
+                </View>
+              </View>
               <Text style={S.meta}>{new Date(item.updatedAt).toLocaleDateString("zh-CN")} 更新</Text>
             </View>
-            <Text style={S.emphasis}>★ {item.stars} 星</Text>
             <ChevronRight size={17} color={colors.muted} />
           </View>}
         </Pressable>

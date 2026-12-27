@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from "react"
 import { ActivityIndicator, FlatList, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native"
 import { Link, router, useFocusEffect, useLocalSearchParams } from "expo-router"
-import { Check, ChevronDown, Search, Star, X } from "lucide-react-native"
+import { Check, ChevronDown, ChevronRight, MessageCircle, PenLine, Search, X } from "lucide-react-native"
 import { themed, useColors } from "../components/Appearance"
 import { SolidTopbar } from "../components/SinanPrimitives"
 import { CompanyRanking, type BoardView } from "../components/CompanyRanking"
 import { CultureBadge } from "../components/CompanyCulture"
+import { CompanyTitle, isCompanyScore } from "../components/CompanyTitle"
 import { CompanyMark } from "../components/CompanyMark"
 import { Action, useDirectoryStyles } from "../components/DirectoryUI"
 import { getDirectory, type CompanyPreview, type DirectoryPage } from "../lib/api"
@@ -23,45 +24,49 @@ function CompanyCard({ company, intent, beforeOpen }: {
   company: CompanyPreview & { registeredName?: string | null; reviewCount?: number }
   intent?: string
 }) {
-  const S = useDirectoryStyles()
   const styles = useStyles()
   const colors = useColors()
   const name = company.shortName?.trim() || company.name
   const fullName = company.registeredName?.trim() || company.name
   const count = company.ratingCount ?? 0
-  const rated = count > 0 && company.employeeStars != null && Number.isFinite(company.employeeStars)
+  const rated = count > 0 && isCompanyScore(company.employeeStars)
   const posting = intent === "post"
   const rating = intent === "rate"
   const community = { pathname: "/community", params: { companyId: company.id, name, compose: posting ? "1" : "0" } } as const
   const rate = `/company/${company.id}/ratings` as const
-  return <View style={S.card}>
+  const subtitle = [company.city, company.industry, fullName !== name && fullName].filter(Boolean).join(" · ")
+  const samples = rated ? count + " 份评分" + (demo ? "（含示例）" : "") : demo && company.cbti ? "暂无评分 · 含示例" : "暂无评分"
+  return <View testID={`company-card-${company.id}`} style={styles.company}>
     <Link push asChild href={posting ? community : rating ? rate : `/company/${company.id}`}>
       <Pressable accessibilityRole="link" onPress={beforeOpen}>
         {({ pressed }) => <View style={[styles.identity, pressed && styles.pressed]}>
-          <View style={S.row}>
-            <CompanyMark id={company.id} name={name} size={40} />
-            <View style={styles.grow}>
-              <Text style={styles.companyName}>{name}</Text>
-              <Text style={S.meta}>{[company.industry, company.city].filter(Boolean).join(" · ")}</Text>
+          <CompanyMark id={company.id} name={name} size={36} />
+          <View style={styles.grow}>
+            <CompanyTitle name={name} score={rated ? company.employeeStars : null} />
+            <View style={styles.metadata}>
+              <CultureBadge company={company} />
+              <Text style={styles.note}>{samples}</Text>
+              {!!company.reviewCount && <Text style={styles.note}>{company.reviewCount} 条长评价</Text>}
             </View>
-            {rated && <View style={styles.stars}>
-              <Star size={16} color={colors.gold} fill={colors.gold} accessible={false} />
-              <Text style={styles.score}>{company.employeeStars?.toFixed(1)}</Text>
-            </View>}
+            {!!subtitle && <Text style={styles.note} numberOfLines={1} ellipsizeMode="tail">{subtitle}</Text>}
           </View>
-          <View style={styles.metadata}>
-            <CultureBadge company={company} />
-            <Text style={S.meta}>{rated ? count + " 份评分" + (demo ? "（含示例）" : "") : demo && company.cbti ? "暂无评分 · 含示例" : "暂无评分"}</Text>
-            {!!company.reviewCount && <Text style={S.meta}>{company.reviewCount} 条长评价</Text>}
-          </View>
-          {fullName !== name && <Text style={styles.legalName} numberOfLines={2}>{fullName}</Text>}
+          <ChevronRight size={15} color={colors.muted} accessible={false} />
         </View>}
       </Pressable>
     </Link>
-    <View style={[S.row, styles.wrap]}>
-      {!rating && <Action wide active={posting} label={posting ? "在这里发帖" : "公司社区"}
-        accessibilityLabel={name + (posting ? "发帖" : "社区")} onPress={() => { beforeOpen(); router.push(community) }} />}
-      {!posting && <Action wide active label="给公司打分" accessibilityLabel={`给${name}打分`} onPress={() => { beforeOpen(); router.push(rate) }} />}
+    <View style={styles.actions}>
+      {!rating && <Pressable accessibilityRole="button" accessibilityLabel={name + (posting ? "发帖" : "社区")}
+        style={({ pressed }) => [styles.action, pressed && styles.pressed]}
+        onPress={() => { beforeOpen(); router.push(community) }}>
+        <MessageCircle size={15} color={posting ? colors.orbit : colors.textSecondary} accessible={false} />
+        <Text style={[styles.actionText, posting && styles.emphasis]}>{posting ? "在这里发帖" : "公司社区"}</Text>
+      </Pressable>}
+      {!posting && <Pressable accessibilityRole="button" accessibilityLabel={`给${name}打分`}
+        style={({ pressed }) => [styles.action, pressed && styles.pressed]}
+        onPress={() => { beforeOpen(); router.push(rate) }}>
+        <PenLine size={15} color={colors.orbit} accessible={false} />
+        <Text style={[styles.actionText, styles.emphasis]}>给公司打分</Text>
+      </Pressable>}
     </View>
   </View>
 }
@@ -177,17 +182,20 @@ export default function DirectoryScreen() {
 
   return <View style={S.screen}>
     <SolidTopbar title={posting ? "选择社区" : picking ? "选择公司" : "公司库"} right={
-      <Action label={picking ? "返回公司库" : "给我的公司打分"} active={!picking} onPress={() => {
+      <Pressable accessibilityRole="button" style={({ pressed }) => [styles.action, pressed && styles.pressed]} onPress={() => {
         if (picking) input.current?.blur()
         else input.current?.focus()
         router.setParams({ intent: picking ? "" : "rate" })
-      }} />
+      }}>
+        {!picking && <PenLine size={15} color={colors.orbit} accessible={false} />}
+        <Text style={[styles.actionText, styles.emphasis]}>{picking ? "返回公司库" : "给我的公司打分"}</Text>
+      </Pressable>
     } />
     <ScrollView ref={scroll} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag"
       onScroll={Platform.OS === "web" ? event => { offset.current = event.nativeEvent.contentOffset.y } : undefined}
-      scrollEventThrottle={16} automaticallyAdjustKeyboardInsets contentContainerStyle={S.body}>
+      scrollEventThrottle={16} automaticallyAdjustKeyboardInsets contentContainerStyle={[S.body, styles.body]}>
       {picking && <Text style={S.meta}>{posting ? "选好公司后，在它的社区里发帖。" : "选择你工作过的公司。每家公司只计一票，可以修改。"}</Text>}
-      <View style={{ gap: 8 }}>
+      <View>
         <View style={[S.row, S.input, styles.search, focused && { borderColor: colors.primary }]}>
           <Search size={18} color={colors.muted} />
           <TextInput ref={input} maxLength={80} accessibilityLabel="搜索公司" placeholder="搜索公司、品牌或股票代码"
@@ -208,10 +216,10 @@ export default function DirectoryScreen() {
             const active = key === "city" ? !!city : sort !== defaults.sort
             const label = key === "city" ? city || "全部地区" : sorts[sort]
             return <Pressable key={key} accessibilityRole="button" accessibilityState={{ expanded: sheet === key }} aria-expanded={sheet === key}
-              accessibilityLabel={(key === "city" ? "地区，" : "排序，") + label} style={[S.button, styles.filter, active && S.active]}
+              accessibilityLabel={(key === "city" ? "地区，" : "排序，") + label} style={[styles.action, styles.filter]}
               onPress={() => { input.current?.blur(); setSheet(key) }}>
-              <Text style={[S.action, { flexShrink: 1 }, active && S.selectedText]}>{label}</Text>
-              <ChevronDown size={15} color={active ? colors.onPrimary : colors.muted} />
+              <Text style={[styles.actionText, { flexShrink: 1 }, active && styles.emphasis]}>{label}</Text>
+              <ChevronDown size={15} color={active ? colors.orbit : colors.muted} />
             </Pressable>
           })}
           {changed && <Pressable accessibilityRole="button" accessibilityLabel="重置筛选" style={styles.reset}
@@ -220,7 +228,7 @@ export default function DirectoryScreen() {
       </View>
       <CompanyRanking visible={showRanking} board={board} setBoard={setBoard} beforeOpen={beforeOpen}
         onReady={onBoardReady} onCollapse={y => scroll.current?.scrollTo({ y, animated: false })} />
-      <View style={[S.row, styles.wrap]} accessibilityLiveRegion="polite">
+      <View style={[S.row, styles.wrap, styles.section]} accessibilityLiveRegion="polite">
         <Text style={S.name} accessibilityRole="header">{query.trim() || city ? "筛选结果" : "全部公司"}</Text>
         {result && <Text style={S.meta}>{result.total.toLocaleString()} 家{page > 1 ? ` · 第 ${page} 页` : ""}</Text>}
       </View>
@@ -250,19 +258,23 @@ export default function DirectoryScreen() {
 
 const useStyles = themed(colors => StyleSheet.create({
   wrap: { flexWrap: "wrap" },
-  grow: { flex: 1, minWidth: 0 },
+  grow: { flex: 1, minWidth: 0, gap: 2 },
+  body: { gap: 4, paddingTop: 12 },
   pressed: { opacity: 0.65 },
   loader: { paddingVertical: 20 },
   search: { paddingRight: 0, paddingVertical: 0, gap: 6 },
   field: { flex: 1, minWidth: 0, minHeight: 44, fontSize: 16, color: colors.ink, paddingVertical: 8, outlineStyle: "solid", outlineColor: "transparent", outlineWidth: 0 },
   clear: { minHeight: 44, minWidth: 44, justifyContent: "center", alignItems: "center" },
-  filter: { gap: 4, flexDirection: "row", paddingHorizontal: 10, maxWidth: "100%" },
+  filter: { gap: 4, paddingRight: 10, maxWidth: "100%" },
   reset: { minWidth: 44, minHeight: 44, alignItems: "center", justifyContent: "center" },
   option: { minHeight: 48, paddingVertical: 10, borderBottomWidth: 1, borderBottomColor: colors.borderSoft },
-  stars: { flexDirection: "row", alignItems: "center", gap: 4, alignSelf: "flex-start" },
-  companyName: { fontSize: 19, lineHeight: 26, fontWeight: "800", color: colors.ink },
-  score: { fontSize: 22, lineHeight: 28, fontWeight: "800", color: colors.ink },
-  identity: { gap: 9 },
-  legalName: { color: colors.textSecondary, fontSize: 13, lineHeight: 20 },
-  metadata: { flexDirection: "row", alignItems: "center", flexWrap: "wrap", columnGap: 10, rowGap: 3 },
+  section: { minHeight: 44, borderBottomColor: colors.borderSoft, borderBottomWidth: StyleSheet.hairlineWidth },
+  company: { paddingTop: 8, borderBottomColor: colors.borderSoft, borderBottomWidth: StyleSheet.hairlineWidth },
+  identity: { flexDirection: "row", gap: 12, alignItems: "center", minHeight: 44 },
+  metadata: { flexDirection: "row", alignItems: "center", flexWrap: "wrap", columnGap: 10, rowGap: 1 },
+  note: { fontSize: 12, lineHeight: 18, color: colors.muted },
+  actions: { flexDirection: "row", marginLeft: 48, columnGap: 24, flexWrap: "wrap" },
+  action: { flexDirection: "row", gap: 6, minHeight: 44, minWidth: 44, alignItems: "center" },
+  actionText: { color: colors.textSecondary, fontSize: 13, lineHeight: 19, fontWeight: "500" },
+  emphasis: { color: colors.orbit, fontWeight: "600" },
 }))

@@ -150,7 +150,7 @@ export function ForumDiscussion({ owner, item, login, interrupted, recovered, up
       }} />
 
   return <View onLayout={event => measure(event.nativeEvent.layout.y)}
-    style={{ gap: 6, marginVertical: 5, paddingVertical: 10, paddingHorizontal: 14, marginHorizontal: -6, borderRadius: 20, borderColor: colors.borderSoft, borderWidth: 1, backgroundColor: colors.surface }}>
+    style={{ gap: 6, paddingTop: 12, paddingBottom: 6, borderBottomColor: colors.borderSoft, borderBottomWidth: 1 }}>
     <View style={S.row}>
       {/* Keep the source thread or personal feed in its own tab for Back. */}
       <Link push asChild href={inCompany ? `/company/${item.companyId}` :
@@ -168,7 +168,7 @@ export function ForumDiscussion({ owner, item, login, interrupted, recovered, up
     </View>
     <Pressable accessibilityRole="button" aria-expanded={canFold ? fullPost : open} accessibilityState={{ expanded: canFold ? fullPost : open }} style={{ gap: 7 }}
       onPress={canFold ? () => setFullPost(full => !full) : toggle}>
-      <Text style={[S.name, { fontSize: 19, lineHeight: 27 }]} numberOfLines={canFold && !fullPost ? 3 : undefined}>
+      <Text style={[S.name, { fontSize: 17, lineHeight: 25, fontWeight: "600" }]} numberOfLines={canFold && !fullPost ? 3 : undefined}>
         {item.title.startsWith("【示例】") ? <><Text style={S.meta}>【示例】</Text>{item.title.slice(4)}</> : item.title}
       </Text>
       <Text style={S.text} numberOfLines={canFold ? fullPost ? undefined : 3 : open ? undefined : 4}>{item.content}</Text>
@@ -176,9 +176,9 @@ export function ForumDiscussion({ owner, item, login, interrupted, recovered, up
     </Pressable>
     {item.hasPhoto && <ForumPhoto key={item.id} id={item.id} />}
     {visible && !open && !!item.latestReply && <Pressable accessibilityRole="button" onPress={toggle}
-      style={{ minHeight: 44, justifyContent: "center", backgroundColor: colors.surfaceMuted, paddingVertical: 9, paddingHorizontal: 12, borderRadius: 12 }}>
-      <Text style={[S.text, { fontSize: 14, lineHeight: 21 }]} numberOfLines={2}>
-        <Text style={{ color: colors.orbit, fontWeight: "700" }}>最新回复　</Text>{item.latestReply}
+      style={{ minHeight: 44, justifyContent: "center", borderLeftWidth: 2, borderLeftColor: colors.border, paddingLeft: 10, paddingVertical: 4, marginTop: 3 }}>
+      <Text style={[S.text, { fontSize: 14, lineHeight: 21, color: colors.muted }]} numberOfLines={2}>
+        <Text style={{ color: colors.orbit, fontWeight: "500" }}>最新回复  </Text>{item.latestReply}
       </Text>
     </Pressable>}
     <View style={S.row}>

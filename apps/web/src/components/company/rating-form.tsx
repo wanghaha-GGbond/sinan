@@ -2,7 +2,7 @@
 
 import { confirmsRating, isWorkStyle, workStyleQuestions, type CompanyRatingResult } from "@sinan/shared"
 import { formHeaders } from "@/lib/form-owner"
-import { useEffect, useId, useRef, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import Link from "next/link"
 import { useRouter, useSearchParams } from "next/navigation"
 import { createDraftHandoff } from "@/components/forum/draft-handoff"
@@ -37,28 +37,11 @@ const hints = {
 
 function Stars({ label, value, change, large }: { label: string; value: number; change: (n: number) => void; large?: boolean }) {
   const [hover, setHover] = useState(0)
-  const paint = useId()
   return <div role="group" aria-label={label} className="flex shrink-0 select-none" onMouseLeave={() => setHover(0)} onBlur={() => setHover(0)}>
-    {large && <svg width="0" height="0" className="absolute" aria-hidden>
-      <defs>
-        <linearGradient id={paint + "-gold"} x1="0%" y1="0%" x2="40%" y2="100%">
-          <stop offset="0%" stopColor="#fff7c1" />
-          <stop offset="40%" stopColor="#ffe17a" />
-          <stop offset="46%" stopColor="#ffcf43" />
-          <stop offset="100%" stopColor="#e89d18" />
-        </linearGradient>
-        <linearGradient id={paint + "-silver"} x1="0%" y1="0%" x2="40%" y2="100%">
-          <stop offset="0%" stopColor="currentColor" stopOpacity=".1" />
-          <stop offset="56%" stopColor="currentColor" stopOpacity=".23" />
-          <stop offset="63%" stopColor="currentColor" stopOpacity=".35" />
-          <stop offset="100%" stopColor="currentColor" stopOpacity=".28" />
-        </linearGradient>
-      </defs>
-    </svg>}
     {[1,2,3,4,5].map(n => <button type="button" key={n} aria-label={label + " " + n + " 星"} aria-pressed={value === n}
       tabIndex={n === (value || 1) ? 0 : -1}
       data-lit={n <= (hover || value)}
-      className={styles.starButton + " grid scroll-my-24 place-items-center rounded-lg focus-visible:outline-2 focus-visible:outline-ring " + (large ? "size-11 min-[370px]:size-12 sm:size-14" : "size-11")}
+      className={styles.starButton + " grid scroll-my-24 place-items-center rounded-lg focus-visible:outline-2 focus-visible:outline-ring " + (large ? "h-11 w-12 max-[360px]:w-11" : "size-11")}
       onMouseEnter={() => setHover(n)} onClick={() => { change(n); setHover(0) }}
       onKeyDown={event => {
         if (event.altKey || event.ctrlKey || event.metaKey || event.nativeEvent.isComposing) return
@@ -78,10 +61,7 @@ function Stars({ label, value, change, large }: { label: string; value: number; 
         if (value !== next) change(next)
         setHover(0)
       }}>
-      <Star aria-hidden strokeWidth={large ? 1.2 : 1.6}
-        style={large ? { fill: `url(#${paint}${n <= (hover || value) ? "-gold" : "-silver"})` } : undefined}
-        className={(large ? "size-10 sm:size-12" : "size-7") +
-        (n <= (hover || value) ? " fill-primary text-primary" : " text-muted-foreground")} />
+      <Star aria-hidden strokeWidth={1.6} size={large ? 28 : 21} />
     </button>)}
   </div>
 }
@@ -222,13 +202,13 @@ function RatingEditor({ id, companyName, viewer, onSwitch }: { id: string; compa
         setSaved(null)
       }} /> : <fieldset disabled={busy} className="min-w-0">
         <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
-          <h2 tabIndex={-1} className="text-xl font-bold outline-none sm:text-2xl">{mine ? "修改我的打分" : "给我的公司打分"}</h2>
-          <span className="text-sm font-semibold tabular-nums text-[var(--orbit)]" aria-live="polite">已答 {answers.filter(Boolean).length} / 10</span>
+          <h2 tabIndex={-1} className="text-[17px] font-semibold outline-none sm:text-lg">{mine ? "修改我的打分" : "给我的公司打分"}</h2>
+          <span className="text-[13px] font-semibold tabular-nums text-[var(--orbit)]" aria-live="polite">已答 {answers.filter(Boolean).length} / 10</span>
         </div>
         <div className="mt-3 flex gap-1" aria-hidden>
-          {answers.map((value, i) => <span key={i} className={`h-1.5 flex-1 rounded-full ${i === 6 ? "ml-1.5" : ""} ${value ? "bg-[var(--orbit)]" : "bg-muted"}`} />)}
+          {answers.map((value, i) => <span key={i} className={`h-[3px] flex-1 rounded-full ${i === 6 ? "ml-1.5" : ""} ${value ? "bg-[var(--orbit)]" : "bg-muted"}`} />)}
         </div>
-        <p className="mt-2 text-sm leading-6 text-muted-foreground">6 项评分，另有 4 题可选。{fromWorkplace && "打分不影响任职认证。"}</p>
+        <p className="mt-2 text-[13px] leading-5 text-muted-foreground">6 项星评 · 4 道工作风格选答{fromWorkplace && "。打分不影响任职认证。"}</p>
         <p className="mt-1 flex items-start gap-1.5 text-[13px] leading-5 text-muted-foreground">
           <ShieldCheck className="mt-0.5 size-4 shrink-0" aria-hidden />仅公开汇总结果，账号和任职身份保密。
         </p>
@@ -245,30 +225,29 @@ function RatingEditor({ id, companyName, viewer, onSwitch }: { id: string; compa
           </div>
         </div>}
         {restored && <p role="status" className="mt-3 text-sm">已恢复登录前的选择{viewer ? "，请确认后提交。" : "。"}</p>}
-        <p className="mt-4 text-sm font-semibold">你的身份</p>
-        <div className="mt-2 flex gap-2" role="group" aria-label="你的身份" data-rating="你的身份">
+        <div className="mt-4 flex rounded-xl bg-muted p-[3px]" role="group" aria-label="你的身份" data-rating="你的身份">
           {roles.map(([role, label]) =>
             <button key={role} type="button" aria-pressed={form.role === role} onClick={() => update({ ...form, role })}
-              className="min-h-11 flex-1 rounded-lg border border-input text-sm font-semibold transition-colors hover:bg-muted aria-pressed:border-[var(--orbit)] aria-pressed:bg-[var(--orbit-soft)] aria-pressed:text-[var(--orbit)]">{label}</button>)}
+              className="min-h-11 flex-1 rounded-[9px] text-sm font-medium transition-colors hover:text-[var(--orbit)] aria-pressed:bg-[var(--orbit-soft)] aria-pressed:font-semibold aria-pressed:text-[var(--orbit)]">{label}</button>)}
         </div>
         {error === "你的身份" && <p role="alert" className="mt-2 text-sm text-destructive-bright">请选择你的任职身份。</p>}
-        <div className={`${styles.ratingHero} mt-4 flex flex-col items-center rounded-2xl py-3`} data-rating="总体评分">
-          <h3 className="font-bold"><span className="mr-2 text-sm tabular-nums text-muted-foreground">01</span>总体评分</h3>
+        <div className={`${styles.ratingHero} mt-3 flex flex-col items-center gap-1 rounded-xl py-3`} data-rating="总体评分">
+          <h3 className="text-[15px] font-semibold"><span className="mr-2 text-[13px] font-medium tabular-nums text-muted-foreground">01</span>总体评分</h3>
           <Stars label="总体评分" large value={form.stars} change={stars => update({ ...form, stars })} />
           {error === "总体评分" ? <p role="alert" className="text-sm text-destructive-bright">请选择总体评分。</p>
-            : <span className="mt-1 text-sm" aria-live="polite">{form.stars > 0 && <><strong className="text-xl tabular-nums">{form.stars}</strong> 星 · </>}{feelings[form.stars]}</span>}
+            : <span className="text-[13px] leading-5 font-medium tabular-nums text-muted-foreground" aria-live="polite">{form.stars > 0 && <span className="text-foreground">{form.stars} 星 · </span>}{feelings[form.stars]}</span>}
         </div>
-        <h3 className="mt-5 text-lg font-bold">分项评分</h3>
+        <h3 className="sr-only">分项评分</h3>
         <div className="divide-y divide-border">{dimensions.map((k, i) =>
           <div key={k} data-rating={k} className="flex flex-col gap-1.5 pt-3 pb-2 sm:flex-row sm:items-center sm:justify-between sm:gap-5 sm:py-4">
             <div>
-              <h4 className="font-semibold"><span className="mr-2 text-sm tabular-nums text-muted-foreground">0{i + 2}</span>{REVIEW_RATING_LABELS[k]}</h4>
-              <p className="mt-1 text-sm leading-5 text-muted-foreground">{hints[k]}</p>
+              <h4 className="text-[15px] font-semibold"><span className="mr-2 text-[13px] font-medium tabular-nums text-muted-foreground">0{i + 2}</span>{REVIEW_RATING_LABELS[k]}</h4>
+              <p className="mt-1 text-sm leading-[21px] text-muted-foreground">{hints[k]}</p>
             </div>
-            <div className="flex items-center justify-between sm:gap-4">
+            <div className="flex flex-wrap items-center justify-between sm:flex-nowrap sm:gap-3">
               <Stars label={REVIEW_RATING_LABELS[k]} value={form.dimensions[k] ?? 0}
                 change={value => update({ ...form, dimensions: { ...form.dimensions, [k]: value } })} />
-              <span aria-live="polite" className="min-w-8 text-right text-sm font-medium tabular-nums">
+              <span aria-live="polite" className="min-w-7 text-right text-[13px] font-medium tabular-nums">
                 {form.dimensions[k] ? `${form.dimensions[k]} 星` : null}
               </span>
             </div>
@@ -291,11 +270,11 @@ function RatingEditor({ id, companyName, viewer, onSwitch }: { id: string; compa
     </section>
     <aside className="rounded-xl border border-border bg-card p-4 sm:p-6">
       {saved ? <>
-        <h2 className="text-lg font-bold">均分怎么算？</h2>
+        <h2 className="font-semibold">均分怎么算？</h2>
         <p className="mt-2 text-sm leading-6 text-muted-foreground">每个账号只计一份，优先采用独立打分，其次采用最近一篇公开评价。部分评价未填写全部分项，因此各项份数可能不同。</p>
       </> : <>
-        <h2 className="mb-4 text-lg font-bold">公司评分{summary.count > 0 && process.env.NEXT_PUBLIC_DEMO_RATINGS === "true" ? " · 含示例" : ""}</h2>
-        <CompanyRating prominent score={summary.stars} />
+        <h2 className="mb-2 font-semibold">公司评分{summary.count > 0 && process.env.NEXT_PUBLIC_DEMO_RATINGS === "true" ? " · 含示例" : ""}</h2>
+        <CompanyRating score={summary.stars} />
         <p className="mt-2 text-sm text-muted-foreground">{summary.count ? summary.count + " 份评分" : "还没有评分，欢迎第一个打分。"}</p>
         {summary.count > 0 && <RatingBreakdown summary={summary} />}
         <p className="mt-4 text-xs leading-5 text-muted-foreground">汇总独立打分和已公开的评价。同一账号两者都有时，优先使用独立打分。</p>

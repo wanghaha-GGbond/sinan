@@ -311,6 +311,53 @@ test("recovery reports an unavailable mailbox and returns to the original sign-i
   expect(errors).toEqual([])
 })
 
+test("compact company scores stay beside names and MBTI stays off both rankings and comparisons", async ({ page }) => {
+  const cbti = {
+    axes: { pace: "S", management: "P", growth: "G", collaboration: "C" }, code: "SPGC",
+    generatedBy: "derived", updatedAt: "2026-01-01", confidence: 0.8, title: "团队风格", summary: "协作",
+  }
+  const entry = { ...company, cbti }
+  const zero = { ...company, id: "zero", name: "零分公司", shortName: "零分公司", employeeStars: 0 }
+  const empty = { ...company, id: "unrated", name: "尚未打分", shortName: "尚未打分", employeeStars: null, ratingCount: 0 }
+  const leaders = [{ ...entry, score: 4.6, reviewCount: 4 }, { ...zero, score: 0, reviewCount: 4 }]
+  const errors = await phone(page, url => {
+    if (url.pathname === "/api/companies/leaderboard") {
+      return { json: { year: { label: "年度", leaders }, month: { label: "本月", leaders } } }
+    }
+    if (url.pathname === "/api/companies/search") {
+      return { json: { companies: [entry, zero, empty], total: 3, cities: ["上海"], nextPage: null } }
+    }
+  })
+  await page.goto("/search")
+  const board = page.getByTestId("company-ranking")
+  const first = board.getByRole("link", { name: /^第 1 名/ })
+  await expect(first).toBeVisible()
+  const card = page.getByTestId("company-card-" + id)
+  await expect(card).toContainText("MBTI SPGC")
+  await expect(page.getByTestId("company-card-zero")).toContainText("0.0")
+  await expect(page.getByTestId("company-card-unrated")).toContainText("暂无评分")
+  await expect(board.getByRole("link", { name: /^第 2 名/ })).toContainText("0.0")
+  for (const item of [first, card]) {
+    const name = await item.getByText(company.name, { exact: true }).boundingBox()
+    const star = await item.locator('[aria-label="4.6 分，满分 5 分"] svg').boundingBox()
+    expect(star.width).toBeLessThanOrEqual(16)
+    expect(star.x - name.x - name.width).toBeGreaterThanOrEqual(0)
+    expect(star.x - name.x - name.width).toBeLessThanOrEqual(10)
+    expect(Math.abs(star.y + star.height / 2 - name.y - name.height / 2)).toBeLessThan(3)
+  }
+  for (const period of ["年度", "本月"]) {
+    await button(board, period).click()
+    await expect(first).toContainText("4.6")
+    await expect(board).not.toContainText(/MBTI|SPGC/)
+    await button(board, period === "年度" ? "对照本月" : "对照年度").click()
+    await expect(first).toContainText("4.6 分 · 4 份")
+    await expect(board).not.toContainText(/MBTI|SPGC/)
+    expect(await board.ariaSnapshot()).not.toMatch(/MBTI|SPGC/)
+    await button(board, "结束对照").click()
+  }
+  expect(errors).toEqual([])
+})
+
 test("company lookup restores the expanded monthly leaderboard and avoids a second request", async ({ page }) => {
   let boards = 0
   const leaders = Array.from({ length: 20 }, (_, index) => ({

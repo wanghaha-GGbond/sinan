@@ -9,7 +9,8 @@ import { Building2, ChevronDown, Plus, Search, X } from "lucide-react"
 
 import { DirectoryCard } from "./directory-card"
 import { CompanyListSkeleton } from "@/components/company/company-list-skeleton"
-import { directorySort, type DirectoryPage } from "@/lib/company-directory"
+import { directorySort } from "@/lib/company-directory"
+import { directoryQuery } from "@/lib/queries/directory-query"
 import { replaceUrlSearchParams, useUrlSearchParams } from "@/lib/use-url-search-params"
 
 export function CompanyDirectory({ leaderboard }: { leaderboard?: CompanyLeaderboardData }) {
@@ -60,19 +61,8 @@ function DirectoryResults({ leaderboard }: { leaderboard?: CompanyLeaderboardDat
   }
   const result = useQuery({
     enabled: !searching,
-    queryKey: ["companies", "directory-page", term, city, sort, ratedOnly, page],
-    queryFn: async ({ signal }): Promise<DirectoryPage> => {
-      const search = new URLSearchParams({ page: String(page), sort })
-      if (city !== "全部") search.set("city", city)
-      if (term) search.set("q", term)
-      if (ratedOnly) search.set("rated", "1")
-      const response = await fetch(`/api/companies/search?${search}`, { signal })
-      if (!response.ok) throw new Error(`HTTP ${response.status}`)
-      const data = await response.json() as DirectoryPage
-      if (!Array.isArray(data.companies) || !Array.isArray(data.cities) || !Number.isInteger(data.total))
-        throw new Error("公司目录数据格式有误")
-      return data
-    }, staleTime: 60_000, placeholderData: keepPreviousData, retry: false,
+    ...directoryQuery({ term, city, sort, ratedOnly, page }),
+    placeholderData: keepPreviousData,
   })
   const data = result.isPlaceholderData || searching ? undefined : result.data
   const cities = ["全部", ...new Set([...(result.data?.cities ?? []), ...(city === "全部" ? [] : [city])])]
@@ -95,8 +85,8 @@ function DirectoryResults({ leaderboard }: { leaderboard?: CompanyLeaderboardDat
   const chevron = "pointer-events-none absolute right-1 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground"
   return (
     <div data-testid="company-directory">
-      <div className="grid items-center gap-x-6 gap-y-1 lg:grid-cols-[minmax(0,1fr)_26rem]">
-        <div className="flex min-h-12 min-w-0 items-center gap-2 rounded-2xl border border-border bg-card pl-3 pr-1 focus-within:border-[var(--orbit)] focus-within:ring-1 focus-within:ring-[var(--orbit)]">
+      <div className="grid items-center gap-x-6 lg:grid-cols-[minmax(0,1fr)_26rem]">
+        <div className="flex min-h-11 min-w-0 items-center gap-2 rounded-xl border border-transparent bg-muted pl-3 pr-1 focus-within:border-[var(--orbit)] focus-within:ring-1 focus-within:ring-[var(--orbit)]">
           <Search className="size-[18px] shrink-0 text-muted-foreground" aria-hidden />
           <input
             ref={searchBox} value={query} aria-label="搜索公司" enterKeyHint="search" maxLength={160}
@@ -161,14 +151,14 @@ function DirectoryResults({ leaderboard }: { leaderboard?: CompanyLeaderboardDat
         </div>
       </div>
       {leaders.data && <div hidden={filtered || page > 1}><CompanyLeaderboard {...leaders.data} /></div>}
-      <div id="company-results" className={`flex scroll-mt-20 flex-wrap items-center justify-between gap-x-2 pb-2 ${filtered ? "mt-1 border-t border-border pt-2 lg:mt-5" : "pt-4"}`}>
+      <div id="company-results" className={`flex scroll-mt-20 flex-wrap items-center justify-between gap-x-2 pb-0.5 ${filtered ? "mt-1 border-t border-border pt-1 lg:mt-4" : "pt-2"}`}>
         <div aria-live="polite" className="flex flex-wrap items-baseline gap-x-3">
-          <h2 className="text-lg font-bold">{filtered ? "搜索结果" : "全部公司"} {data && <span className="text-base font-medium tabular-nums text-muted-foreground">{data.total.toLocaleString("zh-CN")}</span>}</h2>
+          <h2 className="text-base font-semibold sm:text-lg">{filtered ? "搜索结果" : "全部公司"} {data && <span className="ml-1 text-sm font-normal tabular-nums text-muted-foreground">{data.total.toLocaleString("zh-CN")}</span>}</h2>
           {data && <span className="hidden text-xs text-muted-foreground sm:inline">{filtered ? data.ratedCount + " 家有评价或评分" : "覆盖 " + data.cities.length + " 个城市及地区"}</span>}
         </div>
         {filtered
           ? <button type="button" className="min-h-11 text-sm font-medium text-muted-foreground hover:underline" onClick={resetFilters}>清除筛选</button>
-          : <Link href={addUrl} className="inline-flex min-h-11 items-center gap-1 text-sm font-medium text-muted-foreground hover:underline"><Plus className="size-4" aria-hidden />添加公司</Link>}
+          : <Link href={addUrl} className="inline-flex min-h-11 items-center gap-1 text-[13px] font-medium text-muted-foreground hover:underline"><Plus className="size-4" aria-hidden />添加公司</Link>}
       </div>
       {!!restrictions.length && <div role="group" aria-label="已选筛选条件" className="mb-2 flex flex-wrap gap-x-2">
         {restrictions.map(item => <button key={item.key} type="button" aria-label={item.remove + " " + item.label}
@@ -180,7 +170,7 @@ function DirectoryResults({ leaderboard }: { leaderboard?: CompanyLeaderboardDat
       </div>}
       {result.isError && !searching ? <div role="status" className="rounded-xl bg-muted px-4 py-6 text-center text-sm">公司数据暂时不可用，请稍后再试。<button className="min-h-11 px-3 font-semibold underline" onClick={() => void result.refetch()}>重试</button></div>
       : !data ? <CompanyListSkeleton variant="directory" resultsOnly /> : data.companies.length ? (
-        <div data-testid="company-directory-grid" className="grid gap-3 sm:gap-4 lg:grid-cols-2">
+        <div data-testid="company-directory-grid" className="grid lg:grid-cols-2 lg:gap-x-10">
           {data.companies.map(company => <DirectoryCard key={company.id} company={company} query={term} showRecommendation={sort === "recommendation"} />)}
         </div>
       ) : (

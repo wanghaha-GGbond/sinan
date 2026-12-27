@@ -36,6 +36,42 @@ test("company search preserves the selected leaderboard and offers both direct a
   await expect(heading).toBeVisible()
 })
 
+test("compact scores follow the company name and only directory cards show MBTI", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 740 })
+  const cbti = {
+    axes: { pace: "S", management: "P", growth: "G", collaboration: "C" }, code: "SPGC",
+    generatedBy: "derived", updatedAt: "2026-01-01", confidence: 0.8, title: "团队风格", summary: "协作",
+  }
+  await page.route("**/api/companies/search**", route => fulfillCompanySearch(route, {
+    json: { companies: [{ ...company, name: "海上制造", cbti }] },
+  }))
+  await page.goto("/companies")
+  const card = page.getByTestId("company-directory-item")
+  await expect(card).toContainText("SPGC")
+  const name = card.getByRole("heading", { name: "海上制造" })
+  const star = card.locator('[aria-label="公司评分 4.2 分，满分 5 分"] svg')
+  const title = (await name.boundingBox())!
+  const icon = (await star.boundingBox())!
+  expect(icon.width).toBeLessThanOrEqual(16)
+  expect(icon.x - title.x - title.width).toBeGreaterThanOrEqual(0)
+  expect(icon.x - title.x - title.width).toBeLessThanOrEqual(10)
+  expect(Math.abs(icon.y + icon.height / 2 - title.y - title.height / 2)).toBeLessThan(3)
+  expect((await card.getByText("MBTI", { exact: true }).boundingBox())!.y).toBeGreaterThanOrEqual(title.y + title.height)
+  for (const period of ["年度", "本月"]) {
+    await page.getByRole("button", { name: period, exact: true }).click()
+    const board = page.getByRole("region", { name: period + "公司评分榜" })
+    await expect(board).toBeVisible()
+    // In offline mode no companies meet the ranking threshold.
+    const compare = board.getByRole("button", { name: /年度与月度评分对照/ }).first()
+    if (await compare.isVisible()) {
+      await compare.click()
+      await expect(compare).toHaveAttribute("aria-expanded", "true")
+    }
+    await expect(board).not.toContainText(/MBTI|[RS][PF][GB][CI]/)
+    expect(await board.ariaSnapshot()).not.toMatch(/MBTI|[RS][PF][GB][CI]/)
+  }
+})
+
 async function ratingFixture(page: Page) {
   // Use a routable company from the current local catalog. All votes are intercepted.
   const directory = await page.request.get("/api/companies/search?page=1")
@@ -105,7 +141,11 @@ test("missing rating fields receive focus and the submitted values survive retry
   await submit.click()
   await expect(page.getByRole("button", { name: "在职员工" })).toBeFocused()
   await page.getByRole("button", { name: "前员工" }).click()
-  await page.getByRole("button", { name: "总体评分 3 星" }).click()
+  const choice = page.getByRole("button", { name: "总体评分 3 星" })
+  expect((await choice.boundingBox())!.width).toBeGreaterThanOrEqual(44)
+  expect((await choice.boundingBox())!.height).toBeGreaterThanOrEqual(44)
+  expect((await choice.locator("svg").boundingBox())!.width).toBeLessThanOrEqual(30)
+  await choice.click()
   await page.keyboard.press("ArrowRight")
   await expect(page.getByRole("button", { name: "总体评分 4 星" })).toHaveAttribute("aria-pressed", "true")
   await submit.click()
