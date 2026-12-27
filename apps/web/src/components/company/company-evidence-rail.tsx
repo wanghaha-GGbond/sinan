@@ -5,6 +5,7 @@ import { ArrowUpRight, BrainCircuit, ShieldCheck } from "lucide-react"
 import type { CompanyListItem } from "@/lib/types"
 import { companyRatingSampleCount } from "@/lib/company-rating-samples"
 import { companyTypeIsSample, companyTypeLabel } from "./company-type-badge"
+import { CbtiUnlock } from "./cbti-unlock"
 import { CompanyCbtiAnchor } from "./company-cbti-anchor"
 import { WorkStyleInvite } from "./work-style-invite"
 import { CompanyIdentityFacts } from "./company-identity-facts"
@@ -43,7 +44,7 @@ export function CompanyEvidenceRail({ company }: { company: CompanyListItem }) {
           <p className="mt-1 text-sm leading-6">{isCode(company.cbti?.code) ? planets[company.cbti.code][2] : company.cbti?.summary ??
             (progress?.tied ? "部分维度票数相同，暂时还不能确定类型。" : "这家公司，做事是什么风格？")}</p>
         </div>
-        <dl className="mt-3 grid grid-cols-2 gap-2">
+        {company.cbti ? <dl className="mt-3 grid grid-cols-2 gap-2">
           {axes.map(([key, label, options]) => {
             const value = company.cbti?.axes[key]
             return <div key={key} className="rounded-xl border border-border p-3 text-sm">
@@ -54,25 +55,25 @@ export function CompanyEvidenceRail({ company }: { company: CompanyListItem }) {
                 R: "快节奏", S: "稳节奏", P: "重流程", F: "更灵活",
                 G: "新挑战", B: "深耕专长", C: "团队协作", I: "独立推进",
               })[value] : options}</dd>
-              {!value && <dd className="mt-1 text-xs text-muted-foreground">{progress?.ready[key] ? "样本已足" : "征集中"}</dd>}
             </div>
           })}
-        </dl>
+        </dl> : <CbtiUnlock progress={progress} />}
         <p className="mt-3 text-[13px] leading-5 text-muted-foreground">
-          每人只计一次，优先采用打分中的四题，其次采用最新公开长评。每项至少 {progress?.minimum ?? 5} 人作答，平票暂不定型。
+          每人只计一次，优先采用打分中的四题，其次采用最新公开长评。
+          {company.cbti && <>每项至少 {progress?.minimum ?? 5} 人作答，平票暂不定型。</>}
         </p>
-        <Link href={`/company/${encodeURIComponent(company.id)}/ratings`}
+        <Link prefetch={false} href={`/company/${encodeURIComponent(company.id)}/ratings`}
           className="mt-3 inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-full bg-[var(--orbit)] px-3 text-sm font-semibold text-background">
           打分并回答 4 题 <ArrowUpRight aria-hidden size={15} />
         </Link>
-        <Link href={`/submit/review?companyId=${encodeURIComponent(company.id)}&questionnaire=1`}
+        <Link prefetch={false} href={`/submit/review?companyId=${encodeURIComponent(company.id)}&questionnaire=1`}
           className="mt-2 inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-full border border-border px-3 text-sm font-semibold">
           补充工作方式问卷 <ArrowUpRight aria-hidden size={15} />
         </Link>
-        <Link prefetch={false} href={`/cbti?company=${encodeURIComponent(company.id)}`}
+        <a href={`/cbti?company=${encodeURIComponent(company.id)}`}
           className="flex min-h-11 items-center justify-center gap-2 text-sm font-medium hover:underline">
           测测我的工位人设与匹配度 <ArrowUpRight aria-hidden size={15} />
-        </Link>
+        </a>
         {!company.cbti && <WorkStyleInvite key={company.id} companyId={company.id} />}
       </section>
       <CompanyIdentityFacts company={company} />
@@ -110,7 +111,7 @@ export function CompanyEvidenceRail({ company }: { company: CompanyListItem }) {
       <section className="py-6">
         <h2 className="flex items-center gap-2 text-lg font-semibold"><ShieldCheck className="size-4 text-muted-foreground" aria-hidden="true" />匿名评价</h2>
         <p className="mt-3 text-sm text-muted-foreground">审核通过后公开展示。</p>
-        <Link href="/legal/privacy" className="mt-1 inline-flex min-h-11 items-center gap-1 text-sm font-medium hover:underline">隐私政策 <ArrowUpRight className="size-4" aria-hidden="true" /></Link>
+        <Link prefetch={false} href="/legal/privacy" className="mt-1 inline-flex min-h-11 items-center gap-1 text-sm font-medium hover:underline">隐私政策 <ArrowUpRight className="size-4" aria-hidden="true" /></Link>
       </section>
     </aside>
   )

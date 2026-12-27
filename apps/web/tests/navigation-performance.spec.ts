@@ -25,7 +25,7 @@ test("discovery, the directory and suggestions share the first page without fetc
   await page.route("**/api/companies/search**", route => fulfillCompanySearch(route, { json: { companies: catalog } }))
   await page.goto("/")
   await expect(page.getByRole("heading", { name: "社区", exact: true })).toBeVisible()
-  await expect(page.getByRole("region", { name: "星球探索" }).getByRole("link", { name: "进入测试公司甲公司论坛" })).toBeVisible()
+  await expect(page.getByRole("region", { name: "社区星球" }).getByRole("link", { name: "进入测试公司甲公司论坛" })).toBeVisible()
   await page.getByRole("navigation", { name: "社区板块" }).getByRole("link", { name: "找公司", exact: true }).click()
   await expect(page.getByRole("heading", { name: "测试公司甲" })).toBeVisible()
   await expect.poll(() => requests.filter(p => p.get("page") === "1").map(p => p.get("sort")).sort()).toEqual(["recent", "reviews"])

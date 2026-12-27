@@ -1,6 +1,6 @@
 "use client"
 import { PhotoPicker } from "./photo"
-import { useEffect, useEffectEvent, useImperativeHandle, useRef, useState, type Ref } from "react"
+import { useCallback, useEffect, useEffectEvent, useImperativeHandle, useRef, useState, type Ref } from "react"
 import { ChevronUp, PenLine, Search } from "lucide-react"
 import { useRouter, useSearchParams } from "next/navigation"
 import { submitWithShortcut } from "./forum-keyboard"
@@ -12,6 +12,7 @@ import { WebButton } from "@/components/ui/web-button"
 import { Textarea } from "@/components/ui/textarea"
 import { useAuth } from "@/lib/auth-context"
 import { forumCategories, forumCategorySchema, forumPostInput, forumReceipt } from "@/lib/forum"
+import { topicTitle } from "@/lib/cbti-topics"
 import { threadHref } from "./forum-path"
 import { forumFetch, forumBody } from "./forum-client"
 
@@ -44,27 +45,54 @@ function focusAndReveal(target?: HTMLElement | null, editor?: HTMLDetailsElement
 export function PostComposer(props: Props) {
   const { user, loading } = useAuth()
   if (loading) return props.inline && <div className="h-16 border-b border-border" aria-busy="true" />
-  return <ComposerForm key={(user?.id || "guest") + ":" + props.companyId} {...props} owner={user?.id} />
+  return <BoardDrafts key={user?.id || "guest"} {...props} owner={user?.id} />
 }
 
-function ComposerForm({ composerRef, companyId: initialCompanyId, selected, returnTo, inline, owner }: Props & { owner?: string }) {
+// Keep each board's unfinished post (including photos) in this tab's memory.
+// Leaving the hub or changing accounts discards the entire buffer.
+type BoardDraft = z.infer<typeof draftSchema> & { photo?: string; submission?: { signature: string; id: string } }
+type BoardProps = Props & { owner?: string }
+
+function BoardDrafts(props: BoardProps) {
+  const [drafts, setDrafts] = useState(() => new Map<string, BoardDraft>())
+  const { companyId } = props
+  const remember = useCallback((draft?: BoardDraft) => {
+    setDrafts(previous => {
+      const next = new Map(previous)
+      if (draft) next.set(companyId, draft)
+      else next.delete(companyId)
+      return next
+    })
+  }, [companyId])
+  return <ComposerForm key={companyId} {...props} cached={drafts.get(companyId)} remember={remember} />
+}
+
+function ComposerForm({ composerRef, companyId: initialCompanyId, selected, returnTo, inline, owner, cached, remember }:
+  BoardProps & { cached?: BoardDraft; remember: (draft?: BoardDraft) => void }) {
   const signedIn = !!owner
   // During a client transition window.location can still refer to the
   // company overview. Read the incoming URL from the App Router instead.
   const params = useSearchParams()
   const scope = "post:" + initialCompanyId
-  const { draft, continueAfterLogin } = useGuestDraft(scope, draftSchema, owner)
-  const requested = params.get("compose") === "1"
-  // The URL carries a topic, never the other company, a score or draft text.
-  // A restored draft is authoritative even if one of its fields is empty.
-  const initial = draft ?? (requested && initialCompanyId && !params.has("draft") && params.getAll("ask").length === 1
-    ? comparisonStarter(params.get("ask")) : undefined)
-  const [open, setOpen] = useState(requested || !!draft)
+  const { draft: handoff, continueAfterLogin } = useGuestDraft(scope, draftSchema, owner)
+  const [draft] = useState<BoardDraft | undefined>(() => handoff ?? cached)
+  const requested = params.getAll("compose").length === 1 && params.get("compose") === "1"
+  // Only one public template may seed an empty editor. A restored post owns
+  // every field, including any title or body the author deliberately cleared.
+  const [initial] = useState(() => {
+    if (draft || !requested || params.has("draft")) return draft
+    if (params.has("ask")) {
+      if (initialCompanyId && params.getAll("ask").length === 1 && !params.has("cbtiTopic")) return comparisonStarter(params.get("ask"))
+      return
+    }
+    const title = topicTitle(params)
+    if (title) return { title, content: "", category: "question" as const }
+  })
+  const [open, setOpen] = useState(requested || !!handoff)
   const openedBy = useRef<HTMLElement | null>(null)
   const [term, setTerm] = useState("")
   const picker = useForumCompanies(term, open && !initialCompanyId)
   const router = useRouter(), busy = useRef(false)
-  const submission = useRef<{ signature: string; id: string } | null>(null)
   const [companyId, setCompanyId] = useState(initialCompanyId || draft?.companyId || "")
   const restored = useForumCompanies("", !!companyId && !initialCompanyId && !picker.data?.some(item => item.id === companyId), companyId)
   // Follow filters only until a draft, explicit topic or first edit owns the choice.
@@ -73,8 +101,12 @@ function ComposerForm({ composerRef, companyId: initialCompanyId, selected, retu
   const [title, setTitle] = useState(initial?.title ?? ""), [content, setContent] = useState(initial?.content ?? "")
   const [pending, setPending] = useState<DiscussionStarter>()
   const [folded, setFolded] = useState(false)
-  const [photo, setPhoto] = useState<string>()
+  const [photo, setPhoto] = useState(draft?.photo)
+  const submission = useRef(draft?.submission)
   const edited = useRef(Boolean(draft))
+  useEffect(() => {
+    if (edited.current) remember({ companyId, category, title, content, photo, submission: submission.current })
+  }, [companyId, category, title, content, photo, remember])
   const details = useRef<HTMLDetailsElement>(null)
   const body = useRef<HTMLTextAreaElement>(null)
   const heading = useRef<HTMLInputElement>(null)
@@ -89,10 +121,10 @@ function ComposerForm({ composerRef, companyId: initialCompanyId, selected, retu
   }
   const focusOnArrival = useEffectEvent(focusEditor)
   useEffect(() => {
-    if ((!requested && !draft) || !details.current) return
+    if ((!requested && !handoff) || !details.current) return
     details.current.open = true
     focusOnArrival()
-  }, [requested, draft])
+  }, [requested, handoff])
   function applyStarter(starter: DiscussionStarter) {
     setError("")
     setPending(undefined)
@@ -104,6 +136,7 @@ function ComposerForm({ composerRef, companyId: initialCompanyId, selected, retu
     setContent("")
     setFolded(!!starter.companyId)
     edited.current = false
+    remember()
     const target = starter.title ? body : starter.companyId ? heading : companySelect
     focusAndReveal(target.current, details.current)
   }
@@ -137,6 +170,7 @@ function ComposerForm({ composerRef, companyId: initialCompanyId, selected, retu
     if (submission.current?.signature !== signature) submission.current = { signature, id: crypto.randomUUID() }
     const parsed = forumPostInput.safeParse({ companyId, category, title, content, photo, requestId: submission.current.id })
     if (!parsed.success) { setError(parsed.error.issues[0].message); return }
+    remember({ companyId, category, title, content, photo, submission: submission.current })
     busy.current = true; setSaving(true); setError("")
     try {
       const result = await forumFetch<{ post: unknown }>("/api/forum/posts" + (photo ? "?photo=1" : ""), forumBody("POST", parsed.data, owner))
@@ -145,6 +179,7 @@ function ComposerForm({ composerRef, companyId: initialCompanyId, selected, retu
       if (!details.current) return
       const receipt = forumReceipt.safeParse(result.post)
       if (!receipt.success) throw new Error("未能确认发帖结果，请重试")
+      remember()
       router.push(threadHref(receipt.data.id, returnTo))
     } catch (e) { setError(e instanceof Error ? e.message : "发帖失败，请重试") }
     finally { busy.current = false; setSaving(false) }

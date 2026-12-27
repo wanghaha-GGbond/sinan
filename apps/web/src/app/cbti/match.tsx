@@ -1,27 +1,32 @@
 import Link from "next/link"
 import { isCBTIProgress } from "@sinan/shared/src/work-style"
+import { CbtiUnlock } from "../../components/company/cbti-unlock"
 import { WorkStyleInvite } from "../../components/company/work-style-invite"
 import { useEffect, useState } from "react"
 import { ArrowUpRight, Search } from "lucide-react"
 import { axes, planets, trait, type Code } from "@sinan/shared/src/cbti-atlas"
 import { comparableCompanyCode, compareTypes } from "@sinan/shared/src/cbti-test"
-import type { CompanyListItem } from "../../lib/types"
+import type { CBTIProgress, CompanyListItem } from "../../lib/types"
 
 type Choice = Pick<CompanyListItem, "id" | "name" | "shortName">
-export type Example = Choice & { code?: Code }
-type Profile = { id: string; name: string; code?: Code; tied?: boolean }
+export type Example = Choice & { code?: Code; progress?: CBTIProgress; tied?: boolean }
+type Profile = { id: string; name: string; code?: Code; progress?: CBTIProgress; tied?: boolean }
 
 async function publicProfile(id: string, signal: AbortSignal): Promise<Profile> {
   const res = await fetch("/api/companies/" + encodeURIComponent(id), { signal })
   if (!res.ok) throw Error("company")
   const { company: c }: { company: CompanyListItem } = await res.json()
-  if (!c || c.id !== id) throw Error("company")
+  if (!c || c.id !== id || typeof c.name !== "string" || !c.name.trim() ||
+      (c.shortName != null && typeof c.shortName !== "string") ||
+      (c.reviewStatus !== undefined && c.reviewStatus !== "reviewable")) throw Error("company")
   const p = isCBTIProgress(c.cbtiProgress) ? c.cbtiProgress : undefined
   const code = comparableCompanyCode(c.cbti, p)
-  return { id, name: c.shortName || c.name, code, tied: p?.tied }
+  return { id, name: c.shortName || c.name, code, progress: p, tied: p?.tied }
 }
 
-export function Match({ code, company, examples }: { code: Code; company?: string; examples?: Example[] }) {
+export function Match({ code, company, examples, active, selected, discuss }: {
+  code: Code; company?: string; examples?: Example[]; active: boolean; selected: (company?: Pick<Choice, "id" | "name">)=>void; discuss: (i: number)=>void
+}) {
   const [term, setTerm] = useState("")
   const [choices, setChoices] = useState<Choice[]>([])
   const [id, setId] = useState(company || examples?.[0]?.id || "")
@@ -32,12 +37,15 @@ export function Match({ code, company, examples }: { code: Code; company?: strin
   function update(query: string, pick = "") {
     setTerm(query)
     setId(pick)
+    selected(undefined)
     setError(false)
     setChoices([])
     setProfile(undefined)
     setWaiting(true)
   }
+  const skip = !id && !active
   useEffect(() => {
+    if (skip) return
     const controller = new AbortController()
     const { signal } = controller
     const timer = setTimeout(async () => {
@@ -45,7 +53,7 @@ export function Match({ code, company, examples }: { code: Code; company?: strin
         if (id) {
           const found = examples ? examples.find(c=>c.id===id) : await publicProfile(id, signal)
           if (!found) throw Error("unknown")
-          if (!signal.aborted) setProfile(found)
+          if (!signal.aborted) { setProfile(found); selected({ id:found.id, name:found.name }) }
         } else {
           const q = term.trim()
           let items = examples?.filter(c=>c.name.includes(q))
@@ -54,7 +62,10 @@ export function Match({ code, company, examples }: { code: Code; company?: strin
             if (!res.ok) throw Error("search")
             items = (await res.json()).companies
           }
-          if (!Array.isArray(items)) throw Error("search")
+          if (!Array.isArray(items) || !items.every(item =>
+            item && typeof item.id === "string" && /^[a-zA-Z0-9_-]{1,128}$/.test(item.id) &&
+            typeof item.name === "string" && item.name.trim() && (item.shortName == null || typeof item.shortName === "string")
+          )) throw Error("search")
           if (!signal.aborted) setChoices(items)
         }
       } catch {
@@ -64,11 +75,11 @@ export function Match({ code, company, examples }: { code: Code; company?: strin
       }
     }, id || examples ? 0 : 240)
     return () => { clearTimeout(timer); controller.abort() }
-  }, [id, term, attempt, examples])
+  }, [id, term, attempt, examples, selected, skip])
   const other = profile?.code
   const match = other && compareTypes(code, other)
   return <section className="orb-match">
-    <div className="orb-row"><h2>公司匹配</h2>
+    <div className="orb-row"><h2>{id ? "工作方式" : "想看哪家公司？"}</h2>
       {id && <button onClick={()=>update("")}>换家公司 <Search size={16}/></button>}
     </div>
     {examples && <small>虚构公司 · 仅演示匹配，不计入站内数据</small>}
@@ -90,10 +101,14 @@ export function Match({ code, company, examples }: { code: Code; company?: strin
         <small>同一家公司的不同团队，做事方式也可能不同。</small>
       </> : <>
         <h3>{profile.name} · {profile.tied ? "意见相持" : "样本征集中"}</h3>
-        <p>四项各需至少 5 人回答，平票暂不定型。</p>
+        <CbtiUnlock progress={profile.progress} />
         {!examples && <Link prefetch={false} href={"/submit/review?companyId="+encodeURIComponent(profile.id)+"&questionnaire=1"}>补充工作方式问卷 <ArrowUpRight size={16}/></Link>}
         {!examples && <WorkStyleInvite key={profile.id} companyId={profile.id} />}
       </>)}
+      {profile && <button className="orb-discuss" onClick={()=>{
+        const different = match?.same.indexOf(false) ?? -1
+        discuss(different < 0 ? 0 : different)
+      }}>聊聊这里的工作方式 <ArrowUpRight size={16}/></button>}
       {profile && !examples && <div className="orb-links">
         <Link prefetch={false} href={"/company/"+encodeURIComponent(profile.id)+"/ratings"}>给公司打分 <ArrowUpRight size={16}/></Link>
         <Link prefetch={false} href={"/company/"+encodeURIComponent(profile.id)+"/community"}>问问大家 <ArrowUpRight size={16}/></Link>

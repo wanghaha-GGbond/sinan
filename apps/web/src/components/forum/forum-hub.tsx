@@ -2,6 +2,7 @@
 import { PostPhoto } from "./photo"
 import { useRef, useState } from "react"
 import "./planet.css"
+import { ForumBoards } from "./forum-boards"
 import { PlanetBrowser, usePlanetOrbit } from "./planet-browser"
 import { ExploreTopics, LoadMore, StreamBar } from "./forum-stream"
 import { ForumHeader } from "./forum-header"
@@ -55,9 +56,7 @@ export function ForumHub({ company, directory = false }: { company?: CompanyList
   const finding = !company && (directory || params.get("view") === "companies")
   const legacy = !finding && !company && params.get("view") === "reviews"
   const catalog = useCompanyCatalog(legacy)
-  const [search, setSearch] = useState("")
   const composer = useRef<ComposerHandle>(null)
-  const picker = useForumCompanies(search, !!search.trim() && !legacy && !finding)
   const named = useForumCompanies("", !!companyId && !company && !legacy && !finding, companyId)
   const selected = company ?? named.data?.find(c => c.id === companyId)
   const returnTo = `${company ? `/company/${company.id}/community` : "/community"}${params.size ? `?${params}` : ""}`
@@ -131,9 +130,6 @@ export function ForumHub({ company, directory = false }: { company?: CompanyList
   const reopened = useReadingReturn(returnTo, user?.id, !loading && !legacy && !finding, posts)
   const emptyFeed = posts.isSuccess && !rows.some(post => post.status === "visible")
   const suggestions = useForumCompanies("", !company && !finding && !legacy && emptyFeed && !companyId && feed === "all")
-  // Populate the sidebar from the current feed without a second startup request.
-  const matching = search.trim() ? picker.data ?? [] : Array.from(new Map(rows.filter(p => p.status === "visible")
-    .map(p => [p.companyId, { id: p.companyId, name: p.companyName, shortName: p.companyName }])).values()).slice(0, 8)
   function filter(key: string, value: string) { const next = new URLSearchParams(params); if (value) next.set(key, value); else next.delete(key); replaceUrlSearchParams(next) }
   function switchBoard(value: string) {
     if ((params.get("view") ?? "") === value) return
@@ -202,6 +198,8 @@ export function ForumHub({ company, directory = false }: { company?: CompanyList
   const compactEmpty = followingHome && !q && !category
   const editEmptyQuery = !!q && !rows.length && posts.isSuccess && (!company || !showFilters) && (!followingHome || follows.isSuccess)
   const filterChips = activeFilters.filter(item => item.key !== "q" || !editEmptyQuery)
+  const stream = feed !== "mine" && <StreamBar key={JSON.stringify(postsKey)} company={companyId} feed={feed} sort={sort} first={rows[0]?.id}
+    watch={publicStream && sort === "latest" && posts.isSuccess} busy={posts.isFetching} refresh={refreshPosts} choose={chooseStream} />
   const filters = <div className="space-y-3 pb-4">
           {ranges}
           <ForumSearch key={q} query={q} onSearch={value => filter("q", value)} />
@@ -222,25 +220,21 @@ export function ForumHub({ company, directory = false }: { company?: CompanyList
       <WebButton id="forum-account-check" variant="secondary" className="mt-3" onClick={recheck}>重新核验账号</WebButton>
     </div> : finding ? directory ? <CompanyDirectoryPanel /> : <CompanyDiscovery /> : legacy ? <><CompanyReviewFeed companyId={companyId} companies={catalog.data ?? []} /><ReviewDiscussions /></> : <div className={company ? "grid items-start gap-6 sm:my-4 lg:grid-cols-[minmax(0,1fr)_280px]" : "planet-layout"}>
       {!company && <PlanetBrowser orbit={orbit} />}
-      <aside className="water-directory sticky top-20 order-last hidden min-w-0 rounded-2xl border border-border bg-card p-5 lg:block" aria-label="公司论坛目录">
-        <h2 className="text-sm font-semibold">公司讨论</h2>
-        <input aria-label="查找公司论坛" type="search" maxLength={80} value={search} onChange={e => setSearch(e.target.value)}
-          placeholder="公司、品牌或证券代码" className="my-3 min-h-11 w-full rounded-xl border border-input bg-background px-3 text-sm focus-visible:outline-2 focus-visible:outline-ring" />
-        <div className="flex flex-col gap-1">
-          {matching.map(c => <Link key={c.id} prefetch={false} href={companyHref(c.id)} aria-current={companyId === c.id ? "page" : undefined}
-            className="inline-flex min-h-11 items-center gap-2.5 rounded-lg px-2 text-sm hover:bg-muted aria-[current=page]:bg-primary-tint">
-            <CompanyLogo company={c} className="size-8 rounded-lg p-1.5 text-xs sm:size-8" /><span className="truncate">{c.shortName || c.name}</span>
-          </Link>)}
-          {search.trim() && (picker.waiting ? <p role="status">查找中…</p> : picker.isError ?
-            <button type="button" onClick={() => void picker.refetch()}>重试查找</button> : !matching.length && <p className="py-2 text-sm">没有匹配的公司</p>)}
-          <div className="col-span-full mt-2 grid grid-cols-2 gap-1 border-t border-border">
-          <Link className="inline-flex min-h-11 items-center text-sm text-primary-deep" href={companyHref()}>全部公司</Link>
-          <Link className="inline-flex min-h-11 items-center text-sm text-muted-foreground" href={`/companies?q=${encodeURIComponent(search.trim())}`}>浏览公司目录 →</Link>
-          </div>
-        </div>
-      </aside>
+      <ForumBoards key={user?.id || "guest"} posts={rows} companies={emptyFeed && !companyId && feed === "all" ? candidates ?? [] : []}
+        selected={selected} companyId={companyId} companyHref={companyHref} feed={feed} category={category}
+        stream={stream} embedded={!!company} />
       <div className="water-feed planet-feed min-w-0 overflow-clip bg-card">
-        {selected && !company && <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-4 py-4 sm:px-6"><div><h2 className="text-sm font-semibold">{selected.name}论坛</h2><Link className="mt-1 inline-flex min-h-11 items-center text-xs text-muted-foreground underline" href={`/company/${selected.id}`}>公司资料与评分</Link><Link className="ml-3 inline-flex min-h-11 items-center text-xs text-primary-deep" href={reviewHref}>评价这家公司</Link></div>{followButton}</div>}
+        {selected && !company && <div className="border-b border-border px-4 pt-4 pb-1 sm:px-6">
+          <div className="flex items-center gap-3">
+            <CompanyLogo decorative company={selected} className="size-10 rounded-xl sm:size-10" />
+            <h2 className="min-w-0 flex-1 font-semibold [overflow-wrap:anywhere]">{selected.shortName || selected.name}论坛</h2>
+            {followButton}
+          </div>
+          <div className="flex flex-wrap gap-x-5 text-sm text-muted-foreground">
+            <Link prefetch={false} className="inline-flex min-h-11 items-center hover:underline" href={`/company/${selected.id}`}>公司资料与评分</Link>
+            <Link prefetch={false} className="inline-flex min-h-11 items-center hover:underline" href={reviewHref}>评价这家公司</Link>
+          </div>
+        </div>}
         {readFollows && !followingHome && follows.isError && <p role="alert" className="text-sm text-destructive">关注列表暂不可用。<button type="button" onClick={() => void follows.refetch()} className="ml-2 min-h-11 underline">重试关注列表</button></p>}
         {followError && <p role="alert" className="text-sm text-destructive">{followError instanceof TypeError ? "关注操作失败，请检查网络后重试。" : followError.message}</p>}
         <div className={company ? "forum-company-tools" : undefined}>
@@ -263,8 +257,7 @@ export function ForumHub({ company, directory = false }: { company?: CompanyList
             <span className="truncate">{label}</span><X className="size-4 shrink-0" aria-hidden />
           </button>)}
         </div>}
-        {feed !== "mine" && <StreamBar key={JSON.stringify(postsKey)} company={companyId} feed={feed} sort={sort} first={rows[0]?.id}
-          watch={publicStream && sort === "latest" && posts.isSuccess} busy={posts.isFetching} refresh={refreshPosts} choose={chooseStream} />}
+        {company && stream}
         {followingHome && user && <FollowingCompanies key={user.id} owner={user.id} query={follows} />}
         {feed !== "all" && !user && !loading ? <div className="rounded-xl border border-border bg-card p-6"><WebButton asChild variant="secondary"><Link href={withNext("/login", returnTo)}>登录后查看{feed === "mine" ? "我的发布" : "关注动态"}</Link></WebButton></div>
           : followingHome && user && !rows.length && !posts.isError && !follows.isSuccess ? null
@@ -307,7 +300,7 @@ export function ForumHub({ company, directory = false }: { company?: CompanyList
               const path = company ? `/company/${company.id}/community` : "/community"
               const href = threadHref(post.id, returnTo)
               return <ForumPostCard key={post.id} post={post} topicHref={path + "?" + topic} href={href}
-                embedded={!!company} reopened={reopened === post.id}
+                embedded={selected?.id === post.companyId} reopened={reopened === post.id}
                 remember={open => rememberPost(client, user?.id, post.id, href, posts.data?.pages.length ?? 1, open)} />
             })}
         {posts.isFetchNextPageError && <p role="alert" className="text-sm text-destructive">后续帖子加载失败，已加载内容保留。</p>}

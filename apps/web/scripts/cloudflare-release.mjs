@@ -1,5 +1,5 @@
 import { execFileSync, spawnSync } from "node:child_process"
-import { readFileSync, writeFileSync, mkdirSync, readdirSync, lstatSync, existsSync, unlinkSync, realpathSync, readlinkSync } from "node:fs"
+import { copyFileSync, readFileSync, writeFileSync, mkdirSync, readdirSync, lstatSync, existsSync, unlinkSync, realpathSync, readlinkSync } from "node:fs"
 import { fileURLToPath } from "node:url"
 import path from "node:path"
 import { authContract, digest, releaseConfiguration, verifyRelease, verifyRollback } from "./cloudflare-release-policy.mjs"
@@ -60,6 +60,20 @@ try {
     // also prevent Next from loading these names out of a local .env file.
     for (const name of ["DATABASE_URL", "AUTH_SECRET", "CRON_SECRET", "RESEND_API_KEY", "ERROR_REPORTING_WEBHOOK", "CLOUDFLARE_API_TOKEN", "CLOUDFLARE_API_KEY", "CLOUDFLARE_ACCOUNT_ID", "ALIYUN_ACCESS_KEY_ID", "ALIYUN_ACCESS_KEY_SECRET"]) env[name] = ""
     run("opennextjs-cloudflare", ["build", "--config", configPath], env)
+    // Only build-time public documents; no authenticated responses, query
+    // strings or data from preview/production requests enter this file.
+    const bundle = path.join(root, ".open-next")
+    const documents = {}
+    for (const route of ["/", "/community", "/cbti"]) {
+      const html = readFileSync(path.join(root, ".next/server/app", (route.slice(1) || "index") + ".html"), "utf8")
+      if (!html.includes("__next_f") || !html.includes(route === "/cbti" ? "开始测试" : "社区")) throw new Error("Unexpected prerender: " + route)
+      const flight = readFileSync(path.join(root, ".next/server/app", (route.slice(1) || "index") + ".rsc"), "utf8")
+      if (!flight || flight.includes("\uFFFD")) throw new Error("Expected a UTF-8 public flight payload: " + route)
+      documents[route] = { html, flight }
+    }
+    writeFileSync(path.join(bundle, "public-documents.json"), JSON.stringify(documents))
+    copyFileSync(path.join(root, "scripts/public-worker.mjs"), path.join(bundle, "public-worker.mjs"))
+    copyFileSync(path.join(root, "src/lib/server/security-headers.mjs"), path.join(bundle, "security-headers.mjs"))
     const normalized = normalizeBundleImports(path.join(root, ".open-next"))
     console.log(`Portable module imports: ${normalized.imports} in ${normalized.files} generated files.`)
     run("wrangler", ["versions", "upload", "--config", configPath, "--dry-run"], env)

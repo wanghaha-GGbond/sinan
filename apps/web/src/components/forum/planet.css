@@ -1,10 +1,88 @@
 /* Navigation & feed share the app's theme class; do not filter user content. */
 .planet-hub {--paper:var(--background);--s:var(--muted-foreground);--line:var(--border);--d:var(--s);--solid:var(--foreground);--field:var(--muted);--f:var(--solid);min-height:80vh}
-.planet-layout{display:grid;align-items:start;grid-template-columns:minmax(0,.84fr) minmax(0,1.06fr);gap:24px clamp(36px,6vw,98px);padding:16px 0 42px}
-.planet-layout>aside{grid-area:2/1;position:static;order:0;padding-inline:4%;border:0}
-.planet-layout>aside input{border-radius:24px;padding-inline:20px;background:var(--field);border-color:transparent}
-.planet-layout>aside input ~ div{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
-.planet-layout>.planet-feed{grid-area:1/2/4/3;min-width:0}
+.planet-layout {
+  display: grid;
+  align-items: start;
+  grid-template-columns: minmax(0,.84fr) minmax(0,1.06fr);
+  grid-template-rows: 49px auto auto 1fr;
+  column-gap: clamp(36px, 6vw, 98px);
+  padding: 16px 0 42px;
+}
+.planet-layout > .os-space { grid-area: 1 / 1 / 3 / 2; }
+.planet-layout > .board-switch { grid-area: 1 / 2; }
+.planet-layout > .board-directory { grid-area: 3 / 1; margin-top: 20px; }
+.planet-layout > .planet-feed { grid-area: 2 / 2 / 5 / 3; border-top: 0; border-start-start-radius: 0; border-start-end-radius: 0; }
+.board-directory {
+  min-width: 0;
+  padding: 10px 18px 8px;
+  max-height: calc(100dvh - 102px);
+  overflow-y: auto;
+}
+[data-water="company"] .board-directory { position: sticky; top: 78px; order: 1; }
+.board-index { padding: 8px 0; font-size: 14px; }
+.board-index > a { display: flex; min-height: 58px; gap: 10px; align-items: center; padding: 6px 4px; border-radius: 12px; }
+.board-index > :is(a:hover, a[aria-current]) { background: var(--muted); }
+.board-index > p, .board-index > button { padding-block: 14px; }
+.board-index .board-mark { width: 34px; height: 34px; padding: 6px; border-radius: 50%; font-size: 14px; }
+/* Sorting, company shortcuts and refresh occupy one row. Only shortcuts
+   and the sort choices scroll, so refresh and the directory stay reachable. */
+.board-switch {
+  display: flex;
+  position: relative;
+  align-items: center;
+  min-width: 0;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 24px 24px 0 0;
+  height: 49px;
+}
+.board-strip {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  min-width: 0;
+  gap: 14px;
+  overflow-x: auto;
+  overscroll-behavior-inline: contain;
+  padding-inline: 16px;
+  scrollbar-width: none;
+  scroll-padding-inline: 12px;
+}
+.board-strip::-webkit-scrollbar { display: none; }
+.board-strip > [role="group"] { flex: none; gap: 14px; padding-inline: 0; border: 0; }
+.board-strip:has(.stream-refresh) { margin-right: 44px; }
+.board-switch:has(.stream-refresh)::after {
+  content: "";
+  position: absolute;
+  inset: 1px 44px 1px auto;
+  width: 18px;
+  pointer-events: none;
+  background: linear-gradient(to right, transparent, var(--card));
+}
+.board-strip .stream-refresh { position: absolute; inset-inline-end: 0; top: 2px; }
+.board-strip > a {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  flex: none;
+  min-width: 44px;
+  min-height: 48px;
+  color: var(--muted-foreground);
+  font-size: 14px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.board-strip > a span:last-child { max-width: 8em; text-overflow: ellipsis; overflow: hidden; }
+.board-strip > a:is([aria-current],:hover) { color: var(--orbit); }
+.board-strip > a[aria-current] { font-weight: 600; }
+.board-strip .board-mark { width: 24px; height: 24px; padding: 3px; border-radius: 50%; font-size: 12px; }
+.board-more { min-height: 44px; min-width: 44px; color: var(--muted-foreground); }
+.board-more svg { margin: auto; }
+.board-switch :focus-visible, .board-index :focus-visible { outline: 2px solid var(--ring); outline-offset: -3px; }
+@media (prefers-reduced-motion: no-preference) {
+  .board-strip a, .board-index a { transition: color .16s ease, background-color .18s ease; }
+}
 .planet-layout .os-space{display:flex;position:relative;align-items:center;flex-direction:column;justify-content:center;min-width:0;padding:0;height:auto;align-self:start}
 .os-stage{position:relative;width:100%;aspect-ratio:512/440;touch-action:pan-y pinch-zoom;user-select:none;isolation:isolate}
 .os-traces{position:absolute;inset:0;width:100%;height:100%;opacity:.28;pointer-events:none}
@@ -84,7 +162,12 @@
 @media(max-width:1023px){
  .planet-layout{max-width:740px;margin:auto;display:flex;flex-direction:column;gap:0;padding-top:0}
  .planet-layout>*{width:100%}
- .planet-layout>aside{padding:0;border-bottom:1px solid var(--line)}
+ .planet-layout > .board-directory { margin: 0; max-height: none; border-radius: 0; border-inline: none; border-top: 0; box-shadow: none; }
+ .board-switch { border: 0; border-bottom: 1px solid var(--border); border-radius: 0; }
+ .board-strip { padding-inline: 12px 18px; }
+ .board-strip .stream-refresh { inset-inline-end: 44px; }
+ .board-switch:has(.stream-refresh)::after { right: 88px; }
+ .board-more { border-left: 1px solid var(--border); }
  .planet-layout .os-space{display:flex;flex-direction:row;justify-content:space-evenly;gap:8px;padding:4px 0 8px}
  .os-stage{width:53%;max-width:220px;flex-shrink:0}
  .os-dial{display:grid;grid-template-columns:1fr 1fr;justify-items:center;gap:8px 2px;width:124px;flex-shrink:0;margin:0}
@@ -131,8 +214,9 @@
 .starter-question svg { flex: none; color: var(--muted-foreground); }
 .starter-write { width: 100%; border-radius: 99px; background: var(--foreground); color: var(--background); justify-content: center; font-size: 14px; font-weight: 550; margin-top: 8px; }
 @media (max-width: 639px) {
-  .starters > .starter-heading { min-height: 54px; }
-  .starter-item { padding: 5px 0 7px; }
+  /* Keep the fourth prompt and CTA above the tab bar without shrinking the 44px controls. */
+  .starters > .starter-heading { min-height: 48px; }
+  .starter-item { padding: 1px 0; }
   .starter-write { margin-top: 4px; }
 }
 .starters > .starter-meta { padding-bottom: 12px; }

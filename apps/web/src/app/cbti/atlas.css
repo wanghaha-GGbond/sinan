@@ -104,3 +104,75 @@
 .orb-atlas .orb-links a{font-weight:550;font-size:14px}
 .orb-copy h1{font-size:clamp(30px,4.2vw,46px)}
 @media (max-width:360px){.orb-grid strong{font-size:13px}}
+.orb-dock {max-width:720px; margin:0 auto 18px;scroll-margin-top:74px}
+.orb-dock nav {padding:4px;background:var(--wash);border-radius:50px;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:3px}
+.orb-dock nav button {border-radius:40px;font-size:14px;font-weight:500;transition:background .25s,box-shadow .25s}
+.orb-dock nav button[aria-pressed=true]{background:var(--paper);box-shadow:0 1px 5px #0001,inset 0 0 0 1px var(--line);font-weight:650}
+.orb-dock .orb-match,.orb-friends,.orb-talk {border-top:0;padding:18px 2px 6px}
+.orb-dock h2 {font-size:20px}
+.orb-duet {display:grid;grid-template-columns:1fr 1fr;position:relative;isolation:isolate;text-align:center;max-width:532px;margin:2px auto 18px}
+.orb-duet::before {content:"";position:absolute;inset:23% 4% 47%;border:1px solid var(--line);border-radius:50%;transform:rotate(-10deg);z-index:-1}
+.orb-duet .orbit-art {max-width:218px;margin:auto}
+.orb-duet strong {display:block;font-size:clamp(14px,4vw,19px);font-weight:600;margin-top:3px}
+.orb-duet .orb-meta {font-size:11px}
+.orb-chemistry {padding:15px 0;display:flex;justify-content:space-between;align-items:center;border-block:1px solid var(--line);gap:6px}
+.orb-chemistry b {font-size:clamp(16px,4.3vw,20px);font-weight:600}
+.orb-chemistry span {font-size:13px;white-space:nowrap;color:var(--muted)}
+.orb-pair dl {margin:6px 0 12px}
+.orb-pair dl div {display:grid;grid-template-columns:1fr 38px 20px 1fr;padding:8px 0;align-items:center;font-size:14px}
+.orb-pair dt {grid-column:2;text-align:center;color:var(--muted);font-size:13px}
+.orb-pair dd:nth-child(2) {grid-area:1/1}
+.orb-pair dd:nth-child(3) {grid-area:1/3;color:var(--muted)}
+.orb-pair dd:last-child {grid-area:1/4}
+.orb-pair dd {margin:0;text-align:center}
+.orb-pair svg {margin:auto}
+.orb-pair p,.orb-pick p {font-size:14px;line-height:1.65;margin:6px 0 16px}
+.orb-pair .orb-action,.orb-talk .orb-action {padding:0 19px;gap:12px;font-size:14px}
+.orb-pick label {display:grid;gap:8px;margin:18px 0;font-size:14px}
+.orb-pick label span {position:relative}
+.orb-pick select {appearance:none;background:var(--paper);width:100%;padding:14px 32px 14px 14px;border:1px solid var(--line);border-radius:14px;font:inherit;font-size:16px;color:inherit}
+.orb-pick label svg {position:absolute;right:12px;top:calc(50% - 8px);pointer-events:none}
+.orb-pick .orb-action,.orb-atlas .orb-discuss{width:100%}
+.orb-atlas .orb-discuss {background:var(--wash);border-radius:30px;margin:14px 0 8px;font-weight:550}
+.orb-topics {display:flex;gap:6px;margin:18px 0}
+.orb-topics button {flex:1;border-radius:32px;background:var(--wash);font-size:14px}
+.orb-atlas .orb-topics [aria-pressed=true] {background:var(--ink);color:var(--paper)}
+.orb-question {padding:22px clamp(16px,4vw,28px);border:1px solid var(--line);border-radius:22px}
+.orb-question h3 {font-size:clamp(21px,4.8vw,29px);font-weight:550;margin:18px 0 30px;text-wrap:pretty;line-height:1.5}
+.orb-question .orb-row {flex-wrap:wrap;font-size:14px;gap:4px}
+.orb-talk label {display:grid;gap:10px;margin-top:18px}
+.orb-talk textarea,.orb-manual input {padding:12px;font:inherit;font-size:16px;border:1px solid var(--line);border-radius:12px;width:100%;background:var(--wash);color:inherit}
+.orb-talk textarea {min-height:118px}
+.orb-dialog {overflow:auto;overscroll-behavior:contain;padding-bottom:max(16px,env(safe-area-inset-bottom))}
+.orb-dialog canvas {max-height:calc(93dvh - 260px);min-height:0;margin:0 auto 12px;object-fit:contain}
+.orb-dialog small {text-align:center;margin:9px 0}
+.orb-share-actions {display:flex;gap:8px}
+.orb-share-actions button,.orb-dialog .orb-row a {flex:1;width:auto;min-width:0;font-size:14px;padding:0 6px;gap:5px;border-radius:32px}
+.orb-dialog .orb-share-actions .orb-action {padding:0 12px;font-size:14px;gap:8px}
+.orb-dialog .orb-row a {background:var(--wash);color:var(--ink);font-size:14px;min-height:44px}
+.orb-share-actions button+button {background:var(--wash)}
+.orb-manual {font-size:13px}
+.orb-dialog .orb-row button[aria-label=关闭] {width:44px}
+.orb-atlas .orb-demo {width:100%;font-size:14px}
+.orb-breakdown .orb-scores {margin:6px 0}
+.orb-result summary {font-size:14px}
+@media(max-height:480px){.orb-dialog canvas{max-height:170px}}
+@media(max-width:760px){
+ .orb-result {gap:2px;padding-bottom:14px}
+ .orb-result .orb-stage {width:min(60vw,24svh,212px)}
+ .orb-result .orb-traits {margin:10px 0 16px}
+ .orb-result summary {text-align:center;color:var(--muted)}
+ .orb-result .orb-breakdown {margin-bottom:4px}
+ .orb-result-row .orb-action {flex:1;gap:12px;font-size:15px}
+ .orb-result-row .orb-minor {padding:0 8px}
+ .orb-result h1 {margin:6px 0}
+ .orb-dialog {padding-inline:14px}
+ .orb-pair .orb-action {font-size:13px;gap:6px;padding:0 13px}
+ .orb-dock .orb-row {gap:7px}
+}
+@media(prefers-reduced-motion:no-preference){
+ .orb-duet .orbit-art {animation:orb-tide 8s ease-in-out infinite}
+ .orb-duet>div+div .orbit-art {animation-delay:-4s}
+}
+.orb-question .orb-meta {overflow-wrap:anywhere;letter-spacing:.04em}
+.orb-atlas .orb-match h2 {font-size:19px}

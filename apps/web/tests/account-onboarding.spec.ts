@@ -17,10 +17,11 @@ test(`email registration opens from mobile navigation and lands on an editable p
     return route.fulfill({ status: 201, json: { user } })
   })
   await page.route("**/api/me", (route) => route.fulfill({ json: {
-    user: { ...user, reputationScore: 0 }, stats: { directionPoints: 0, nextLevelPoints: 100, streakDays: 0, helpedCount: 0 },
+    user: { ...user, displayName: registered?.displayName, jobBand: registered?.jobBand, yearsOfExperience: registered?.yearsOfExperience, reputationScore: 0 }, stats: { directionPoints: 0, nextLevelPoints: 100, streakDays: 0, helpedCount: 0 },
     dailyTasks: [], badges: [], myReviews: [], favoriteCompanies: [], verifications: [], invites: { total: 0, used: 0, unused: [] },
   } }))
   await page.route("**/api/me/profile", (route) => {
+    expect(route.request().headers()["x-sinan-form-owner"]).toBe(user.id)
     saved = route.request().postDataJSON()
     return route.fulfill({ json: { updated: true, pendingReview: [] } })
   })
@@ -38,16 +39,39 @@ test(`email registration opens from mobile navigation and lands on an editable p
   await page.getByLabel("密码", { exact: true }).fill("RegistrationTest123!")
   await page.getByLabel("确认密码", { exact: true }).fill("RegistrationTest123!")
   await page.screenshot({ path: testInfo.outputPath("email-register-375.png"), fullPage: true })
+  const profile = page.getByRole("button", { name: /个人资料.*选填/ })
+  await expect(profile).toHaveAttribute("aria-expanded", "false")
+  await profile.click()
+  await expect(profile).toHaveAttribute("aria-expanded", "true")
+  await page.getByRole("button", { name: "随机取名" }).click()
+  const name = page.getByLabel("昵称", { exact: true })
+  await expect(name).not.toHaveValue("")
+  await name.fill("person@example.test")
+  await page.getByRole("button", { name: "注册", exact: true }).click()
+  await expect(page.locator("form").getByRole("alert")).toContainText("联系方式")
+  expect(registered).toBeUndefined()
+  await name.fill(" 周五见 ")
+  await page.getByLabel("职级", { exact: true }).fill("初级")
+  await page.getByLabel("工作年限").fill("0")
+  await profile.click()
+  await expect(profile).toHaveAttribute("aria-expanded", "false")
+  await expect(page.getByLabel("邮箱验证码", { exact: true })).toHaveValue("135790")
+  await profile.click()
+  await expect(name).toHaveValue(" 周五见 ")
+  await page.screenshot({ path: testInfo.outputPath("profile-register-375.png") })
   await page.getByRole("button", { name: "注册", exact: true }).click()
   await expect(page).toHaveURL(/\/me$/)
-  expect(registered).toEqual({ email: "person@example.test", verificationCode: "135790", password: "RegistrationTest123!", ...(inviteRequired ? { inviteCode: "TESTABCD" } : {}) })
+  expect(registered).toEqual({ displayName: "周五见", jobBand: "初级", yearsOfExperience: 0, email: "person@example.test", verificationCode: "135790", password: "RegistrationTest123!", ...(inviteRequired ? { inviteCode: "TESTABCD" } : {}) })
   await expect(page.getByRole("heading", { name: "个人主页", exact: true })).toBeVisible()
   await expect(page.getByRole("link", { name: "个人主页", exact: true })).toBeVisible()
+  await expect(page.getByTestId("profile-summary")).toContainText("初级 · 职场新人")
   await page.getByRole("button", { name: /编辑个人资料/ }).click()
+  await expect(name).toHaveValue("周五见")
   await page.getByLabel("昵称", { exact: true }).fill("新的昵称")
   await page.getByRole("button", { name: "保存资料", exact: true }).click()
   await expect(page.getByText("资料已保存", { exact: true })).toBeVisible()
   expect(saved?.displayName).toBe("新的昵称")
+  await expect(page.getByTestId("profile-summary")).toContainText("新的昵称")
   await expect(page.getByRole("link", { name: "账号与数据", exact: true }).first()).toHaveAttribute("href", "/settings/account")
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
   await page.screenshot({ path: testInfo.outputPath("personal-page-375.png"), fullPage: true })
@@ -191,6 +215,9 @@ test("registration ignores a stale email response and focuses field errors witho
   })
   await page.route("**/api/auth/register", route => {
     submissions++
+    expect(route.request().postDataJSON()).toEqual({
+      email: "new@example.test", verificationCode: "135790", inviteCode: "TESTABCD", password: "Example-1234!",
+    })
     return route.fulfill({ status: 400, json: { error: "验证码错误或已失效，请重新获取" } })
   })
   const query = "?next=" + encodeURIComponent("/community?feed=following")

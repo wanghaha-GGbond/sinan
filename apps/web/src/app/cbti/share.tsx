@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react"
-import { Download, Share2, X } from "lucide-react"
+import { Copy, Download, Share2, X } from "lucide-react"
 import { badgeRows, planets, type Code } from "@sinan/shared/src/cbti-atlas"
 import { planetUrl } from "@sinan/shared/src/cbti-planet"
 
@@ -50,6 +50,19 @@ export function ShareCard({ code, close }: { code: Code; close: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null)
   const canvas = useRef<HTMLCanvasElement>(null)
   const [card, setCard] = useState<{ url: string; file: File; native: boolean }>()
+  const [fallback, setFallback] = useState("")
+  const [copied, setCopied] = useState(false)
+  const localFile = location.protocol === "file:"
+  // Retain the deployment prefix without forwarding company, quiz or invite parameters.
+  const invite = localFile ? code : location.origin + location.pathname + "#friend=" + code
+  async function copyInvite() {
+    try { await navigator.clipboard.writeText(invite); setCopied(true); setFallback("") }
+    catch { setFallback(invite) }
+  }
+  async function inviteFriend() {
+    try { await navigator.share({title:"在场 · 工位搭子",text:"我测出了「"+planets[code][0]+"」，看看咱俩怎么搭？",url:invite}) }
+    catch (e) { if (!(e instanceof Error && e.name === "AbortError")) setFallback(invite) }
+  }
   const [error, setError] = useState("")
   useEffect(()=>{
     const modal = dialog.current!
@@ -72,9 +85,15 @@ export function ShareCard({ code, close }: { code: Code; close: () => void }) {
   return <dialog ref={dialog} className="orb-dialog" onCancel={close} aria-label="分享我的工位人设">
     <div className="orb-row">分享我的工位人设<button aria-label="关闭" onClick={close}><X size={21}/></button></div>
     <canvas ref={canvas} width="1080" height="1350" aria-label={planets[code][0]+" 分享卡片"}/>
+    <div className="orb-share-actions">
+      <button className="orb-action" onClick={copyInvite}><Copy size={16}/><span aria-live="polite">{copied ? "已复制" : localFile ? "复制人格代码" : "复制对比链接"}</span></button>
+      {!localFile && typeof navigator.share === "function" && <button onClick={inviteFriend}>邀请好友 <Share2 size={16}/></button>}
+    </div>
+    {fallback && <label className="orb-manual">长按复制<input readOnly value={fallback} onFocus={e=>e.currentTarget.select()}/></label>}
+    <small>{localFile ? "把四字母代码发给朋友，在好友对比里选择。" : "链接只含人格代码，不带公司和答题记录。"}</small>
     {card && <div className="orb-row">
       <a className="orb-action" href={card.url} download={card.file.name}>保存图片 <Download size={16}/></a>
-      {card.native && <button onClick={send}>分享 <Share2 size={16}/></button>}
+      {card.native && <button onClick={send}>分享图片 <Share2 size={16}/></button>}
     </div>}
     {error && <p role="alert">{error}</p>}
   </dialog>

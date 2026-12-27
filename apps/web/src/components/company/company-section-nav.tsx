@@ -16,7 +16,7 @@ export function CompanySectionNav({ id, active }: { id: string; active: CompanyS
   return (
     <nav className={styles.tabs} aria-label="公司信息导航">
       {sections.map(([label, path]) => (
-        <Link key={label} href={base + path} aria-current={label === active ? "page" : undefined}
+        <Link prefetch={false} key={label} href={base + path} aria-current={label === active ? "page" : undefined}
           className="inline-flex min-h-12 items-center justify-center rounded-t-lg font-semibold focus-visible:outline-2 focus-visible:outline-ring">
           {label}
         </Link>

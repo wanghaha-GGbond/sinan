@@ -69,7 +69,7 @@ export function StreamBar({ company, sort, feed, first, watch, busy, refresh, ch
     {[["latest", "最新"], ["useful", "最多赞同"], ...(!company ? [["following", "关注"]] : [])].map(([view, label]) =>
       <button key={view} type="button" aria-pressed={active === view} onClick={() => choose(view)}
         className="min-h-12 min-w-11 border-b-2 border-transparent text-sm font-medium text-muted-foreground hover:text-foreground aria-pressed:border-[var(--orbit)] aria-pressed:font-bold aria-pressed:text-[var(--orbit)]">{label}</button>)}
-    <button type="button" aria-label="刷新讨论" disabled={busy} onClick={refresh} className="ml-auto grid size-11 place-items-center rounded-full text-muted-foreground hover:bg-muted">
+    <button type="button" aria-label="刷新讨论" disabled={busy} onClick={refresh} className="stream-refresh ml-auto grid size-11 place-items-center rounded-full text-muted-foreground hover:bg-muted">
       <RefreshCw size={16} aria-hidden className={busy ? "motion-safe:animate-spin" : ""} /></button>
     {watch && arrival && arrival !== first && <button type="button" disabled={busy} onClick={refresh}
       className="fixed top-20 left-1/2 z-40 flex min-h-11 -translate-x-1/2 items-center gap-1 rounded-full bg-[#1465de] px-4 text-sm font-semibold text-white shadow-md">
