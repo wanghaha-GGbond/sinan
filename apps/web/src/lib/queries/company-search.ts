@@ -61,7 +61,7 @@ export function useCompanySuggestions() {
       // Only unfiltered, recently loaded rows are suitable for suggestions.
       const fresh = <T,>(state?: { data?: T; isInvalidated: boolean; dataUpdatedAt: number }) =>
         state && !state.isInvalidated && Date.now() - state.dataUpdatedAt < catalogFreshMs ? state.data : undefined
-      const rows = fresh(first)?.companies ?? fresh(catalog) ?? await client.fetchQuery(companySearchOptions())
+      const rows = fresh(first)?.companies ?? fresh(catalog) ?? (await client.fetchQuery(companySearchOptions())) ?? []
       return [...new Set(rows.slice(0, 50).map(row => row.shortName || row.name).filter(Boolean))].slice(0, 6)
     },
     staleTime: catalogFreshMs,
