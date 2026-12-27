@@ -1,3 +1,4 @@
+import { sql } from "drizzle-orm"
 import { expect, test } from "../database-fixture"
 import { db } from "../../src/db/client"
 import { verifyReadinessSchema } from "../../src/lib/server/readiness-schema"
@@ -5,6 +6,15 @@ import { GET } from "../../src/app/api/health/ready/route"
 
 test("all current migrations satisfy the release schema readiness contract", async () => {
   await expect(verifyReadinessSchema((query) => db.execute(query))).resolves.toBeUndefined()
+})
+
+test("a missing required column rejects readiness despite a valid migration journal", async () => {
+  // pg_temp shadows only this transaction's point_entries. Never alter the real table.
+  const probe = db.transaction(async tx => {
+    await tx.execute(sql`create temporary table point_entries (id integer) on commit drop`)
+    await verifyReadinessSchema(query => tx.execute(query))
+  })
+  await expect(probe).rejects.toMatchObject({ cause: { code: "42703" } })
 })
 
 test("ready returns compatible release metadata only with valid config and migrated database", async () => {
