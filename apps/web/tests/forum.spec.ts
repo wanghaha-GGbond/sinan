@@ -3,6 +3,21 @@ import { NextRequest } from "next/server"
 import { randomUUID } from "node:crypto"
 import { readFileSync } from "node:fs"
 import { resolve } from "node:path"
+import sharp from "sharp"
+import { cleanPhoto as rejectWorkerPhoto } from "../src/lib/server/work-photo-worker"
+
+test("native photos are re-encoded on Node and rejected before storage on Workers", async () => {
+  const png = await sharp({ create: { width: 3, height: 4, channels: 3, background: "#123456" } })
+    .withMetadata().png().toBuffer()
+  const data = "data:image/png;base64," + png.toString("base64")
+  const { cleanPhoto } = await import("../src/lib/server/work-photo")
+  const jpeg = await cleanPhoto(data)
+  expect(jpeg).toMatch(/^data:image\/jpeg;base64,/)
+  const meta = await sharp(Buffer.from(jpeg.split(",")[1], "base64")).metadata()
+  expect(meta.exif).toBeUndefined()
+  expect(meta.format).toBe("jpeg")
+  await expect(rejectWorkerPhoto()).rejects.toMatchObject({ status: 503 })
+})
 
 test("original SVG assets stay same-origin, vector-only and script-free", () => {
   for (const name of ["conversation", "review", "company", "reply", "agree", "quiet"]) {

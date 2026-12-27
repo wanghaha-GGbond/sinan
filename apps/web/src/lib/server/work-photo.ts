@@ -1,6 +1,6 @@
 import sharp from "sharp"
 import { maxPhotoBytes } from "@sinan/shared"
-import { ForumError } from "@/lib/forum"
+import { ForumError } from "../forum"
 
 // Never store the source file, filename, GPS location, EXIF or animated frames.
 // The decoder detects the format independently of the supplied media type.
