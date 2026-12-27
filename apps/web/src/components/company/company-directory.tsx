@@ -8,6 +8,7 @@ import { keepPreviousData, useQuery } from "@tanstack/react-query"
 import { Building2, ChevronDown, Plus, Search, X } from "lucide-react"
 
 import { DirectoryCard } from "./directory-card"
+import styles from "./company-experience.module.css"
 import { CompanyListSkeleton } from "@/components/company/company-list-skeleton"
 import { directorySort } from "@/lib/company-directory"
 import { directoryQuery } from "@/lib/queries/directory-query"
@@ -170,7 +171,7 @@ function DirectoryResults({ leaderboard }: { leaderboard?: CompanyLeaderboardDat
       </div>}
       {result.isError && !searching ? <div role="status" className="rounded-xl bg-muted px-4 py-6 text-center text-sm">公司数据暂时不可用，请稍后再试。<button className="min-h-11 px-3 font-semibold underline" onClick={() => void result.refetch()}>重试</button></div>
       : !data ? <CompanyListSkeleton variant="directory" resultsOnly /> : data.companies.length ? (
-        <div data-testid="company-directory-grid" className="grid lg:grid-cols-2 lg:gap-x-10">
+        <div data-testid="company-directory-grid" className={styles.catalogGrid}>
           {data.companies.map(company => <DirectoryCard key={company.id} company={company} query={term} showRecommendation={sort === "recommendation"} />)}
         </div>
       ) : (

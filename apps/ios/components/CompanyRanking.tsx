@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useRef, useState } from "react"
-import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native"
+import { useCallback, useEffect, useId, useRef, useState } from "react"
+import { ActivityIndicator, Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native"
 import { Link, useFocusEffect } from "expo-router"
 import { ArrowLeftRight, ChevronDown, Info, Trophy } from "lucide-react-native"
+import Svg, { Defs, LinearGradient, Rect, Stop } from "react-native-svg"
 import { getLeaderboard, type Leaderboard } from "../lib/api"
 import { darkPalette } from "../theme"
 import { CompanyTitle, isCompanyScore } from "./CompanyTitle"
@@ -12,6 +13,22 @@ import { Action, useDirectoryStyles } from "./DirectoryUI"
 export type BoardView = { period: keyof Leaderboard; expanded: boolean; compare: boolean; rules: boolean }
 const demo = process.env.EXPO_PUBLIC_DEMO_RATINGS === "true"
 const periodNames = { year: "年度", month: "本月" }
+
+export function CompanyGlass({ subtle = false }: { subtle?: boolean }) {
+  const night = useColors() === darkPalette
+  // On web the directory and the previous screen can share the same SVG namespace.
+  const id = "companyGlass" + useId().replace(/[^a-zA-Z0-9]/g, "")
+  return <Svg accessible={false} pointerEvents="none" style={StyleSheet.absoluteFill} width="100%" height="100%">
+    <Defs>
+      <LinearGradient id={id} x1="0%" y1="0%" x2="97%" y2="100%">
+        <Stop offset="0%" stopColor={night ? "#141A27" : "#F1F5FF"} />
+        <Stop offset="47%" stopColor={night ? "#1C2B47" : "#D8E6FF"} />
+        <Stop offset="100%" stopColor={night ? "#101720" : "#E7F6FF"} />
+      </LinearGradient>
+    </Defs>
+    <Rect width="100%" height="100%" rx={17} fill={"url(#" + id + ")"} opacity={subtle ? 0.35 : 1} />
+  </Svg>
+}
 
 function ranked(data: Leaderboard | undefined, period: keyof Leaderboard) {
   const rows = data?.[period]?.leaders
@@ -30,6 +47,8 @@ export function CompanyRanking({ visible, board, setBoard, beforeOpen, onReady, 
   const S = useDirectoryStyles()
   const R = useStyles()
   const colors = useColors()
+  const { height, width } = useWindowDimensions()
+  const compact = height < 650
   const [retry, setRetry] = useState(0)
   const [data, setData] = useState<Leaderboard>()
   const { period, expanded, compare, rules } = board
@@ -67,6 +86,7 @@ export function CompanyRanking({ visible, board, setBoard, beforeOpen, onReady, 
   const caption = periodNames[other]
 
   return <View testID="company-ranking" onLayout={event => { top.current = event.nativeEvent.layout.y }} style={R.board}>
+    <CompanyGlass />
     <View style={[S.row, R.heading]}>
       <Pressable accessibilityRole="button" accessibilityLabel="榜单规则" accessibilityState={{ expanded: rules }}
         aria-expanded={rules} onPress={() => setBoard({ ...board, rules: !rules })} style={R.control}>
@@ -96,7 +116,7 @@ export function CompanyRanking({ visible, board, setBoard, beforeOpen, onReady, 
           </Pressable>}
         </View>
         {!rows.length && <Text style={[S.text, R.empty]}>本期还没有达到上榜条件的公司。</Text>}
-        <View>
+        <View style={compact ? R.tightList : R.list}>
           {rows.map((item, index) => {
             const match = peers?.get(item.id)
             const secondary = !compare ? [item.city, item.industry?.split(" / ")[0]].filter(Boolean).join(" · ")
@@ -104,7 +124,8 @@ export function CompanyRanking({ visible, board, setBoard, beforeOpen, onReady, 
             return <Link key={item.id} push asChild href={`/company/${item.id}`}>
               <Pressable accessibilityRole="link" onPress={beforeOpen}
                 accessibilityLabel={`第 ${index + 1} 名，${item.name}，${item.industry}，${item.city}，${item.score.toFixed(1)} 分，${item.reviewCount} 份评分${compare ? "，" + secondary : ""}`}>
-                {({ pressed }) => <View style={[S.row, R.leader, index === 0 && R.leaderFirst, pressed && R.pressed]}>
+                {({ pressed }) => <View style={[S.row, R.leader, width < 360 && R.narrow, compact && R.compact,
+                  index === 0 && R.leaderFirst, pressed && R.pressed]}>
                   <Text style={[R.rank, index === 0 && R.gold, index === 1 && R.silver, index === 2 && R.bronze]}>{index + 1}</Text>
                   <CompanyMark id={item.id} name={item.name} size={30} />
                   <View style={R.grow}>
@@ -130,7 +151,8 @@ export function CompanyRanking({ visible, board, setBoard, beforeOpen, onReady, 
 }
 
 const useStyles = themed(colors => StyleSheet.create({
-  board: { paddingTop: 4, borderTopColor: colors.borderSoft, borderTopWidth: StyleSheet.hairlineWidth },
+  board: { paddingHorizontal: 9, paddingBottom: 8, borderRadius: 18, borderWidth: 1,
+    backgroundColor: colors.surface, borderColor: colors === darkPalette ? "#31405B" : "#D3E0F6" },
   heading: { flexWrap: "wrap", rowGap: 0 },
   title: { color: colors.ink, fontWeight: "700", fontSize: 17, lineHeight: 24 },
   periods: { flexDirection: "row" },
@@ -145,9 +167,15 @@ const useStyles = themed(colors => StyleSheet.create({
   compare: { fontSize: 12, color: colors.orbit, fontWeight: "500" },
   loader: { paddingVertical: 20 },
   empty: { paddingBottom: 12 },
-  leader: { gap: 10, minHeight: 58, paddingVertical: 8, borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: colors.borderSoft },
-  leaderFirst: { backgroundColor: "#DCA53C09" },
+  list: { gap: 6 },
+  tightList: { gap: 4 },
+  leader: { gap: 8, minHeight: 58, paddingHorizontal: 9, paddingVertical: 7, borderRadius: 13, borderWidth: 1,
+    backgroundColor: colors === darkPalette ? "#0D121DD6" : "#FFFFFFCC",
+    borderColor: colors === darkPalette ? "#C2DCFF20" : "#FFFFFF" },
+  narrow: { gap: 5, paddingHorizontal: 5 },
+  compact: { minHeight: 44, paddingVertical: 1 },
+  leaderFirst: { backgroundColor: colors === darkPalette ? "#302415EB" : "#FFFAECF2",
+    borderColor: colors === darkPalette ? "#95703A" : "#EBC778" },
   grow: { flex: 1, minWidth: 0, gap: 1 },
   pressed: { opacity: 0.65 },
   note: { color: colors.muted, fontSize: 12, lineHeight: 17 },
@@ -156,6 +184,6 @@ const useStyles = themed(colors => StyleSheet.create({
   gold: { color: colors.gold },
   silver: { color: colors === darkPalette ? "#BBC5D3" : "#647184" },
   bronze: { color: colors === darkPalette ? "#DF9A76" : "#934F26" },
-  expand: { flexDirection: "row", alignItems: "center", justifyContent: "center", minHeight: 44, gap: 4 },
+  expand: { flexDirection: "row", alignItems: "center", justifyContent: "center", minHeight: 44, gap: 4, marginBottom: -8 },
   expandText: { color: colors.orbit, fontWeight: "500", fontSize: 13 },
 }))

@@ -59,10 +59,10 @@ export function CompanyLeaderboard({ year, month, featured }: CompanyLeaderboard
   }
 
   return (
-    <section ref={section} className="mt-1 scroll-mt-16 border-y border-border lg:mt-4" aria-labelledby="company-leaders-heading">
+    <section ref={section} className={`${styles.board} mt-1 scroll-mt-16 lg:mt-4`} aria-labelledby="company-leaders-heading">
       <div className="flex min-h-[60px] flex-wrap items-center justify-between gap-x-1 py-2 sm:gap-x-3">
         <div aria-live="polite" className="mr-auto">
-          <h2 id="company-leaders-heading" className="flex items-center gap-1.5 text-base font-semibold sm:text-lg">
+          <h2 id="company-leaders-heading" className="flex items-center gap-1.5 text-base font-semibold max-[350px]:text-[15px] sm:text-lg">
             <Trophy className="size-4 text-[#a46b06] dark:text-[#e7b75e]" strokeWidth={1.7} aria-hidden />
             {period === "year" ? "年度" : "本月"}公司评分榜
           </h2>
@@ -114,14 +114,14 @@ export function CompanyLeaderboard({ year, month, featured }: CompanyLeaderboard
       </p>}
       {count ? (
         <ol id="company-leaders-list" aria-label={ranked ? "公司评分排行" : "更多公司"}
-          className="grid grid-cols-1 items-start lg:grid-cols-2 lg:gap-x-10">
+          className="grid grid-cols-1 items-start gap-1.5 pb-1 lg:grid-cols-2 lg:gap-x-3 lg:gap-y-2">
           {visible.map(({ company, rank }, index) => {
             const open = ranked && params.get("compare") === company.id
             const base = `/company/${encodeURIComponent(company.id)}`
             return <li key={company.id} value={rank} data-rank={ranked ? rank : undefined} className={`${styles.row} min-w-0 ${index >= limit ? "hidden lg:block" : ""}`}>
               <div className="flex min-w-0 items-center">
                 <Link href={base} prefetch={false}
-                  className="group flex min-h-14 min-w-0 flex-1 items-center gap-2 rounded py-1.5 focus-visible:outline-2 focus-visible:outline-ring sm:gap-3">
+                  className="group flex min-h-14 min-w-0 flex-1 items-center gap-1.5 rounded-xl py-1.5 pl-1.5 focus-visible:outline-2 focus-visible:outline-ring sm:gap-3 sm:pl-2.5">
                   {ranked && <span className={styles.rank}>{rank}</span>}
                   <CompanyLogo company={company} eager={index < 5} decorative className="size-8 shrink-0 rounded-lg p-1 sm:size-8" />
                   <span className="min-w-0 flex-1">
@@ -141,7 +141,7 @@ export function CompanyLeaderboard({ year, month, featured }: CompanyLeaderboard
                   <ChevronDown aria-hidden className={`size-4 ${open ? "rotate-180" : ""}`} />
                 </button>}
               </div>
-              {ranked && <div hidden={!open} id={`leader-${company.id}`} className="mb-1 rounded-lg bg-muted px-3 pt-3">
+              {ranked && <div hidden={!open} id={`leader-${company.id}`} className="mx-1.5 mb-1.5 rounded-xl bg-muted px-3 pt-3">
                 {open && <>
                   <p className="mb-2 text-xs text-muted-foreground min-[391px]:hidden">{company.city} · {company.industry}</p>
                   <dl className="flex gap-3">

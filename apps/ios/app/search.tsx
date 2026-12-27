@@ -4,13 +4,14 @@ import { Link, router, useFocusEffect, useLocalSearchParams } from "expo-router"
 import { Check, ChevronDown, ChevronRight, MessageCircle, PenLine, Search, X } from "lucide-react-native"
 import { themed, useColors } from "../components/Appearance"
 import { SolidTopbar } from "../components/SinanPrimitives"
-import { CompanyRanking, type BoardView } from "../components/CompanyRanking"
+import { CompanyGlass, CompanyRanking, type BoardView } from "../components/CompanyRanking"
 import { CultureBadge } from "../components/CompanyCulture"
 import { CompanyTitle, isCompanyScore } from "../components/CompanyTitle"
 import { CompanyMark } from "../components/CompanyMark"
 import { Action, useDirectoryStyles } from "../components/DirectoryUI"
 import { getDirectory, type CompanyPreview, type DirectoryPage } from "../lib/api"
 import { createHistoryReturn } from "../lib/historyReturn"
+import { darkPalette } from "../theme"
 
 const sorts = { reviews: "评价最多", score: "评分最高", recent: "最近收录" }
 const demo = process.env.EXPO_PUBLIC_DEMO_RATINGS === "true"
@@ -37,6 +38,7 @@ function CompanyCard({ company, intent, beforeOpen }: {
   const subtitle = [company.city, company.industry, fullName !== name && fullName].filter(Boolean).join(" · ")
   const samples = rated ? count + " 份评分" + (demo ? "（含示例）" : "") : demo && company.cbti ? "暂无评分 · 含示例" : "暂无评分"
   return <View testID={`company-card-${company.id}`} style={styles.company}>
+    <CompanyGlass subtle />
     <Link push asChild href={posting ? community : rating ? rate : `/company/${company.id}`}>
       <Pressable accessibilityRole="link" onPress={beforeOpen}>
         {({ pressed }) => <View style={[styles.identity, pressed && styles.pressed]}>
@@ -268,12 +270,13 @@ const useStyles = themed(colors => StyleSheet.create({
   filter: { gap: 4, paddingRight: 10, maxWidth: "100%" },
   reset: { minWidth: 44, minHeight: 44, alignItems: "center", justifyContent: "center" },
   option: { minHeight: 48, paddingVertical: 10, borderBottomWidth: 1, borderBottomColor: colors.borderSoft },
-  section: { minHeight: 44, borderBottomColor: colors.borderSoft, borderBottomWidth: StyleSheet.hairlineWidth },
-  company: { paddingTop: 8, borderBottomColor: colors.borderSoft, borderBottomWidth: StyleSheet.hairlineWidth },
-  identity: { flexDirection: "row", gap: 12, alignItems: "center", minHeight: 44 },
+  section: { minHeight: 44, alignContent: "center" },
+  company: { paddingTop: 12, paddingHorizontal: 12, paddingBottom: 2, marginBottom: 6, borderRadius: 18,
+    borderWidth: 1, borderColor: colors === darkPalette ? "#2B374D" : "#DCE4F2", backgroundColor: colors.surface },
+  identity: { flexDirection: "row", gap: 10, alignItems: "center", minHeight: 44 },
   metadata: { flexDirection: "row", alignItems: "center", flexWrap: "wrap", columnGap: 10, rowGap: 1 },
   note: { fontSize: 12, lineHeight: 18, color: colors.muted },
-  actions: { flexDirection: "row", marginLeft: 48, columnGap: 24, flexWrap: "wrap" },
+  actions: { flexDirection: "row", marginLeft: 46, columnGap: 20, flexWrap: "wrap" },
   action: { flexDirection: "row", gap: 6, minHeight: 44, minWidth: 44, alignItems: "center" },
   actionText: { color: colors.textSecondary, fontSize: 13, lineHeight: 19, fontWeight: "500" },
   emphasis: { color: colors.orbit, fontWeight: "600" },

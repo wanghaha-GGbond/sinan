@@ -38,7 +38,7 @@ export function DirectoryCard({ company, query = "", showRecommendation = false,
         href={base}
         data-testid={discovery ? "company-feed-item" : "company-directory-item"}
         prefetch={false}
-        className="group flex min-h-11 min-w-0 flex-1 gap-2.5 pr-11 text-foreground after:absolute after:inset-0 focus-visible:outline-2 focus-visible:outline-ring"
+        className="group flex min-h-11 min-w-0 flex-1 gap-2.5 pr-11 text-foreground after:absolute after:inset-0 after:rounded-2xl focus-visible:outline-2 focus-visible:outline-ring"
         aria-label={`查看${displayName}，${score === null ? "暂无评分" : `公司评分 ${score.toFixed(1)} 分（满分 5 分）`}，${reviewCount} 条评价，公司 MBTI ${companyTypeLabel(company)}${demo ? "（含示例）" : ""}`}
       >
         <CompanyLogo company={company} className="mt-0.5 size-9 shrink-0 rounded-lg p-1 sm:size-9" />
@@ -57,7 +57,7 @@ export function DirectoryCard({ company, query = "", showRecommendation = false,
           {recommendation !== null && <p className="mt-1 text-xs text-muted-foreground">推荐率 {recommendation}%</p>}
         </div>
       </Link>
-      <div className="absolute top-1 right-0"><FollowCompany id={company.id} name={displayName} /></div>
+      <div className={`${styles.bookmark} absolute top-1 right-0`}><FollowCompany id={company.id} name={displayName} /></div>
       <div className="relative flex flex-wrap items-center justify-between gap-x-1 text-xs text-muted-foreground">
         <p className="flex min-w-0 flex-wrap items-center gap-x-2 py-1 tabular-nums">
           {company.ratingCount ? <span>{company.ratingCount.toLocaleString("zh-CN")} 份评分</span> : null}
