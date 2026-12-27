@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react"
 import { Download, Share2, X } from "lucide-react"
-import { badgeRows, planets, type Code } from "../../lib/cbti-atlas"
-import { planetUrl } from "./planet"
+import { badgeRows, planets, type Code } from "@sinan/shared/src/cbti-atlas"
+import { planetUrl } from "@sinan/shared/src/cbti-planet"
 
 async function draw(canvas: HTMLCanvasElement, code: Code) {
   const art = new Image()

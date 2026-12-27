@@ -2240,3 +2240,87 @@ test("work style survives login cancellation, deliberate recovery, retry and com
   await expect(page).toHaveURL(new RegExp("community\\?.*companyId=" + id))
   expect(errors).toEqual([])
 })
+
+async function completePersona(page) {
+  await expect(page.getByRole("progressbar", { name: "答题进度" })).toBeVisible()
+  for (let step = 1; step <= 12; step++) {
+    await expect(page.getByText(String(step).padStart(2, "0") + " / 12", { exact: true })).toBeVisible()
+    await page.getByTestId("cbti-option-0").click()
+  }
+  await expect(page.getByTestId("cbti-result")).toContainText("民间科学家")
+}
+
+test("CBTI guest revises a choice, shares only the public persona and can retake privately", async ({ page }) => {
+  const errors = await phone(page)
+  await page.addInitScript(() => {
+    window.sharedPersonas = []
+    Object.defineProperty(navigator, "share", { value: async data => { window.sharedPersonas.push(data) } })
+  })
+  await page.goto("/me")
+  await page.getByTestId("cbti-me-link").click()
+  await expect(page).toHaveURL(/\/cbti$/)
+  await expect(tab(page, "我的")).toHaveAttribute("aria-selected", "true")
+  await expect(page.getByTestId("cbti-library")).toContainText("16 种打工人")
+  const api = []
+  page.on("request", request => {
+    const url = new URL(request.url())
+    if (url.pathname.startsWith("/api/") && request.method() !== "OPTIONS") {
+      api.push([request.method(), url.pathname, url.search, request.postData()])
+    }
+  })
+  await button(page, "开始测试").click()
+  await page.getByTestId("cbti-option-1").click()
+  await button(page, "上一题").click()
+  await completePersona(page)
+  await button(page, "看看我的工牌").click()
+  await expect(page.getByTestId("cbti-result")).toContainText("把吐槽做成原型")
+  await expect(page.getByRole("textbox", { name: "搜索公司或品牌" })).toBeVisible()
+  await expect(button(page, "示例公司，上海")).toBeVisible()
+  await button(page, "分享人设").click()
+  await expect(page.getByText(/不含答题记录/)).toBeVisible()
+  expect(await page.evaluate(() => window.sharedPersonas)).toEqual([])
+  await button(page, "分享文字").click()
+  await expect(button(page, "分享文字")).toHaveCount(0)
+  expect(await page.evaluate(() => window.sharedPersonas)).toEqual([{
+    text: "在场 · 工位人设\n民间科学家 / RFGI\n公司给了我三个小时，我给公司整了个新项目。\n节奏快 · 自己定 · 学新东西 · 独立做",
+  }])
+  await button(page, "重测").click()
+  await expect(page.getByText("01 / 12", { exact: true })).toBeVisible()
+  await expect(page.getByTestId("cbti-result")).toHaveCount(0)
+  await expect(page).toHaveURL(/\/cbti$/)
+  expect(api).toEqual([["GET", "/api/companies/search", "", null]])
+  expect(errors).toEqual([])
+})
+
+test("CBTI company entry compares only a complete derived profile and hides a tied profile", async ({ page }) => {
+  const cbti = {
+    axes: { pace: "S", management: "P", growth: "G", collaboration: "C" }, code: "SPGC",
+    generatedBy: "derived", updatedAt: "2026-01-01", confidence: 0.8, title: "团队风格", summary: "协作",
+  }
+  const ready = { pace: true, management: true, growth: true, collaboration: true }
+  let tied = false
+  const errors = await phone(page, url => {
+    if (url.pathname === "/api/companies/" + id) return { json: {
+      company: { ...company, ratingBreakdown: { growth: 4.6 }, cbti, cbtiProgress: { minimum: 5, ready, tied } },
+    } }
+    if (url.pathname.endsWith("/reviews")) return { json: { reviews: [], nextCursor: null } }
+  })
+  await page.goto("/company/" + id)
+  await page.getByTestId("cbti-company-link").click()
+  await expect(page).toHaveURL(new RegExp("/cbti\\?company=" + id + "$"))
+  await expect(tab(page, "公司")).toHaveAttribute("aria-selected", "true")
+  await button(page, "开始测试").click()
+  await completePersona(page)
+  const comparison = page.getByRole("table", { name: "四项工作方式对比" })
+  await expect(comparison).toContainText("公司 · SPGC")
+  await expect(comparison).toContainText("我 · RFGI")
+  await expect(page.getByText("1 / 4 项一致", { exact: true })).toBeVisible()
+  tied = true
+  await button(page, "换家公司").click()
+  await button(page, "示例公司，上海").click()
+  await expect(page.getByText("意见相持", { exact: true })).toBeVisible()
+  await expect(comparison).toHaveCount(0)
+  await button(page, "返回公司").click()
+  await expect(page).toHaveURL(new RegExp("/company/" + id + "$"))
+  expect(errors).toEqual([])
+})

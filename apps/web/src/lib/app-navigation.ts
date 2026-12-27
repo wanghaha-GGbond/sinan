@@ -1,7 +1,7 @@
 const within = (pathname: string, root: string) => pathname === root || pathname.startsWith(root + "/")
 
 export function isPersonalArea(pathname: string) {
-  return ["/me", "/settings", "/pulse"].some(root => within(pathname, root))
+  return ["/me", "/settings", "/pulse", "/cbti"].some(root => within(pathname, root))
 }
 
 export function mainNavigation(pathname: string) {

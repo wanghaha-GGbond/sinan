@@ -12,7 +12,6 @@ import {
   Building2,
   CircleHelp,
   MessageCircle,
-  Orbit,
   UserRound,
   type LucideIcon,
   LogOut,
@@ -24,6 +23,7 @@ import {
   Check,
 } from "lucide-react"
 
+import { planetUrl } from "@sinan/shared/src/cbti-planet"
 import { MyRatings } from "./my-ratings"
 import { usePendingPersonalReturn, usePersonalReading } from "./personal-reading"
 import { WebButton } from "@/components/ui/web-button"
@@ -128,6 +128,23 @@ type DashboardData = {
 const DEFAULT_TASKS: DailyTask[] = []
 const DEFAULT_BADGES: Badge[] = []
 
+const personaArt = `url("${planetUrl("RPGC")}")`
+
+function PersonaEntry() {
+  return (
+    <Link href="/cbti" prefetch={false} aria-label="测测我的工位人设"
+      className="group flex min-h-20 items-center gap-3 overflow-hidden rounded-2xl border border-white/10 bg-gradient-to-br from-[#303237] via-[#1c1d21] to-[#0d0e10] px-3 py-2 text-white sm:gap-4 sm:px-5">
+      <span aria-hidden className="size-16 shrink-0 bg-contain bg-no-repeat motion-safe:transition-transform motion-safe:group-hover:rotate-6 sm:size-20"
+        style={{ backgroundImage: personaArt }} />
+      <span className="flex-1">
+        <span className="block text-base font-semibold">测测我的工位人设</span>
+        <span className="mt-1 block text-xs leading-5 text-white/75">12 道题 · 约 2 分钟 · 16 种人设</span>
+      </span>
+      <ChevronRight aria-hidden size={19} className="shrink-0" />
+    </Link>
+  )
+}
+
 function Shortcut({ href, label, icon: Icon }: { href: string; label: string; icon: LucideIcon }) {
   return <Link href={href} className="group flex min-h-14 min-w-0 items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring">
     <Icon className="size-[18px] shrink-0" aria-hidden />
@@ -227,9 +244,9 @@ export default function MePage() {
             <Link href={withNext("/register", next)}>注册</Link>
           </WebButton>
         </div>
+        <PersonaEntry />
         <nav aria-label="探索在场" className="rounded-2xl border border-border bg-card p-1">
           <Shortcut href="/rate" label="给我的公司打分" icon={Star} />
-          <Shortcut href="/cbti" label="测测我的工位人设" icon={Orbit} />
           <Shortcut href="/community?view=companies" label="发现公司社区" icon={MessageCircle} />
         </nav>
         <nav aria-label="支持与隐私" className="rounded-2xl border border-border bg-card p-1">
@@ -531,12 +548,12 @@ function MeContent({
         <span className="flex-1 text-sm font-semibold">任职认证与同事圈<span className="mt-1 block text-xs font-normal text-muted-foreground">管理在职和过往经历，和同事匿名交流</span></span>
         <ChevronRight size={18} aria-hidden />
       </Link>
+      <PersonaEntry />
       <MyRatings />
       <nav aria-label="我的社区" className="grid rounded-2xl border border-border bg-card p-1 sm:grid-cols-2">
         <Shortcut href="/me/notifications" label="消息与审核结果" icon={Bell} />
         <Shortcut href="/community?feed=mine" label="我的帖子" icon={MessageCircle} />
         <Shortcut href="/community?feed=following" label="关注的公司动态" icon={Building2} />
-        <Shortcut href="/cbti" label="我的工作人格" icon={Orbit} />
         {dialogueEnabled({ NEXT_PUBLIC_DIALOGUE_ENABLED: process.env.NEXT_PUBLIC_DIALOGUE_ENABLED }) ? <Shortcut href="/me/dialogues" label="我的对话报名" icon={Ticket} /> : null}
         {pointsEnabled() ? <Shortcut href="/me/points" label="积分与任务" icon={Award} /> : null}
       </nav>

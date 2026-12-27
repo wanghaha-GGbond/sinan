@@ -53,7 +53,7 @@ function isAccountEntry(pathname: string) {
 function MainNav() {
   const pathname = usePathname()
   const { user } = useAuth()
-  if (["/", "/community"].includes(pathname)) return null
+  if (["/", "/community", "/cbti"].includes(pathname)) return null
   const isAuthRoute = isAccountEntry(pathname)
 
   const isRating = /^\/company\/[^/]+\/ratings$/.test(pathname)

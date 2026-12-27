@@ -1,10 +1,12 @@
-import { isCode, planets } from "@/lib/cbti-atlas"
+import { isCode, planets } from "@sinan/shared/src/cbti-atlas"
 import Link from "next/link"
 import { ArrowUpRight, BrainCircuit, ShieldCheck } from "lucide-react"
 
 import type { CompanyListItem } from "@/lib/types"
 import { companyRatingSampleCount } from "@/lib/company-rating-samples"
 import { companyTypeIsSample, companyTypeLabel } from "./company-type-badge"
+import { CompanyCbtiAnchor } from "./company-cbti-anchor"
+import { WorkStyleInvite } from "./work-style-invite"
 import { CompanyIdentityFacts } from "./company-identity-facts"
 
 const axes = [
@@ -26,6 +28,7 @@ export function CompanyEvidenceRail({ company }: { company: CompanyListItem }) {
   return (
     <aside className="min-w-0 self-start border-t border-border min-[1200px]:border-l min-[1200px]:border-t-0 min-[1200px]:pl-6" aria-label="公司证据摘要">
       <section id="cbti" className="scroll-mt-20 border-b border-border py-5 min-[1200px]:pt-0" data-testid="company-cbti-panel">
+        <CompanyCbtiAnchor key={company.id} />
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="flex items-center gap-2 text-xl font-bold">
             <BrainCircuit className="size-5 text-[var(--orbit)]" aria-hidden="true" />公司 MBTI
@@ -66,10 +69,11 @@ export function CompanyEvidenceRail({ company }: { company: CompanyListItem }) {
           className="mt-2 inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-full border border-border px-3 text-sm font-semibold">
           补充工作方式问卷 <ArrowUpRight aria-hidden size={15} />
         </Link>
-        <Link href={`/cbti?company=${encodeURIComponent(company.id)}`}
+        <Link prefetch={false} href={`/cbti?company=${encodeURIComponent(company.id)}`}
           className="flex min-h-11 items-center justify-center gap-2 text-sm font-medium hover:underline">
-          测我的工作人格与匹配度 <ArrowUpRight aria-hidden size={15} />
+          测测我的工位人设与匹配度 <ArrowUpRight aria-hidden size={15} />
         </Link>
+        {!company.cbti && <WorkStyleInvite key={company.id} companyId={company.id} />}
       </section>
       <CompanyIdentityFacts company={company} />
       <section className="border-b border-border py-6 min-[1200px]:pt-0">

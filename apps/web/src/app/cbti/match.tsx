@@ -1,7 +1,10 @@
+import Link from "next/link"
+import { isCBTIProgress } from "@sinan/shared/src/work-style"
+import { WorkStyleInvite } from "../../components/company/work-style-invite"
 import { useEffect, useState } from "react"
 import { ArrowUpRight, Search } from "lucide-react"
-import { axes, planets, isCode, trait, type Code } from "../../lib/cbti-atlas"
-import { compareTypes } from "../../lib/cbti-test"
+import { axes, planets, trait, type Code } from "@sinan/shared/src/cbti-atlas"
+import { comparableCompanyCode, compareTypes } from "@sinan/shared/src/cbti-test"
 import type { CompanyListItem } from "../../lib/types"
 
 type Choice = Pick<CompanyListItem, "id" | "name" | "shortName">
@@ -13,9 +16,8 @@ async function publicProfile(id: string, signal: AbortSignal): Promise<Profile> 
   if (!res.ok) throw Error("company")
   const { company: c }: { company: CompanyListItem } = await res.json()
   if (!c || c.id !== id) throw Error("company")
-  const p = c.cbtiProgress
-  const ready = p && !p.tied && ["pace","management","growth","collaboration"].every(k => p.ready[k as keyof typeof p.ready] === true)
-  const code = ready && c.cbti?.generatedBy === "derived" && isCode(c.cbti.code) ? c.cbti.code : undefined
+  const p = isCBTIProgress(c.cbtiProgress) ? c.cbtiProgress : undefined
+  const code = comparableCompanyCode(c.cbti, p)
   return { id, name: c.shortName || c.name, code, tied: p?.tied }
 }
 
@@ -78,6 +80,7 @@ export function Match({ code, company, examples }: { code: Code; company?: strin
           <p>没找到这家公司，试试品牌名或简称。</p>)}
       {profile && (match && other ? <>
         <div className="orb-row"><h3>{profile.name}</h3><strong>{match.count} / 4 项一致</strong></div>
+        {!examples && process.env.NEXT_PUBLIC_DEMO_RATINGS === "true" && <small>公司工作方式含示例数据</small>}
         <p>{planets[other][2]}</p>
         <table><thead><tr><th>维度</th><th>我 · {code}</th><th>公司 · {other}</th></tr></thead>
         <tbody>{axes.map(([key],i)=><tr key={key}>
@@ -88,11 +91,13 @@ export function Match({ code, company, examples }: { code: Code; company?: strin
       </> : <>
         <h3>{profile.name} · {profile.tied ? "意见相持" : "样本征集中"}</h3>
         <p>四项各需至少 5 人回答，平票暂不定型。</p>
-        {!examples && <a href={"/submit/review?companyId="+encodeURIComponent(profile.id)+"&questionnaire=1"}>补充工作方式问卷 <ArrowUpRight size={16}/></a>}
+        {!examples && <Link prefetch={false} href={"/submit/review?companyId="+encodeURIComponent(profile.id)+"&questionnaire=1"}>补充工作方式问卷 <ArrowUpRight size={16}/></Link>}
+        {!examples && <WorkStyleInvite key={profile.id} companyId={profile.id} />}
       </>)}
       {profile && !examples && <div className="orb-links">
-        <a href={"/company/"+encodeURIComponent(profile.id)+"/community"}>问问大家 <ArrowUpRight size={16}/></a>
-        <a href={"/company/"+encodeURIComponent(profile.id)}>看看公司评价 <ArrowUpRight size={16}/></a>
+        <Link prefetch={false} href={"/company/"+encodeURIComponent(profile.id)+"/ratings"}>给公司打分 <ArrowUpRight size={16}/></Link>
+        <Link prefetch={false} href={"/company/"+encodeURIComponent(profile.id)+"/community"}>问问大家 <ArrowUpRight size={16}/></Link>
+        <Link prefetch={false} href={"/company/"+encodeURIComponent(profile.id)}>看看公司评价 <ArrowUpRight size={16}/></Link>
       </div>}
     </div>
   </section>

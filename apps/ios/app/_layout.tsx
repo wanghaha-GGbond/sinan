@@ -1,7 +1,7 @@
 import { clearLegacyReviewReports } from "../lib/storage"
 import { useContext, useEffect, useRef } from "react"
 import { TabNavigationGuard, type TabGuard } from "../lib/tabNavigation"
-import { Redirect, router, Tabs, useSegments } from "expo-router"
+import { Redirect, router, Tabs, useGlobalSearchParams, useSegments } from "expo-router"
 import { StatusBar } from "expo-status-bar"
 import { Building2, MessageCircle, UserRound } from "lucide-react-native"
 import { Pressable, StyleSheet, Text, View } from "react-native"
@@ -20,8 +20,10 @@ function MainTabs() {
   const COLORS = useColors()
   const { bottom } = useSafeAreaInsets()
   const [root, , child] = useSegments() as string[]
+  const { company } = useGlobalSearchParams<{ company?: string }>()
   if (root === "login" || root === "register") return null
   const selected = !root || root === "community" || root === "index" || (root === "company" && (child === "community" || child === "colleagues")) ? "/"
+    : root === "cbti" ? company ? "/search" : "/me"
     : ["me", "support", "notifications", "login", "register"].includes(root) ? "/me" : "/search"
   return (
     <View accessibilityRole="tablist" style={[styles.bar, { paddingBottom: Math.max(bottom, 6) }]}>
@@ -63,6 +65,7 @@ function Navigation() {
       <Tabs.Screen name="index" options={{ title: "社区" }} />
       <Tabs.Screen name="search" options={{ title: "公司" }} />
       <Tabs.Screen name="me" options={{ title: "我的" }} />
+      <Tabs.Screen name="cbti" options={{ title: "工位人设", href: null }} />
     </Tabs>
   </TabNavigationGuard.Provider>
 }

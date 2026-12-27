@@ -1,7 +1,7 @@
 import { describeWorkStyle, isWorkStyle, workStyleQuestions } from "@sinan/shared"
-import { axes, badges, badgeRows, codes, isCode, planets } from "../src/lib/cbti-atlas"
-import { compareTypes, measure, questions } from "../src/lib/cbti-test"
-import { planetSvg } from "../src/app/cbti/planet"
+import { axes, badges, badgeRows, codes, isCode, planets } from "@sinan/shared/src/cbti-atlas"
+import { comparableCompanyCode, compareTypes, measure, questions } from "@sinan/shared/src/cbti-test"
+import { planetSvg } from "@sinan/shared/src/cbti-planet"
 import { expect, test } from "@playwright/test"
 
 import { analyzePublicCBTI, inferPublicCBTI } from "../src/lib/server/company-cbti"
@@ -160,4 +160,16 @@ test("standalone and long-form answers cannot double count, break ties or expose
   const result = analyzePublicCBTI(tied)
   expect(result.cbtiProgress.tied).toBe(true)
   expect(result.cbti).toBeUndefined()
+})
+
+test("personal matching rejects made-up or inconsistent company profiles", () => {
+  const { cbti, cbtiProgress } = analyzePublicCBTI(rows(5))
+  expect(comparableCompanyCode(cbti, cbtiProgress)).toBe("RPGC")
+  for (const generatedBy of ["ai", "mock"]) {
+    expect(comparableCompanyCode({ ...cbti, generatedBy }, cbtiProgress)).toBeUndefined()
+  }
+  expect(comparableCompanyCode({ ...cbti, code: "SPGI" }, cbtiProgress)).toBeUndefined()
+  expect(comparableCompanyCode(cbti, { ...cbtiProgress, tied: true })).toBeUndefined()
+  expect(comparableCompanyCode(cbti, { ...cbtiProgress, minimum: 2 })).toBeUndefined()
+  expect(comparableCompanyCode(cbti, undefined)).toBeUndefined()
 })

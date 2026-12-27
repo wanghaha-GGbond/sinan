@@ -1,6 +1,6 @@
 import { useState } from "react"
 import { Pressable, StyleSheet, Text, View } from "react-native"
-import { router } from "expo-router"
+import { Link, router } from "expo-router"
 import { ArrowUpRight, ChevronDown } from "lucide-react-native"
 import { describeWorkStyle, isCBTIProfile, isCBTIProgress, workStyleQuestions, type CBTIProfile, type CBTIProgress, type WorkStyle } from "@sinan/shared"
 import { themed, useColors } from "./Appearance"
@@ -50,11 +50,18 @@ export function CompanyCulture({ company }: { company: Culture & { id: string } 
         </View>
       })}
     </View>}
-    <Pressable accessibilityRole="button" style={S.link}
-      onPress={() => router.push({ pathname: "/company/[id]/ratings", params: { id: company.id, section: "culture" } })}>
-      <Text style={S.companyAction}>回答 4 题，分享工作感受</Text>
-      <ArrowUpRight size={14} color={colors.orbit} accessible={false} />
-    </Pressable>
+    <View style={S.links}>
+      <Link push asChild href={{ pathname: "/cbti", params: { company: company.id } }}>
+        <Pressable accessibilityRole="link" testID="cbti-company-link" style={S.link}>
+          <Text style={S.companyAction}>测我的工位人设</Text>
+          <ArrowUpRight size={14} color={colors.orbit} accessible={false} />
+        </Pressable>
+      </Link>
+      <Pressable accessibilityRole="button" style={S.link}
+        onPress={() => router.push({ pathname: "/company/[id]/ratings", params: { id: company.id, section: "culture" } })}>
+        <Text style={[S.companyAction, { color: colors.textSecondary }]}>回答 4 题，分享工作感受</Text>
+      </Pressable>
+    </View>
   </View>
 }
 
@@ -88,5 +95,6 @@ const useStyles = themed(colors => StyleSheet.create({
   fact: { minWidth: 100, flexBasis: "46%", flexGrow: 1, borderRadius: 12, backgroundColor: colors.card, padding: 10, gap: 3 },
   value: { color: colors.ink, fontSize: 14, lineHeight: 20, fontWeight: "600" },
   meta: { fontSize: 12, lineHeight: 18, color: colors.muted },
+  links: { flexDirection: "row", flexWrap: "wrap", columnGap: 16, alignItems: "center" },
   link: { flexDirection: "row", minHeight: 44, alignItems: "center", gap: 5 },
 }))

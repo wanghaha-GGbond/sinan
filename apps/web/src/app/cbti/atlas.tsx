@@ -1,18 +1,23 @@
 "use client"
 
-import { useState, useRef } from "react"
+import Link from "next/link"
+import { useState, useRef, useSyncExternalStore } from "react"
 import { ArrowLeft, ArrowRight, ArrowUpRight, RotateCcw, Share2 } from "lucide-react"
-import { axes, badgeRows, codes, planets, trait, type Code } from "../../lib/cbti-atlas"
-import { measure, questions } from "../../lib/cbti-test"
-import { planetUrl } from "./planet"
+import { axes, badgeRows, codes, planets, trait, type Code } from "@sinan/shared/src/cbti-atlas"
+import { measure, questions } from "@sinan/shared/src/cbti-test"
+import { planetUrl } from "@sinan/shared/src/cbti-planet"
 import { Match, type Example } from "./match"
 import { ShareCard } from "./share"
 
+// Keep the hero in the initial HTML, but don't duplicate 16 encoded SVGs
+// below the fold. Keep their space reserved while the page hydrates.
+const subscribe = () => () => {}
 function Planet({ code }: { code: Code }) {
   return <span aria-hidden="true" className="orbit-art" style={{ backgroundImage: `url("${planetUrl(code)}")` }} />
 }
 
 export function Atlas({ company, examples }: { company?: string; examples?: Example[] }) {
+  const hydrated = useSyncExternalStore(subscribe, () => true, () => false)
   const [current, setCurrent] = useState<Code>("RPGC")
   const [answers, setAnswers] = useState<number[]>([])
   const [step, setStep] = useState<number | null>(null)
@@ -38,14 +43,20 @@ export function Atlas({ company, examples }: { company?: string; examples?: Exam
   const button = <button className="orb-action" onClick={start}>开始测试 <ArrowRight size={18}/></button>
   return <div className="orb-atlas" ref={top} tabIndex={-1}>
     <div className="orb-top"><span>在场　/　CBTI</span>
-      {examples ? <span>本地预览 · 0.0.18</span> : <a href={company ? "/company/"+encodeURIComponent(company)+"#cbti" : "/me"}>返回{company ? "公司" : "我的"} <ArrowUpRight size={16}/></a>}
+      {/* Let the browser resolve this fragment. Reusing a cached App Router
+          entry after /company/:id#cbti can otherwise append the hash twice. */}
+      {examples ? <span>本地预览 · 0.0.18</span> : company ? (
+        <a href={`/company/${encodeURIComponent(company)}#cbti`}>返回公司 <ArrowUpRight size={16}/></a>
+      ) : (
+        <Link prefetch={false} href="/me">返回我的 <ArrowUpRight size={16}/></Link>
+      )}
     </div>
     {q && step !== null ? <section className="orb-quiz">
       <div className="orb-row">
         <button onClick={() => go(step ? step - 1 : null)}><ArrowLeft size={17}/>{step ? "上一题" : "返回"}</button>
         <span className="orb-meta">{String(step + 1).padStart(2,"0")} / {questions.length}</span>
       </div>
-      <progress value={step+1} max={questions.length}/>
+      <progress aria-label="答题进度" value={step+1} max={questions.length}/>
       <div key={step} className="orb-enter" aria-live="polite">
         <Planet code={codes[step]}/>
         <h1>{q[2]}</h1>
@@ -90,7 +101,7 @@ export function Atlas({ company, examples }: { company?: string; examples?: Exam
         <div className="orb-row"><h2>16 种打工人</h2>
         {answers.length === questions.length && !done ? <button onClick={()=>go(questions.length)}>回到我的结果 <ArrowRight size={16}/></button> : <span className="orb-meta">01 — 16</span>}</div>
         <div className="orb-grid">{codes.map(c=><button key={c} aria-pressed={code===c} onClick={()=>select(c)}>
-          <Planet code={c}/>
+          {hydrated ? <Planet code={c}/> : <span className="orbit-art" aria-hidden="true"/>}
           <strong>{planets[c][0]}</strong><span className="orb-meta">{c}</span>
         </button>)}</div>
         <small>CBTI 只描述你喜欢怎么工作，不评价能力。</small>

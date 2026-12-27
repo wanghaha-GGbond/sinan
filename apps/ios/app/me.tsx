@@ -9,6 +9,7 @@ import {
 
 import { useAppearance, useColors } from "../components/Appearance"
 import { Action, useDirectoryStyles } from "../components/DirectoryUI"
+import { PersonaPlanet } from "../components/PersonaPlanet"
 import { MyRatings } from "../components/MyRatings"
 import { SolidInput } from "../components/SolidInput"
 import { SolidTopbar } from "../components/SinanPrimitives"
@@ -169,6 +170,18 @@ export default function MeScreen() {
             <Action wide label="注册" onPress={() => router.push({ pathname: "/register", params: { next: "/me" } })} />
           </View>}
         </View>}
+      <Link push asChild href="/cbti">
+        <Pressable accessibilityRole="link" accessibilityLabel="工位人设" testID="cbti-me-link">
+          {({ pressed }) => <View style={[S.card, S.row, { paddingVertical: 6, paddingLeft: 6, opacity: pressed ? 0.65 : 1 }]}>
+            <PersonaPlanet code="RPGC" size={64} />
+            <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
+              <Text style={S.name}>工位人设</Text>
+              <Text style={S.meta}>12 道题，领一张你的工牌</Text>
+            </View>
+            <ChevronRight size={17} color={colors.muted} />
+          </View>}
+        </Pressable>
+      </Link>
       <View style={group}>
         <Row icon={Star} title="给我的公司打分" href={{ pathname: "/search", params: { intent: "rate" } }} />
         {user && <MyRatings key={user.id} owner={user.id} onAccountChange={resetAccount} active={!loading} initial={position}
