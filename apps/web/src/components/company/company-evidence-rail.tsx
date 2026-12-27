@@ -5,6 +5,7 @@ import { ArrowUpRight, BrainCircuit, ShieldCheck } from "lucide-react"
 import type { CompanyListItem } from "@/lib/types"
 import { companyRatingSampleCount } from "@/lib/company-rating-samples"
 import { WorkStyleInvite } from "./work-style-invite"
+import { CompanyCbtiAnchor } from "./company-cbti-anchor"
 import { CompanyIdentityFacts } from "./company-identity-facts"
 
 const axes = [
@@ -26,6 +27,7 @@ export function CompanyEvidenceRail({ company }: { company: CompanyListItem }) {
   return (
     <aside className="min-w-0 self-start border-t border-border min-[1200px]:border-l min-[1200px]:border-t-0 min-[1200px]:pl-6" aria-label="公司证据摘要">
       <section id="cbti" className="scroll-mt-24 border-b border-border py-6 min-[1200px]:pt-0" data-testid="company-cbti-panel">
+        <CompanyCbtiAnchor key={company.id} />
         <div className="flex items-center justify-between gap-2">
           <h2 className="flex items-center gap-2 text-lg font-semibold">
             <BrainCircuit className="size-5" aria-hidden="true" />公司 MBTI

@@ -94,7 +94,16 @@ try {
     const flight = await fetch(origin + path + "?_rsc=", { headers: { RSC: "1" }, redirect: "manual" })
     assert.equal(flight.status, 200, "Flight navigation failed: " + path)
     assert.match(flight.headers.get("content-type"), /text\/x-component/)
-    await flight.body?.cancel()
+    const payload = await flight.text()
+    const tree = await fetch(origin + path + "?_rsc=tree", {
+      headers: { RSC: "1", "Next-Router-Prefetch": "1", "Next-Router-Segment-Prefetch": "/_tree", "Next-Url": "/companies" },
+      redirect: "manual",
+    })
+    assert.equal(tree.status, 200, "Route tree prefetch failed: " + path)
+    assert.match(tree.headers.get("content-type"), /text\/x-component/)
+    assert.notEqual(tree.headers.get("x-nextjs-postponed"), "2")
+    assert.ok((await tree.text()) === payload, "Expected the public Flight tree for " + path)
+    assert.ok(/^0:\{.*"t":\{/m.test(payload), "Missing Flight tree for " + path)
   }
   const guest = await request("/api/auth/me")
   assert.equal(guest.headers.get("cache-control"), "private, no-store")
