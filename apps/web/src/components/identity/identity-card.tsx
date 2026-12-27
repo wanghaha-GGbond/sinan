@@ -119,9 +119,9 @@ export function IdentityCard({ data, className = "" }: { data: IdentityCardData;
           <div className={`h-full w-full rounded-[calc(1rem-1px)] p-5 flex flex-col justify-between ${m.inner}`}>
             {/* Top row */}
             <div className="flex items-start justify-between">
-              <div>
+              <div className="min-w-0">
                 <p className={`text-xs font-medium tracking-widest uppercase opacity-60 ${m.accent}`}>在场</p>
-                <p className={`mt-1 text-xl font-semibold tracking-tight ${m.nameText}`}>{data.displayName}</p>
+                <p className={`mt-1 truncate text-xl font-semibold tracking-tight ${m.nameText}`}>{data.displayName}</p>
               </div>
               {data.trustLevel > 0 && (
                 <div className={`flex size-8 items-center justify-center rounded-full border ${data.trustLevel >= 3 ? "border-yellow-500/50 text-yellow-500" : data.trustLevel >= 2 ? "border-slate-400/50 text-slate-500" : "border-slate-500/30 text-slate-400"}`}>
@@ -136,16 +136,16 @@ export function IdentityCard({ data, className = "" }: { data: IdentityCardData;
             {/* Bottom row */}
             <div>
               {data.companyName ? (
-                <p className={`text-sm font-medium ${m.nameText}`}>{data.companyName}</p>
+                <p className={`truncate text-sm font-medium ${m.nameText}`}>{data.companyName}</p>
               ) : (
                 <p className={`text-sm italic opacity-50 ${m.metaText}`}>未认证</p>
               )}
               <div className={`mt-1 flex flex-wrap gap-x-3 text-xs ${m.metaText}`}>
-                {data.jobBand && <span>{data.jobBand}</span>}
+                {data.jobBand && <span className="max-w-full truncate">{data.jobBand}</span>}
                 {data.yearsOfExperience != null && <span>{data.yearsOfExperience} 年经验</span>}
               </div>
               {data.inviterName && (
-                <p className={`mt-2 text-xs opacity-50 ${m.metaText}`}>由 {data.inviterName} 引荐</p>
+                <p className={`mt-2 truncate text-xs opacity-50 ${m.metaText}`}>由 {data.inviterName} 引荐</p>
               )}
               {data.highlightMoment && (
                 <p className={`mt-2 truncate text-xs ${m.metaText}`}>{data.highlightMoment}</p>

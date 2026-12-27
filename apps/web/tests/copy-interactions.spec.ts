@@ -53,7 +53,7 @@ test("register and real personal Pulse retain their privacy notices without samp
   await page.goto("/register")
   await expect(page.getByRole("heading", { name: "注册在场" })).toBeVisible()
   await expect(page.getByLabel("邀请码", { exact: false })).toBeVisible()
-  await expect(page.getByText(/你的身份信息不会向公司方公开/)).toBeVisible()
+  await expect(page.getByText(/注册邮箱不会在个人主页或公司论坛公开/)).toBeVisible()
   await expect(page.getByText("成为指路人，分享真实体验")).toHaveCount(0)
   await page.route("**/api/auth/me", route => route.fulfill({ json: { user: { id: "privacy-fixture", role: "user" } } }))
   await page.route("**/api/me", route => route.fulfill({ json: {

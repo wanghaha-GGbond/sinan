@@ -1,0 +1,8 @@
+.cbti-unlock {font-size:14px;line-height:1.5;margin:16px 0 10px;text-align:left}
+.cbti-unlock>div {display:flex;align-items:center;justify-content:space-between;gap:6px}
+.cbti-unlock>div span {font-size:12px;font-variant-numeric:tabular-nums}
+.cbti-unlock dl {display:grid;grid-template-columns:repeat(4,1fr);margin:12px 0 8px;gap:5px;padding:0;list-style:none}
+.cbti-unlock dl>div {display:flex;gap:4px;font-size:12px;padding-top:6px;border-top:4px solid color-mix(in srgb,currentColor 15%,transparent)}
+.cbti-unlock dl>div[data-ready=true] {border-color:currentColor;font-weight:600}
+.cbti-unlock small,.orb-atlas .cbti-unlock small {display:block;margin:0;line-height:1.55;font-size:12px;opacity:.78;color:inherit}
+.cbti-unlock dd{margin:0}

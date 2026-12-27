@@ -21,7 +21,7 @@ test("discovery reuses its catalog and the directory requests one bounded page",
   })
   await page.goto("/")
   await expect(page.getByRole("heading", { name: "社区", exact: true })).toBeVisible()
-  await expect(page.getByRole("region", { name: "星球探索" }).getByRole("link", { name: "进入测试公司甲公司论坛" })).toBeVisible()
+  await expect(page.getByRole("region", { name: "社区星球" }).getByRole("link", { name: "进入测试公司甲公司论坛" })).toBeVisible()
   await page.getByRole("navigation", { name: "社区板块" }).getByRole("link", { name: "找公司", exact: true }).click()
   await expect(page.getByRole("heading", { name: "测试公司甲" })).toBeVisible()
 

@@ -42,6 +42,9 @@ export type LoginParams = {
 }
 
 export type RegisterParams = {
+  displayName?: string
+  jobBand?: string | null
+  yearsOfExperience?: number | null
   email?: string
   phone?: string
   password: string
