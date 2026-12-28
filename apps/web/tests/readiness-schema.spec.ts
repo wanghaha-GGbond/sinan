@@ -11,7 +11,7 @@ test("readiness checks every required table and column in a single round trip", 
     expect(statement.sql).toContain("drizzle.__drizzle_migrations")
     for (const table of ["users", "password_reset_tokens", "security_rate_limits", "registration_codes",
       "pulse_checkins", "company_ratings", "company_rating_samples", "forum_notifications", "forum_moderation_events",
-      "workplace_passes", "workplace_messages", "forum_photos", "saved_company_comparisons",
+      "workplace_passes", "workplace_messages", "forum_photos", "saved_company_comparisons", "r.work_style",
       "dialogue_sessions", "dialogue_applications", "dialogue_audit_events", "point_accounts", "point_entries"]) {
       expect(statement.sql).toContain(table)
     }

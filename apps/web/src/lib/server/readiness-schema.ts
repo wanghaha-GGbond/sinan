@@ -18,7 +18,7 @@ export async function verifyReadinessSchema(execute: (query: SQL) => Promise<{ r
       from users u, password_reset_tokens t, security_rate_limits r, registration_codes c, pulse_checkins p where false
     )
     and not exists (
-      select r.user_id, s.score, s.submitted_at, c.user_id, c.left_id, c.right_id, c.focus
+      select r.user_id, r.work_style, s.score, s.submitted_at, c.user_id, c.left_id, c.right_id, c.focus
       from company_ratings r, company_rating_samples s, saved_company_comparisons c where false
     )
     and not exists (

@@ -187,7 +187,7 @@ export function ForumHub({ company, directory = false }: { company?: CompanyList
     ? <WebButton className="rounded-full" size="sm" variant="secondary" disabled={change.isPending || !follows.isSuccess} onClick={follow}>
         {change.isPending ? "更新中…" : follows.data?.companyIds.includes(selected.id) ? "已关注" : "关注公司"}
       </WebButton>
-    : <WebButton asChild variant="secondary" size="sm" className="rounded-full"><Link href={withNext("/login", returnTo)}>关注公司</Link></WebButton>)
+    : <WebButton asChild variant="secondary" size="sm" className="rounded-full"><Link prefetch={false} href={withNext("/login", returnTo)}>关注公司</Link></WebButton>)
   const reviewHref = `/submit/review${companyId ? `?companyId=${encodeURIComponent(companyId)}` : ""}`
   const activeFilters = [
     { key: "feed", label: feed === "mine" ? "我的发布" : feed === "following" ? "关注的公司" : "" },
@@ -259,7 +259,7 @@ export function ForumHub({ company, directory = false }: { company?: CompanyList
         </div>}
         {company && stream}
         {followingHome && user && <FollowingCompanies key={user.id} owner={user.id} query={follows} />}
-        {feed !== "all" && !user && !loading ? <div className="rounded-xl border border-border bg-card p-6"><WebButton asChild variant="secondary"><Link href={withNext("/login", returnTo)}>登录后查看{feed === "mine" ? "我的发布" : "关注动态"}</Link></WebButton></div>
+        {feed !== "all" && !user && !loading ? <div className="rounded-xl border border-border bg-card p-6"><WebButton asChild variant="secondary"><Link prefetch={false} href={withNext("/login", returnTo)}>登录后查看{feed === "mine" ? "我的发布" : "关注动态"}</Link></WebButton></div>
           : followingHome && user && !rows.length && !posts.isError && !follows.isSuccess ? null
           : posts.isPending ? <p role="status" className="rounded-xl border border-border bg-card p-6 text-sm text-muted-foreground">正在加载论坛…</p>
           : posts.isError && !posts.isFetchNextPageError && !rows.length ? <div role="alert" className="rounded-xl border border-border bg-card p-6"><p className="text-sm">论坛暂时无法加载</p><WebButton variant="secondary" size="sm" className="mt-3" onClick={() => void posts.refetch()}>重试论坛</WebButton></div>
@@ -270,7 +270,7 @@ export function ForumHub({ company, directory = false }: { company?: CompanyList
                 {directoryQuery.isError
                   ? <p role="alert">公司暂时加载失败。<WebButton variant="quiet" onClick={() => void directoryQuery.refetch()}>重试加载公司</WebButton></p>
                   : <p>{companyId ? "找不到这家公司" : "暂时没有可选公司"}</p>}
-                <Link className="inline-flex min-h-11 items-center text-sm underline" href="/companies">浏览公司目录</Link>
+                <Link prefetch={false} className="inline-flex min-h-11 items-center text-sm underline" href="/companies">浏览公司目录</Link>
               </div>
               : <DiscussionStarters key={companyId + ":" + category + ":" + (focusCompany?.id ?? focusCategory)}
                   companies={candidates ?? []} company={focusCompany} category={focusCategory}
@@ -290,7 +290,7 @@ export function ForumHub({ company, directory = false }: { company?: CompanyList
               </>}
               <div className={`flex flex-wrap justify-center gap-2 ${compactEmpty ? "mt-2" : "mt-3"}`}>
                 {(q || category || (!company && companyId)) && <WebButton variant="quiet" onClick={clearFilters}>清除筛选</WebButton>}
-                {feed === "following" ? <WebButton asChild variant="secondary"><Link href="/community">发现公司论坛</Link></WebButton>
+                {feed === "following" ? <WebButton asChild variant="secondary"><Link prefetch={false} href="/community">发现公司论坛</Link></WebButton>
                   : <WebButton variant="secondary" onClick={() => compose()}>发起讨论</WebButton>}
               </div>
             </div>
@@ -310,7 +310,7 @@ export function ForumHub({ company, directory = false }: { company?: CompanyList
         {posts.isSuccess && !posts.hasNextPage && publicStream && !companyId && <ExploreTopics write={compose} refresh={refreshPosts} />}
         {posts.isSuccess && !posts.hasNextPage && !!rows.length && companyId && <div className="flex justify-center gap-5 p-4 text-sm text-[var(--orbit)]">
           <button className="min-h-11" type="button" onClick={() => compose()}>发起新讨论</button>
-          <Link className="inline-flex min-h-11 items-center" href="/community">接着逛社区 →</Link></div>}
+          <Link prefetch={false} className="inline-flex min-h-11 items-center" href="/community">接着逛社区 →</Link></div>}
       </div>
     </div>}
   </div></section></>
