@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test"
-import { parseProfileInput, profileBasics } from "../src/lib/profile-basics"
 import { isRegistrationCodeReceipt, registrationRetryAfter } from "@sinan/shared"
+import { parseProfileInput, parseRegistrationProfile, registrationProfile } from "../src/lib/profile-basics"
 import { NextRequest } from "next/server"
 import { createRegistrationCode, isRegistrationCode, normalizeRegistrationEmail,
   registrationCodeHash, registrationEmailHash } from "../src/lib/server/registration-code-policy"
@@ -98,17 +98,6 @@ test("malformed code requests and missing invitations fail before delivery", asy
   expect(response.status).toBe(403)
 })
 
-test("public registration fields are optional for old clients and reject contact information", () => {
-  expect(profileBasics.partial().parse({ email: "user@example.test", role: "admin" })).toEqual({})
-  const name = { displayName: " 新用户 ", jobBand: "", years: "" }
-  expect(parseProfileInput(name)).toMatchObject({ success: true, data: { displayName: "新用户", jobBand: null, yearsOfExperience: null } })
-  for (const years of ["-1", "1.5", "61", "1e1"]) expect(parseProfileInput({ ...name, years }).success).toBe(false)
-  for (const displayName of [" ", "我", "test@example.test", "13900000000"]) {
-    expect(parseProfileInput({ ...name, displayName }).success).toBe(false)
-  }
-  expect(parseProfileInput({ ...name, jobBand: "user@example.test" }).success).toBe(false)
-})
-
 test("registration clients require a send receipt and use safe retry intervals", () => {
   const receipt = { message: "验证码已发送", retryAfter: 45 }
   expect(isRegistrationCodeReceipt(receipt, 202)).toBe(true)
@@ -121,4 +110,20 @@ test("registration clients require a send receipt and use safe retry intervals",
   expect(registrationRetryAfter(" 23 ")).toBe(23)
   expect(registrationRetryAfter("6000")).toBe(3600)
   for (const header of [null, "", "0", "1.2", "-4", "Infinity"]) expect(registrationRetryAfter(header)).toBe(60)
+})
+
+test("public registration fields are optional for old clients and reject contact information", () => {
+  expect(registrationProfile.parse({ email: "user@example.test", role: "admin" })).toEqual({})
+  const blank = { displayName: "", jobBand: "", years: "" }
+  const skipped = parseRegistrationProfile(blank)
+  expect(skipped.success && JSON.stringify(skipped.data)).toBe("{}")
+  expect(parseRegistrationProfile({ ...blank, years: "0" })).toMatchObject({ success: true, data: { yearsOfExperience: 0 } })
+  expect(parseRegistrationProfile({ ...blank, jobBand: "user@example.test" }).success).toBe(false)
+  const name = { displayName: " 新用户 ", jobBand: "", years: "" }
+  expect(parseProfileInput(name)).toMatchObject({ success: true, data: { displayName: "新用户", jobBand: null, yearsOfExperience: null } })
+  for (const years of ["-1", "1.5", "61", "1e1"]) expect(parseProfileInput({ ...name, years }).success).toBe(false)
+  for (const displayName of [" ", "我", "test@example.test", "13900000000"]) {
+    expect(parseProfileInput({ ...name, displayName }).success).toBe(false)
+  }
+  expect(parseProfileInput({ ...name, jobBand: "user@example.test" }).success).toBe(false)
 })

@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { randomUUID } from "node:crypto"
 import { and, eq, isNull } from "drizzle-orm"
 import { users } from "@/db/schema/users"
-import { profileBasics } from "@/lib/profile-basics"
+import { registrationProfile } from "@/lib/profile-basics"
 import { hashPassword, setAuthCookie } from "@/lib/server/auth"
 import { checkAuthIpLimit } from "@/lib/server/auth-rate-limit"
 import { isNewPasswordValid } from "@/lib/server/password-recovery-policy"
@@ -61,7 +61,7 @@ export async function POST(request: NextRequest) {
   // The public nickname must not disclose part of the verified email address.
   // Older clients omit profile fields. Do not accept trust, role or moderated
   // fields from registration, and reject bad input before consuming the OTP.
-  const profile = profileBasics.partial().safeParse(body)
+  const profile = registrationProfile.safeParse(body)
   if (!profile.success) {
     const issue = profile.error.issues[0]
     const error = issue?.path[0] === "yearsOfExperience" ? "工作年限请填 0–60 的整数" : "请检查昵称、职级，勿填写联系方式"

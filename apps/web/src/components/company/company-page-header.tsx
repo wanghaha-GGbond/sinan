@@ -40,7 +40,7 @@ export function CompanyPageHeader({ company, active }: { company: CompanyListIte
       <Link prefetch={false} href="/companies" className="inline-flex min-h-11 shrink-0 items-center hover:underline">找公司</Link>
       <ChevronRight className="size-3.5 shrink-0" aria-hidden />
       {overview ? <span className="truncate">{company.name}</span> : <Link prefetch={false} href={base} className="min-h-11 min-w-0 truncate leading-[44px] hover:underline">{company.name}</Link>}
-      {overview && <Link prefetch={false} href={`/compare?left=${encodeURIComponent(company.id)}`}
+      {overview && <Link href={`/compare?left=${encodeURIComponent(company.id)}`} prefetch={false}
         className="ml-auto inline-flex min-h-11 shrink-0 items-center gap-1.5 font-semibold text-[var(--orbit)] hover:underline">
         <ArrowLeftRight aria-hidden className="size-3.5" />对比公司
       </Link>}

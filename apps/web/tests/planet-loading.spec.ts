@@ -19,7 +19,6 @@ async function openFeed(page: Page) {
   await page.route("**/api/companies/search**", route => route.fulfill({ json: { companies } }))
   await page.goto("/community", { waitUntil: "domcontentloaded" })
   await expect(page.getByTestId("forum-post")).toHaveCount(2)
-  await page.getByRole("button",{name:"星球探索"}).click()
 }
 
 test("company badges show initials until the reviewed local image is ready or fails", async ({ page }, info) => {

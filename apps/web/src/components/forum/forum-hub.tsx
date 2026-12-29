@@ -21,6 +21,7 @@ import { replaceUrlSearchParams } from "@/lib/use-url-search-params"
 import { withNext } from "@/lib/navigation"
 import { forumCategories, forumCategorySchema, ForumError, type ForumPage, type ForumPost } from "@/lib/forum"
 import { WebButton } from "@/components/ui/web-button"
+import { CompanyLogo } from "@/components/company/company-logo"
 import { ZaichangIcon } from "@/components/ui/zaichang-icon"
 import type { CompanyListItem } from "@/lib/types"
 import { DiscussionStarters } from "./discussion-starters"
@@ -55,7 +56,6 @@ export function ForumHub({ company, directory = false }: { company?: CompanyList
   const finding = !company && (directory || params.get("view") === "companies")
   const legacy = !finding && !company && params.get("view") === "reviews"
   const catalog = useCompanyCatalog(legacy)
-  const [explore, setExplore] = useState(false)
   const composer = useRef<ComposerHandle>(null)
   const named = useForumCompanies("", !!companyId && !company && !legacy && !finding, companyId)
   const selected = company ?? named.data?.find(c => c.id === companyId)
@@ -130,7 +130,6 @@ export function ForumHub({ company, directory = false }: { company?: CompanyList
   const reopened = useReadingReturn(returnTo, user?.id, !loading && !legacy && !finding, posts)
   const emptyFeed = posts.isSuccess && !rows.some(post => post.status === "visible")
   const suggestions = useForumCompanies("", !company && !finding && !legacy && emptyFeed && !companyId && feed === "all")
-  // Populate the sidebar from the current feed without a second startup request.
   function filter(key: string, value: string) { const next = new URLSearchParams(params); if (value) next.set(key, value); else next.delete(key); replaceUrlSearchParams(next) }
   function switchBoard(value: string) {
     if ((params.get("view") ?? "") === value) return
@@ -164,9 +163,9 @@ export function ForumHub({ company, directory = false }: { company?: CompanyList
     companies: companyId || emptyFeed ? candidates ?? [] : [],
     posts: rows, selected: companyId, category, scope: returnTo,
   })
-  const focusCompany = companyId ? selected : explore ? candidates?.find(c => c.id === orbit.room.companyId) : undefined
+  const focusCompany = companyId ? selected : candidates?.find(c => c.id === orbit.room.companyId)
   const categoryFilter = forumCategorySchema.safeParse(category).data
-  const focusCategory = (explore && !company ? orbit.room.category : undefined) ?? categoryFilter
+  const focusCategory = (!company ? orbit.room.category : undefined) ?? categoryFilter
   function compose(starter?: DiscussionStarter) {
     if (checkAccount) {
       document.getElementById("forum-account-check")?.focus()
@@ -199,6 +198,8 @@ export function ForumHub({ company, directory = false }: { company?: CompanyList
   const compactEmpty = followingHome && !q && !category
   const editEmptyQuery = !!q && !rows.length && posts.isSuccess && (!company || !showFilters) && (!followingHome || follows.isSuccess)
   const filterChips = activeFilters.filter(item => item.key !== "q" || !editEmptyQuery)
+  const stream = feed !== "mine" && <StreamBar key={JSON.stringify(postsKey)} company={companyId} feed={feed} sort={sort} first={rows[0]?.id}
+    watch={publicStream && sort === "latest" && posts.isSuccess} busy={posts.isFetching} refresh={refreshPosts} choose={chooseStream} />
   const filters = <div className="space-y-3 pb-4">
           {ranges}
           <ForumSearch key={q} query={q} onSearch={value => filter("q", value)} />
@@ -218,12 +219,22 @@ export function ForumHub({ company, directory = false }: { company?: CompanyList
       <p className="text-sm">账号状态已变化或暂时无法确认，请重新核验。</p>
       <WebButton id="forum-account-check" variant="secondary" className="mt-3" onClick={recheck}>重新核验账号</WebButton>
     </div> : finding ? directory ? <CompanyDirectoryPanel /> : <CompanyDiscovery /> : legacy ? <><CompanyReviewFeed companyId={companyId} companies={catalog.data ?? []} /><ReviewDiscussions /></> : <div className={company ? "grid items-start gap-6 sm:my-4 lg:grid-cols-[minmax(0,1fr)_280px]" : "planet-layout"}>
-      <ForumBoards posts={rows} companies={emptyFeed && !companyId ? candidates ?? [] : []}
-        selected={selected} companyId={companyId} companyHref={companyHref} feed={feed} category={category} embedded={!!company}
-        explore={explore} toggle={()=>setExplore(v=>!v)} />
-      {!company && explore && <PlanetBrowser orbit={orbit} />}
-      <div className="water-feed planet-feed min-w-0 overflow-clip bg-card" data-compact={!company && !explore}>
-        {selected && !company && <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-4 py-4 sm:px-6"><div><h2 className="text-sm font-semibold">{selected.name}论坛</h2><Link prefetch={false} className="mt-1 inline-flex min-h-11 items-center text-xs text-muted-foreground underline" href={`/company/${selected.id}`}>公司资料与评分</Link><Link prefetch={false} className="ml-3 inline-flex min-h-11 items-center text-xs text-primary-deep" href={reviewHref}>评价这家公司</Link></div>{followButton}</div>}
+      {!company && <PlanetBrowser orbit={orbit} />}
+      <ForumBoards key={user?.id || "guest"} posts={rows} companies={emptyFeed && !companyId && feed === "all" ? candidates ?? [] : []}
+        selected={selected} companyId={companyId} companyHref={companyHref} feed={feed} category={category}
+        stream={stream} embedded={!!company} />
+      <div className="water-feed planet-feed min-w-0 overflow-clip bg-card">
+        {selected && !company && <div className="border-b border-border px-4 pt-4 pb-1 sm:px-6">
+          <div className="flex items-center gap-3">
+            <CompanyLogo decorative company={selected} className="size-10 rounded-xl sm:size-10" />
+            <h2 className="min-w-0 flex-1 font-semibold [overflow-wrap:anywhere]">{selected.shortName || selected.name}论坛</h2>
+            {followButton}
+          </div>
+          <div className="flex flex-wrap gap-x-5 text-sm text-muted-foreground">
+            <Link prefetch={false} className="inline-flex min-h-11 items-center hover:underline" href={`/company/${selected.id}`}>公司资料与评分</Link>
+            <Link prefetch={false} className="inline-flex min-h-11 items-center hover:underline" href={reviewHref}>评价这家公司</Link>
+          </div>
+        </div>}
         {readFollows && !followingHome && follows.isError && <p role="alert" className="text-sm text-destructive">关注列表暂不可用。<button type="button" onClick={() => void follows.refetch()} className="ml-2 min-h-11 underline">重试关注列表</button></p>}
         {followError && <p role="alert" className="text-sm text-destructive">{followError instanceof TypeError ? "关注操作失败，请检查网络后重试。" : followError.message}</p>}
         <div className={company ? "forum-company-tools" : undefined}>
@@ -246,8 +257,7 @@ export function ForumHub({ company, directory = false }: { company?: CompanyList
             <span className="truncate">{label}</span><X className="size-4 shrink-0" aria-hidden />
           </button>)}
         </div>}
-        {feed !== "mine" && <StreamBar key={JSON.stringify(postsKey)} company={companyId} feed={feed} sort={sort} first={rows[0]?.id}
-          watch={publicStream && sort === "latest" && posts.isSuccess} busy={posts.isFetching} refresh={refreshPosts} choose={chooseStream} />}
+        {company && stream}
         {followingHome && user && <FollowingCompanies key={user.id} owner={user.id} query={follows} />}
         {feed !== "all" && !user && !loading ? <div className="rounded-xl border border-border bg-card p-6"><WebButton asChild variant="secondary"><Link prefetch={false} href={withNext("/login", returnTo)}>登录后查看{feed === "mine" ? "我的发布" : "关注动态"}</Link></WebButton></div>
           : followingHome && user && !rows.length && !posts.isError && !follows.isSuccess ? null
@@ -290,7 +300,7 @@ export function ForumHub({ company, directory = false }: { company?: CompanyList
               const path = company ? `/company/${company.id}/community` : "/community"
               const href = threadHref(post.id, returnTo)
               return <ForumPostCard key={post.id} post={post} topicHref={path + "?" + topic} href={href}
-                embedded={!!company} reopened={reopened === post.id}
+                embedded={selected?.id === post.companyId} reopened={reopened === post.id}
                 remember={open => rememberPost(client, user?.id, post.id, href, posts.data?.pages.length ?? 1, open)} />
             })}
         {posts.isFetchNextPageError && <p role="alert" className="text-sm text-destructive">后续帖子加载失败，已加载内容保留。</p>}

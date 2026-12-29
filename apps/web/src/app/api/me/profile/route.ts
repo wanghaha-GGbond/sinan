@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { z } from "zod"
 
 import { profileBasics } from "@/lib/profile-basics"
+import { matchesFormOwner, ownerChanged } from "@/lib/form-owner"
 import { requireAuthUser } from "@/lib/server/auth"
 
 const profileSchema = profileBasics.partial({ displayName: true }).extend({
@@ -16,6 +17,10 @@ export async function PATCH(request: NextRequest) {
   } catch (error) {
     if (error instanceof Response) return error
     throw error
+  }
+
+  if (!matchesFormOwner(request, authUser.userId)) {
+    return NextResponse.json({ error: ownerChanged }, { status: 409 })
   }
 
   let body: unknown

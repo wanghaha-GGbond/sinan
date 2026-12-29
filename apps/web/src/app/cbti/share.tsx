@@ -53,7 +53,8 @@ export function ShareCard({ code, close }: { code: Code; close: () => void }) {
   const [fallback, setFallback] = useState("")
   const [copied, setCopied] = useState(false)
   const localFile = location.protocol === "file:"
-  const invite = localFile ? code : new URL("/cbti#friend="+code,location.origin).href
+  // Retain the deployment prefix without forwarding company, quiz or invite parameters.
+  const invite = localFile ? code : location.origin + location.pathname + "#friend=" + code
   async function copyInvite() {
     try { await navigator.clipboard.writeText(invite); setCopied(true); setFallback("") }
     catch { setFallback(invite) }

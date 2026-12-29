@@ -8,6 +8,6 @@ export const topics = [
 
 export function topicTitle(params: URLSearchParams) {
   const ids = params.getAll("cbtiTopic")
-  if (params.get("compose") !== "1" || ids.length !== 1) return ""
+  if (params.getAll("compose").length !== 1 || params.get("compose") !== "1" || ids.length !== 1 || params.has("ask")) return ""
   return topics.find(t => t.id === ids[0])?.title ?? ""
 }

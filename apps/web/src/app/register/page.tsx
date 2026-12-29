@@ -4,17 +4,18 @@ import { isRegistrationCodeReceipt, registrationRetryAfter } from "@sinan/shared
 import { Suspense, useEffect, useRef, useState } from "react"
 import Link from "next/link"
 import { useRouter, useSearchParams } from "next/navigation"
-import { ArrowLeft, Loader2, Mail } from "lucide-react"
+import { ChevronDown, Loader2, Mail } from "lucide-react"
 import { ProfileFields } from "@/components/identity/profile-fields"
-import { parseProfileInput } from "@/lib/profile-basics"
+import { parseRegistrationProfile, type ProfileInput } from "@/lib/profile-basics"
 import { WebButton } from "@/components/ui/web-button"
 import { WebSurface } from "@/components/ui/web-surface"
 import { useAuth } from "@/lib/auth-context"
 import { getSafeNextPath, withNext } from "@/lib/navigation"
 
+const emptyProfile = { displayName: "", jobBand: "", years: "" }
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
-type Field = "email" | "invite" | "code" | "send" | "password" | "confirmation" | "form"
+type Field = keyof ProfileInput | "email" | "invite" | "code" | "send" | "password" | "confirmation" | "form"
 
 export default function RegisterPage() {
   return <Suspense fallback={<p role="status" className="p-6 text-center">正在加载注册页…</p>}><RegisterForm /></Suspense>
@@ -25,9 +26,9 @@ function RegisterForm() {
   const router = useRouter()
   const searchParams = useSearchParams()
   const nextPath = getSafeNextPath(searchParams.get("next"), "/me")
-  const [details, setDetails] = useState(false)
-  const [profile, setProfile] = useState({ displayName: "", jobBand: "", years: "" })
   const loginPath = withNext("/login", nextPath)
+  const [details, setDetails] = useState(false)
+  const [profile, setProfile] = useState(emptyProfile)
   const [email, setEmail] = useState("")
   const [verificationCode, setVerificationCode] = useState("")
   const [password, setPassword] = useState("")
@@ -185,6 +186,12 @@ function RegisterForm() {
       document.getElementById("registration-password")?.focus()
     } else if (id === "registration-password") {
       document.getElementById("registration-confirmation")?.focus()
+    } else if (details && id === "registration-confirmation") {
+      document.getElementById("registration-displayName")?.focus()
+    } else if (id === "registration-displayName") {
+      document.getElementById("registration-jobBand")?.focus()
+    } else if (id === "registration-jobBand") {
+      document.getElementById("registration-years")?.focus()
     } else {
       event.currentTarget.querySelector<HTMLButtonElement>('button[type="submit"]')?.focus()
     }
@@ -198,15 +205,11 @@ function RegisterForm() {
     if (!/^\d{6}$/.test(verificationCode)) return report("code", "请输入 6 位邮箱验证码")
     if (password.length < 8 || password.length > 128) return report("password", "密码需要 8–128 位字符")
     if (confirmation !== password) return report("confirmation", "两次密码输入不一致")
-    if (!details) {
-      setDetails(true)
-      requestAnimationFrame(() => document.querySelector<HTMLInputElement>('input[autocomplete="nickname"]')?.focus())
-      return
-    }
-    const parsed = parseProfileInput(profile)
+    const parsed = parseRegistrationProfile(details ? profile : emptyProfile)
     if (!parsed.success) {
-      const problem = parsed.error.issues[0]
-      return report("form", problem.path[0] === "yearsOfExperience" ? "工作年限请填 0–60 的整数" : problem.message)
+      const issue = parsed.error.issues[0]
+      if (issue.path[0] === "yearsOfExperience") return report("years", "工作年限请填 0–60 的整数")
+      return report(issue.path[0] === "jobBand" ? "jobBand" : "displayName", issue.message)
     }
     registering.current = true
     setSubmitting(true)
@@ -217,7 +220,6 @@ function RegisterForm() {
         const field = config.inviteRequired && /邀请码/.test(message) ? "invite" : /验证码/.test(message) ? "code"
           : /邮箱/.test(message) ? "email" : /密码/.test(message) ? "password" : "form"
         if (field === "code") setNotice("")
-        if (field !== "form") setDetails(false)
         report(field, message)
       } else router.replace(nextPath)
     } finally {
@@ -240,7 +242,7 @@ function RegisterForm() {
       <WebSurface variant="elevated" className="w-full min-w-0 rounded-3xl px-4 py-5 sm:p-8">
         <div className="flex items-center gap-3">
           <span className="grid size-11 shrink-0 place-items-center rounded-full bg-muted"><Mail className="size-5" aria-hidden /></span>
-          <h1 className="text-xl font-semibold">{details ? "个人资料" : "注册在场"}</h1>
+          <h1 className="text-xl font-semibold">注册在场</h1>
         </div>
         {(!config || unavailable) && <div className="mt-5 text-sm leading-6">
           {error ? <p role="alert">{error}</p> : <p role="status">{unavailable ? "邮箱验证暂不可用，请稍后再试。" : "正在确认注册方式…"}</p>}
@@ -251,7 +253,7 @@ function RegisterForm() {
             </div>
           )}
         </div>}
-        {config && !unavailable && !details && <p className="mt-3 text-sm text-muted-foreground">
+        {config && !unavailable && <p className="mt-3 text-sm text-muted-foreground">
           {config.inviteRequired ? "请输入邮箱和邀请码，再获取验证码。" : "使用邮箱验证码创建账号。"}
           {nextPath !== "/" && nextPath !== "/me" && "注册后将返回刚才的页面。"}
         </p>}
@@ -260,7 +262,6 @@ function RegisterForm() {
             disabled={unavailable || submitting}
             className={unavailable ? "min-w-0 space-y-3 border-t border-border pt-4 text-muted-foreground" : "min-w-0 space-y-3"}
           >
-            {details ? <ProfileFields value={profile} onChange={value=>{setProfile(value);setIssue(undefined)}} preview /> : <>
             <div>
               <label htmlFor="registration-email" className="text-sm font-medium">邮箱</label>
               <input {...fieldProps("email")} type="email" autoComplete="email" autoCapitalize="none" spellCheck={false}
@@ -302,20 +303,37 @@ function RegisterForm() {
                   onChange={event => setConfirmation(event.target.value)} className={inputClass} />
                 {fieldError("confirmation")}
               </div>
-            </>}
-            </>}
-            {!details && <p className="text-xs leading-5 text-muted-foreground">注册邮箱不会在个人主页或公司论坛公开。</p>}
-            {fieldError("form")}
-            {details && <>
+              <div>
+                <button type="button" className="flex min-h-11 w-full items-center gap-2 text-left text-sm font-medium"
+                  aria-expanded={details} aria-controls="registration-profile"
+                  onClick={() => {
+                    setDetails(!details)
+                    if (issue && ["displayName", "jobBand", "years"].includes(issue.field)) setIssue(undefined)
+                  }}>
+                  个人资料
+                  <span className="text-xs font-normal text-muted-foreground">选填</span>
+                  <ChevronDown aria-hidden className={`ml-auto size-4 ${details ? "rotate-180" : ""}`} />
+                </button>
+                <div id="registration-profile" hidden={!details}>
+                  {details && <ProfileFields registration value={profile} invalid={issue?.field} onChange={value => {
+                    setProfile(value)
+                    if (issue && ["displayName", "jobBand", "years", "form"].includes(issue.field)) setIssue(undefined)
+                  }} />}
+                  {fieldError("displayName")}
+                  {fieldError("jobBand")}
+                  {fieldError("years")}
+                </div>
+                {!details && (profile.displayName || profile.jobBand || profile.years) &&
+                  <p className="text-xs text-muted-foreground">已收起，本次注册不提交个人资料。</p>}
+              </div>
+              {fieldError("form")}
               <p className="text-xs leading-6 text-muted-foreground">
-                注册即表示同意<Link href="/legal/terms" className="underline">用户协议</Link>和<Link href="/legal/privacy" className="underline">隐私政策</Link>。你的身份信息不会向公司方公开。
+                注册即表示同意<Link href="/legal/terms" className="underline">用户协议</Link>和<Link href="/legal/privacy" className="underline">隐私政策</Link>。注册邮箱不会在个人主页或公司论坛公开。
               </p>
             </>}
             <WebButton type="submit" variant={unavailable ? "secondary" : "primary"} disabled={unavailable || submitting || sending} className="w-full rounded-full">
-              {submitting ? <><Loader2 className="size-4 animate-spin" aria-hidden="true" />注册中…</> : details ? "注册" : "下一步"}
+              {submitting ? <><Loader2 className="size-4 animate-spin" aria-hidden="true" />注册中…</> : "注册"}
             </WebButton>
-            {details && <button type="button" className="flex min-h-11 w-full items-center justify-center gap-2 text-sm text-muted-foreground"
-              onClick={() => {setDetails(false);setIssue(undefined)}}><ArrowLeft size={15}/>返回邮箱与验证码</button>}
           </fieldset>
         </form>}
         {config && !unavailable && <p className="mt-2 text-center text-sm text-muted-foreground">已有账号？<Link href={loginPath} onNavigate={() => {
@@ -324,6 +342,8 @@ function RegisterForm() {
           setPassword("")
           setConfirmation("")
           setInviteCode("")
+          setProfile(emptyProfile)
+          setDetails(false)
         }} className="inline-flex min-h-11 min-w-11 items-center justify-center font-semibold text-primary-deep hover:underline">登录</Link></p>}
       </WebSurface>
     </section>

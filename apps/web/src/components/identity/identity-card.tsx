@@ -136,9 +136,9 @@ export function IdentityCard({ data, className = "" }: { data: IdentityCardData;
               ) : (
                 <p className={`text-sm ${m.metaText}`}>{data.trustLevel ? "已认证" : "未认证"}</p>
               )}
-              <div className={`mt-1 flex flex-wrap gap-x-3 text-xs ${m.metaText}`}>
-                {data.jobBand && <span className="max-w-full truncate">{data.jobBand}</span>}
-                {data.yearsOfExperience != null && <span>{data.yearsOfExperience} 年经验</span>}
+              <div className={`mt-1 flex gap-x-3 text-xs ${m.metaText}`}>
+                {data.jobBand && <span className="truncate">{data.jobBand}</span>}
+                {data.yearsOfExperience != null && <span className="shrink-0">{data.yearsOfExperience} 年经验</span>}
               </div>
               {data.inviterName && (
                 <p className={`mt-2 truncate text-xs ${m.metaText}`}>由 {data.inviterName} 引荐</p>

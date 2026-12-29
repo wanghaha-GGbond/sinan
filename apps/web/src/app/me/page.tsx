@@ -36,7 +36,7 @@ import { useAuth } from "@/lib/auth-context"
 import { formHeaders } from "@/lib/form-owner"
 import { getMeDashboard } from "@/lib/api/me"
 import { isMyReviewPage, myReviewPresentation, type MyReview } from "@sinan/shared"
-import { ProfileFields, ProfileLine } from "@/components/identity/profile-fields"
+import { ProfileFields, profileDescription } from "@/components/identity/profile-fields"
 import { parseProfileInput } from "@/lib/profile-basics"
 import { IdentityCard, type IdentityCardData } from "@/components/identity/identity-card"
 import { MyWorkRecords, useWorkRecordsRequested } from "@/components/pulse/my-work-records"
@@ -488,6 +488,7 @@ function MeContent({
     })
   }
 
+  const profileDetails = profileDescription(cardData.jobBand, cardData.yearsOfExperience)
   const isNewUser = myReviews.length === 0
   const visibleTasks = isNewUser ? dailyTasks.slice(0, 2) : dailyTasks
 
@@ -495,8 +496,13 @@ function MeContent({
     <section className="mx-auto flex w-full max-w-4xl flex-col gap-5 px-4 py-5 sm:px-8 sm:py-9">
       {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <h1 className="text-xl font-semibold text-foreground">个人主页</h1>
+        <div className="min-w-0" data-testid="profile-summary">
+          <h1 className="text-2xl font-semibold text-foreground">个人主页</h1>
+          <p className="mt-1 flex flex-wrap gap-x-2.5 gap-y-1 text-sm text-muted-foreground">
+            <span className="max-w-full break-all">{cardData.displayName ?? displayName}</span>
+            {profileDetails && <span className="max-w-full break-all">{profileDetails}</span>}
+            <span>{trustLevel > 0 ? "身份已核验" : "身份待核验"}</span>
+          </p>
         </div>
         <div className="flex items-center gap-2">
           <WebButton asChild variant="secondary" size="sm"><Link href="/settings/account">账号与数据</Link></WebButton>
@@ -507,16 +513,6 @@ function MeContent({
         </div>
       </div>
 
-      <div className="min-w-0 rounded-3xl border border-border bg-card px-5 pt-5 pb-3">
-        <ProfileLine displayName={cardData.displayName ?? displayName} jobBand={cardData.jobBand ?? ""}
-          years={cardData.yearsOfExperience == null ? "" : String(cardData.yearsOfExperience)}/>
-        <p className="mt-2 ml-[68px] text-xs text-muted-foreground">{trustLevel > 0 ? "身份已核验" : "身份待核验"}</p>
-        <ProfileEditor
-          key={identity.displayName}
-          initial={cardData}
-          onSaved={(next) => setCardData((current) => ({ ...current, ...next }))}
-        />
-      </div>
       <Link href="/me/workplaces" className="flex min-h-16 items-center gap-3 rounded-2xl border border-border bg-card px-4 py-3">
         <ShieldCheck aria-hidden className="text-[var(--orbit)]" />
         <span className="flex-1 text-sm font-semibold">任职认证与同事圈<span className="mt-1 block text-xs font-normal text-muted-foreground">管理在职和过往经历，和同事匿名交流</span></span>
@@ -534,9 +530,15 @@ function MeContent({
       </nav>
       {pulseEnabled ? <MyWorkRecords /> : null}
 
-      <div className="flex justify-center border-y border-border py-6 sm:justify-start">
-        <IdentityCard data={cardData} className="max-w-full" />
+      <div className="flex justify-center border-y border-border py-6">
+        <IdentityCard data={cardData} />
       </div>
+
+      <ProfileEditor
+        key={identity.displayName}
+        initial={cardData}
+        onSaved={(next) => setCardData((current) => ({ ...current, ...next }))}
+      />
 
       <nav aria-label="个人功能" className="flex flex-wrap gap-2 border-b border-border pb-5">
         <WebButton asChild variant="secondary"><a href="#my-reviews">查看长评价</a></WebButton>
@@ -803,6 +805,7 @@ function ProfileEditor({
   onSaved: (data: Partial<IdentityCardData>) => void
 }) {
   const [open, setOpen] = useState(false)
+  const { user, refresh } = useAuth()
   const [profile, setProfile] = useState({
     displayName: initial.displayName ?? "", jobBand: initial.jobBand ?? "",
     years: initial.yearsOfExperience == null ? "" : String(initial.yearsOfExperience),
@@ -814,6 +817,7 @@ function ProfileEditor({
 
   async function save(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
+    if (!user || saving) return
     const parsed = parseProfileInput(profile)
     if (!parsed.success) {
       const issue = parsed.error.issues[0]
@@ -825,15 +829,20 @@ function ProfileEditor({
     try {
       const response = await fetch("/api/me/profile", {
         method: "PATCH",
-        headers: { "Content-Type": "application/json" },
+        headers: formHeaders(user.id),
         body: JSON.stringify({
           ...parsed.data,
           highlightMoment: highlight.trim() || null,
           declinedOffer: declinedOffer.trim() || null,
         }),
       })
-      const result = await response.json()
-      if (!response.ok) throw new Error(result.error ?? "保存失败")
+      if (response.status === 401 || response.status === 409) {
+        await refresh()
+        setMessage("登录状态已变化，请重新确认后再保存。")
+        return
+      }
+      const result = await response.json().catch(() => null)
+      if (!response.ok || result?.updated !== true) throw new Error(result?.error ?? "未能确认资料已保存，请重试。")
       onSaved({
         displayName: parsed.data.displayName,
         jobBand: parsed.data.jobBand ?? undefined,
@@ -854,20 +863,22 @@ function ProfileEditor({
   }
 
   return (
-    <section className="mt-4 border-t border-border pt-2">
+    <section className="border-b border-border pb-6">
       <button
         type="button"
         onClick={() => setOpen((current) => !current)}
         className="flex min-h-11 w-full items-center justify-between text-left"
         aria-expanded={open}
       >
-        <span className="text-sm font-semibold text-foreground">编辑个人资料</span>
+        <span>
+          <span className="block text-sm font-semibold text-foreground">编辑个人资料</span>
+          <span className="mt-1 block text-xs text-muted-foreground">高光与拒绝陈列审核通过后公开</span>
+        </span>
         <ChevronRight className={`size-4 transition-transform ${open ? "rotate-90" : ""}`} />
       </button>
       {open ? (
         <form onSubmit={save}><fieldset disabled={saving} className="mt-4 grid min-w-0 gap-4 pb-3 sm:grid-cols-2">
           <ProfileFields value={profile} onChange={value => { setProfile(value); setMessage("") }}/>
-          <p className="text-xs text-muted-foreground sm:col-span-2">高光与拒绝陈列审核通过后公开</p>
           <label className="text-sm font-medium text-foreground sm:col-span-2">
             高光时刻
             <input

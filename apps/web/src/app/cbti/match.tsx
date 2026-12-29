@@ -1,12 +1,12 @@
-import { CbtiUnlock } from "../../components/company/cbti-unlock"
 import Link from "next/link"
 import { isCBTIProgress } from "@sinan/shared/src/work-style"
+import { CbtiUnlock } from "../../components/company/cbti-unlock"
 import { WorkStyleInvite } from "../../components/company/work-style-invite"
 import { useEffect, useState } from "react"
 import { ArrowUpRight, Search } from "lucide-react"
 import { axes, planets, trait, type Code } from "@sinan/shared/src/cbti-atlas"
 import { comparableCompanyCode, compareTypes } from "@sinan/shared/src/cbti-test"
-import type { CompanyListItem, CBTIProgress } from "../../lib/types"
+import type { CBTIProgress, CompanyListItem } from "../../lib/types"
 
 type Choice = Pick<CompanyListItem, "id" | "name" | "shortName">
 export type Example = Choice & { code?: Code; progress?: CBTIProgress; tied?: boolean }
@@ -16,7 +16,9 @@ async function publicProfile(id: string, signal: AbortSignal): Promise<Profile> 
   const res = await fetch("/api/companies/" + encodeURIComponent(id), { signal })
   if (!res.ok) throw Error("company")
   const { company: c }: { company: CompanyListItem } = await res.json()
-  if (!c || c.id !== id) throw Error("company")
+  if (!c || c.id !== id || typeof c.name !== "string" || !c.name.trim() ||
+      (c.shortName != null && typeof c.shortName !== "string") ||
+      (c.reviewStatus !== undefined && c.reviewStatus !== "reviewable")) throw Error("company")
   const p = isCBTIProgress(c.cbtiProgress) ? c.cbtiProgress : undefined
   const code = comparableCompanyCode(c.cbti, p)
   return { id, name: c.shortName || c.name, code, progress: p, tied: p?.tied }
@@ -60,7 +62,10 @@ export function Match({ code, company, examples, active, selected, discuss }: {
             if (!res.ok) throw Error("search")
             items = (await res.json()).companies
           }
-          if (!Array.isArray(items)) throw Error("search")
+          if (!Array.isArray(items) || !items.every(item =>
+            item && typeof item.id === "string" && /^[a-zA-Z0-9_-]{1,128}$/.test(item.id) &&
+            typeof item.name === "string" && item.name.trim() && (item.shortName == null || typeof item.shortName === "string")
+          )) throw Error("search")
           if (!signal.aborted) setChoices(items)
         }
       } catch {
@@ -96,7 +101,7 @@ export function Match({ code, company, examples, active, selected, discuss }: {
         <small>同一家公司的不同团队，做事方式也可能不同。</small>
       </> : <>
         <h3>{profile.name} · {profile.tied ? "意见相持" : "样本征集中"}</h3>
-        <CbtiUnlock progress={profile.progress}/>
+        <CbtiUnlock progress={profile.progress} />
         {!examples && <Link prefetch={false} href={"/submit/review?companyId="+encodeURIComponent(profile.id)+"&questionnaire=1"}>补充工作方式问卷 <ArrowUpRight size={16}/></Link>}
         {!examples && <WorkStyleInvite key={profile.id} companyId={profile.id} />}
       </>)}

@@ -46,6 +46,8 @@ test("mobile CBTI keeps private answers out of invites and only scores a verifie
   await expect(match.getByText(/虚构示例，不是该公司的评价/)).toBeVisible()
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
   await button("分享卡片").click()
+  await button("复制对比链接").click()
+  await expect(page.getByRole("dialog").getByLabel("长按复制")).toHaveValue(new URL("/cbti#friend=RPGC", page.url()).href)
   await expect(page.getByRole("link", { name: "保存图片" })).toHaveAttribute("download", "CBTI-RPGC.png")
   await button("关闭").click()
   await button("换家公司").click()
@@ -54,41 +56,6 @@ test("mobile CBTI keeps private answers out of invites and only scores a verifie
   await expect(match.locator("tbody tr")).toHaveCount(4)
   await expect(match.getByText("怎么写？看示例")).toHaveCount(0)
   expect(writes).toEqual([])
-})
-
-test("a private invitation compares all four axes and opens an editable, scoped forum draft", async ({ page }) => {
-  await page.setViewportSize({ width: 375, height: 812 })
-  await page.addInitScript(() => Object.defineProperty(navigator,"clipboard",{ value: {
-    writeText: async (value: string) => document.body.dataset.copied = value,
-  } }))
-  await page.route("**/api/auth/me", r=>r.fulfill({json:{ user:null }}))
-  await page.route("**/api/companies/search**", r=>r.fulfill({json:{ companies:[{id,name:"测试甲"}] }}))
-  await page.route("**/api/forum/posts**", r=>r.fulfill({json:{posts:[],nextCursor:null}}))
-  await page.route("**/api/companies/"+id,r=>r.fulfill({json:{company:{id,name:"测试甲",
-    cbtiProgress:{minimum:5,ready:{pace:true,management:true,growth:false,collaboration:false},tied:false}}}}))
-  await page.goto("/cbti?company="+id+"&secret=ignored#friend=SPGI")
-  await page.getByRole("button",{name:"测一测，看看多合拍"}).click()
-  for (let i=0;i<12;i++) await page.locator(".orb-option").nth(i%2).click()
-  const pair = page.getByRole("region",{name:"好友对比"})
-  await expect(pair.getByText("2 / 4 项一致")).toBeInViewport()
-  await expect(pair.locator("dt")).toHaveCount(4)
-  await pair.getByRole("button",{name:"发回我的工牌"}).click()
-  await page.getByRole("button",{name:"复制对比链接"}).click()
-  await expect(page.locator("body")).toHaveAttribute("data-copied",new URL("/cbti#friend=RPGC",page.url()).href)
-  await page.getByRole("button",{name:"关闭",exact:true}).click()
-  await page.getByRole("button",{name:"公司匹配",exact:true}).click()
-  await expect(page.getByText("2 / 4 项达标")).toBeVisible()
-  await page.getByRole("button",{name:"聊聊这里的工作方式"}).click()
-  await page.getByRole("button",{name:"协作",exact:true}).click()
-  const talk = page.getByRole("link",{name:"聊这个"})
-  await expect(talk).toHaveAttribute("href","/company/"+id+"/community?compose=1&cbtiTopic=collaboration#forum-composer")
-  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true)
-})
-
-test("malformed or ambiguous invitation cannot inject a friend",async ({page})=>{
-  await page.goto("/cbti#friend=SPGI&friend=RPGC")
-  await expect(page.getByRole("button",{name:"开始测试"})).toBeVisible()
-  await expect(page.getByText("朋友发来了一张工牌",{exact:false})).toHaveCount(0)
 })
 
 test("guests can explore the atlas, revise an answer and restart without saving their result", async ({ page }) => {
@@ -136,4 +103,42 @@ test("company round trip restores the work style panel with a single fragment", 
   await page.getByRole("link", { name: "返回公司" }).click()
   await expect(page).toHaveURL(address)
   await expect(panel.getByRole("heading", { name: "公司 MBTI" })).toBeInViewport()
+})
+
+test("a private invitation compares all four axes and opens an editable, scoped forum draft", async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 })
+  await page.addInitScript(() => Object.defineProperty(navigator,"clipboard",{ value: {
+    writeText: async (value: string) => document.body.dataset.copied = value,
+  } }))
+  await page.route("**/api/auth/me", r=>r.fulfill({json:{ user:null }}))
+  await page.route("**/api/companies/search**", r=>r.fulfill({json:{ companies:[{id,name:"测试甲"}] }}))
+  await page.route("**/api/forum/posts**", r=>r.fulfill({json:{posts:[],nextCursor:null}}))
+  await page.route("**/api/companies/"+id,r=>r.fulfill({json:{company:{id,name:"测试甲",
+    cbtiProgress:{minimum:5,ready:{pace:true,management:true,growth:false,collaboration:false},tied:false}}}}))
+  await page.goto("/cbti?company="+id+"&secret=ignored#friend=SPGI")
+  await page.getByRole("button",{name:"测一测，看看多合拍"}).click()
+  for (let i=0;i<12;i++) await page.locator(".orb-option").nth(i%2).click()
+  const pair = page.getByRole("region",{name:"好友对比"})
+  await expect(pair.getByText("2 / 4 项一致")).toBeInViewport()
+  await expect(pair.locator("dt")).toHaveCount(4)
+  await pair.getByRole("button", { name: "换个搭子" }).click()
+  await pair.getByRole("combobox", { name: "朋友的人格" }).selectOption("RPGC")
+  await expect(pair.getByText("4 / 4 项一致")).toBeVisible()
+  await pair.getByRole("button",{name:"发回我的工牌"}).click()
+  await page.getByRole("button",{name:"复制对比链接"}).click()
+  await expect(page.locator("body")).toHaveAttribute("data-copied",new URL("/cbti#friend=RPGC",page.url()).href)
+  await page.getByRole("button",{name:"关闭",exact:true}).click()
+  await page.getByRole("button",{name:"公司匹配",exact:true}).click()
+  await expect(page.getByText("2 / 4 项达标")).toBeVisible()
+  await page.getByRole("button",{name:"聊聊这里的工作方式"}).click()
+  await page.getByRole("button",{name:"协作",exact:true}).click()
+  const talk = page.getByRole("link",{name:"聊这个"})
+  await expect(talk).toHaveAttribute("href","/company/"+id+"/community?compose=1&cbtiTopic=collaboration#forum-composer")
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true)
+})
+
+test("malformed or ambiguous invitation cannot inject a friend",async ({page})=>{
+  await page.goto("/cbti#friend=SPGI&friend=RPGC")
+  await expect(page.getByRole("button",{name:"开始测试"})).toBeVisible()
+  await expect(page.getByText("朋友发来了一张工牌",{exact:false})).toHaveCount(0)
 })

@@ -81,7 +81,6 @@ test("black is the default and the saved appearance survives navigation and relo
   await page.reload()
   await expect(page.getByRole("button", { name: "切换到深色模式" })).toBeVisible()
   await page.goto("/community")
-  await page.getByRole("button",{name:"星球探索"}).click()
   await expect(page.getByRole("region", { name: "星球探索" })).toBeVisible()
   await expect(html).not.toHaveClass(/\bdark\b/)
   await page.getByRole("button", { name: "社区菜单", exact: true }).click()

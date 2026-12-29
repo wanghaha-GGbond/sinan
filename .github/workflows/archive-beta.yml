@@ -1,0 +1,27 @@
+name: Archive beta snapshot
+
+on:
+  push:
+    branches: ["测试版"]
+
+permissions:
+  contents: write
+
+jobs:
+  archive:
+    if: github.repository == 'g2561845325-debug/sinan' && !github.event.deleted
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Save this push without moving any existing tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag="archive/beta/$GITHUB_SHA"
+          target="repos/$GITHUB_REPOSITORY/git"
+          if ! gh api "$target/ref/tags/$tag" --silent 2>/dev/null; then
+            gh api "$target/refs" --method POST -f ref="refs/tags/$tag" -f sha="$GITHUB_SHA" --silent
+          fi
+          test "$(gh api "$target/ref/tags/$tag" --jq .object.sha)" = "$GITHUB_SHA"
+          printf 'Saved `%s`\n' "$tag" >> "$GITHUB_STEP_SUMMARY"

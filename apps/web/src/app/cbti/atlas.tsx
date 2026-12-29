@@ -34,7 +34,10 @@ export function Atlas({ company, examples }: { company?: string; examples?: Exam
   const dock = useRef<HTMLDivElement>(null)
   const moveToPanel = (to: Panel) => {
     setPanel(to)
-    requestAnimationFrame(()=>dock.current?.scrollIntoView({block:"start"}))
+    requestAnimationFrame(() => {
+      dock.current?.querySelector<HTMLButtonElement>('nav button[aria-pressed="true"]')?.focus({ preventScroll: true })
+      dock.current?.scrollIntoView({ block: "start", behavior: "instant" })
+    })
   }
   const [current, setCurrent] = useState<Code>("RPGC")
   const [answers, setAnswers] = useState<number[]>([])
@@ -63,6 +66,7 @@ export function Atlas({ company, examples }: { company?: string; examples?: Exam
   function select(c: Code) {
     if (invitation) location.hash = ""
     setCurrent(c)
+    setTarget(undefined)
     go(null)
   }
   const q = step !== null && !done ? questions[step] : null

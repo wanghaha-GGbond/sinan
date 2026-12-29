@@ -21,6 +21,7 @@ test(`email registration opens from mobile navigation and lands on an editable p
     dailyTasks: [], badges: [], myReviews: [], favoriteCompanies: [], verifications: [], invites: { total: 0, used: 0, unused: [] },
   } }))
   await page.route("**/api/me/profile", (route) => {
+    expect(route.request().headers()["x-sinan-form-owner"]).toBe(user.id)
     saved = route.request().postDataJSON()
     return route.fulfill({ json: { updated: true, pendingReview: [] } })
   })
@@ -38,7 +39,10 @@ test(`email registration opens from mobile navigation and lands on an editable p
   await page.getByLabel("密码", { exact: true }).fill("RegistrationTest123!")
   await page.getByLabel("确认密码", { exact: true }).fill("RegistrationTest123!")
   await page.screenshot({ path: testInfo.outputPath("email-register-375.png"), fullPage: true })
-  await page.getByRole("button", { name: "下一步" }).click()
+  const profile = page.getByRole("button", { name: /个人资料.*选填/ })
+  await expect(profile).toHaveAttribute("aria-expanded", "false")
+  await profile.click()
+  await expect(profile).toHaveAttribute("aria-expanded", "true")
   await page.getByRole("button", { name: "随机取名" }).click()
   const name = page.getByLabel("昵称", { exact: true })
   await expect(name).not.toHaveValue("")
@@ -49,9 +53,10 @@ test(`email registration opens from mobile navigation and lands on an editable p
   await name.fill(" 周五见 ")
   await page.getByLabel("职级", { exact: true }).fill("初级")
   await page.getByLabel("工作年限").fill("0")
-  await page.getByRole("button", { name: "返回邮箱与验证码" }).click()
+  await profile.click()
+  await expect(profile).toHaveAttribute("aria-expanded", "false")
   await expect(page.getByLabel("邮箱验证码", { exact: true })).toHaveValue("135790")
-  await page.getByRole("button", { name: "下一步" }).click()
+  await profile.click()
   await expect(name).toHaveValue(" 周五见 ")
   await page.screenshot({ path: testInfo.outputPath("profile-register-375.png") })
   await page.getByRole("button", { name: "注册", exact: true }).click()
@@ -91,7 +96,7 @@ test("an unavailable mail provider is visible and does not accept registration",
   await page.goto("/register")
   await expect(page.getByText("邮箱验证暂不可用，请稍后再试。", { exact: true })).toBeVisible()
   await expect(page.getByRole("button", { name: "获取验证码" })).toBeDisabled()
-  await expect(page.getByRole("button", { name: "下一步", exact: true })).toBeDisabled()
+  await expect(page.getByRole("button", { name: "注册", exact: true })).toBeDisabled()
 })
 
 test("registration checks delivery before enabling a form and retries without losing an invitation", async ({ page }) => {
@@ -210,6 +215,9 @@ test("registration ignores a stale email response and focuses field errors witho
   })
   await page.route("**/api/auth/register", route => {
     submissions++
+    expect(route.request().postDataJSON()).toEqual({
+      email: "new@example.test", verificationCode: "135790", inviteCode: "TESTABCD", password: "Example-1234!",
+    })
     return route.fulfill({ status: 400, json: { error: "验证码错误或已失效，请重新获取" } })
   })
   const query = "?next=" + encodeURIComponent("/community?feed=following")
@@ -220,7 +228,7 @@ test("registration ignores a stale email response and focuses field errors witho
   const password = page.getByLabel("密码", { exact: true })
   const confirm = page.getByLabel("确认密码", { exact: true })
   const send = page.getByRole("button", { name: "获取验证码" })
-  const register = page.getByRole("button", { name: "下一步", exact: true })
+  const register = page.getByRole("button", { name: "注册", exact: true })
   await email.fill("old@example.test")
   await send.click()
   await expect(invite).toBeFocused()
@@ -246,8 +254,6 @@ test("registration ignores a stale email response and focuses field errors witho
   await expect(register).toBeFocused()
   expect(submissions).toBe(0)
   await register.click()
-  await page.getByLabel("昵称", {exact:true}).fill("测试昵称")
-  await page.getByRole("button",{name:"注册", exact:true}).click()
   await expect(code).toBeFocused()
   await expect(code).toHaveAccessibleDescription("验证码错误或已失效，请重新获取")
   await expect(page.locator("form").getByRole("status")).toHaveCount(0)

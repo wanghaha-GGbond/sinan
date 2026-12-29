@@ -242,7 +242,7 @@ for (const action of ["login", "register"] as const) test(`a failed ${action} do
     if (action === "register") {
       await page.getByLabel("确认密码", { exact: true }).fill("IsolatedFixture123!")
       await page.getByLabel("邮箱验证码", { exact: true }).fill("135790")
-      await page.getByRole("button", { name: "下一步" }).click()
+      await page.getByRole("button", { name: /个人资料.*选填/ }).click()
       await page.getByLabel("昵称", { exact: true }).fill("注册测试")
     }
     await page.getByRole("button", { name: action === "login" ? "登录" : "注册", exact: true }).click()

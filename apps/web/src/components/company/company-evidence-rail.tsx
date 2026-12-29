@@ -5,9 +5,9 @@ import { ArrowUpRight, BrainCircuit, ShieldCheck } from "lucide-react"
 import type { CompanyListItem } from "@/lib/types"
 import { companyRatingSampleCount } from "@/lib/company-rating-samples"
 import { companyTypeIsSample, companyTypeLabel } from "./company-type-badge"
+import { CbtiUnlock } from "./cbti-unlock"
 import { CompanyCbtiAnchor } from "./company-cbti-anchor"
 import { WorkStyleInvite } from "./work-style-invite"
-import { CbtiUnlock } from "./cbti-unlock"
 import { CompanyIdentityFacts } from "./company-identity-facts"
 
 const axes = [
@@ -28,7 +28,7 @@ export function CompanyEvidenceRail({ company }: { company: CompanyListItem }) {
 
   return (
     <aside className="min-w-0 self-start border-t border-border min-[1200px]:border-l min-[1200px]:border-t-0 min-[1200px]:pl-6" aria-label="公司证据摘要">
-      <section id="cbti" className="scroll-mt-24 border-b border-border py-5 min-[1200px]:pt-0" data-testid="company-cbti-panel">
+      <section id="cbti" className="scroll-mt-20 border-b border-border py-5 min-[1200px]:pt-0" data-testid="company-cbti-panel">
         <CompanyCbtiAnchor key={company.id} />
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="flex items-center gap-2 text-xl font-bold">
@@ -58,9 +58,9 @@ export function CompanyEvidenceRail({ company }: { company: CompanyListItem }) {
             </div>
           })}
         </dl> : <CbtiUnlock progress={progress} />}
-        {company.cbti && <p className="mt-3 text-sm leading-relaxed text-muted-foreground">{company.cbti.summary}</p>}
         <p className="mt-3 text-[13px] leading-5 text-muted-foreground">
-          每人只计一次，优先采用打分中的四题，其次采用最新公开长评。每项至少 {progress?.minimum ?? 5} 人作答，平票暂不定型。
+          每人只计一次，优先采用打分中的四题，其次采用最新公开长评。
+          {company.cbti && <>每项至少 {progress?.minimum ?? 5} 人作答，平票暂不定型。</>}
         </p>
         <Link prefetch={false} href={`/company/${encodeURIComponent(company.id)}/ratings`}
           className="mt-3 inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-full bg-[var(--orbit)] px-3 text-sm font-semibold text-background">
@@ -70,10 +70,10 @@ export function CompanyEvidenceRail({ company }: { company: CompanyListItem }) {
           className="mt-2 inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-full border border-border px-3 text-sm font-semibold">
           补充工作方式问卷 <ArrowUpRight aria-hidden size={15} />
         </Link>
-        <Link prefetch={false} href={`/cbti?company=${encodeURIComponent(company.id)}`}
+        <a href={`/cbti?company=${encodeURIComponent(company.id)}`}
           className="flex min-h-11 items-center justify-center gap-2 text-sm font-medium hover:underline">
           测测我的工位人设与匹配度 <ArrowUpRight aria-hidden size={15} />
-        </Link>
+        </a>
         {!company.cbti && <WorkStyleInvite key={company.id} companyId={company.id} />}
       </section>
       <CompanyIdentityFacts company={company} />

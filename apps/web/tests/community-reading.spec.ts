@@ -50,7 +50,6 @@ test("keyboard orbit navigation keeps focus and leaves the mixed feed intact", a
   await fixture(page)
   await page.emulateMedia({ reducedMotion: "reduce" })
   await page.goto("/community")
-  await page.getByRole("button",{name:"星球探索"}).click()
   const planet = page.getByRole("region", { name: "星球探索" })
   const orb = planet.locator(".os-orb")
   await expect(page.getByTestId("forum-post")).toBeVisible()

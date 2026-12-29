@@ -37,7 +37,7 @@ function LoginButton({ href }: { href: string }) {
 function RatingAuthLinks({ next }: { next: string }) {
   return <>
     <LoginButton href={withNext("/login", next)} />
-    <WebButton asChild variant="primary" className="min-h-11"><Link href={withNext("/register", next)}>注册</Link></WebButton>
+    <WebButton asChild variant="primary" className="min-h-11"><Link prefetch={false} href={withNext("/register", next)}>注册</Link></WebButton>
   </>
 }
 
