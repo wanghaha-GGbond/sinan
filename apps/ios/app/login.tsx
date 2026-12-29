@@ -1,6 +1,6 @@
 import { BrandMark } from "../components/BrandMark"
 import { useSafeAreaInsets } from "react-native-safe-area-context"
-import { useCallback, useRef, useState } from "react"
+import { useCallback, useEffect, useRef, useState } from "react"
 import { ScrollView, StyleSheet, Text, type TextInput, View } from "react-native"
 import { Link, router, useFocusEffect, useLocalSearchParams } from "expo-router"
 import { themed } from "../components/Appearance"
@@ -13,6 +13,10 @@ import { authReturnParams, getSafeAppPath } from "../lib/navigation"
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 const PHONE_RE = /^1[3-9]\d{9}$/
+const normalizedEmail = (value: string) => value.trim().toLowerCase()
+// Keep a server throttle across screen changes, never an address or reset link.
+let recoveryLimitedUntil = 0
+const secondsLeft = (deadline: number) => Math.max(0, Math.ceil((deadline - Date.now()) / 1000))
 
 // iOS Contacts often pastes a country prefix, spaces or nonbreaking hyphens.
 // Only strip the mainland prefix for a complete number. Never truncate digits.
@@ -37,16 +41,40 @@ function Recovery({ email, setEmail, back }: { email: string; setEmail: (email: 
   const [error, setError] = useState("")
   const [notice, setNotice] = useState("")
   const sending = useRef(false)
+  const deadline = useRef(recoveryLimitedUntil)
+  const [cooldown, setCooldown] = useState(() => secondsLeft(deadline.current))
+  const waiting = cooldown > 0
+  useEffect(() => {
+    if (!waiting) return
+    const timer = setInterval(() => setCooldown(secondsLeft(deadline.current)), 1000)
+    return () => clearInterval(timer)
+  }, [waiting])
+
+  function waitUntil(until: number) {
+    deadline.current = Math.max(until, recoveryLimitedUntil)
+    setCooldown(secondsLeft(deadline.current))
+  }
+
   async function send() {
-    if (sending.current || notice) return
+    if (sending.current || waiting) return
+    if (Date.now() < recoveryLimitedUntil) return waitUntil(recoveryLimitedUntil)
     setError("")
     if (!EMAIL_RE.test(email.trim())) return setError("请输入有效邮箱")
     sending.current = true
     setBusy(true)
+    setNotice("")
     try {
-      const response = await requestPasswordReset(email.trim().toLowerCase())
+      const response = await requestPasswordReset(normalizedEmail(email))
       setNotice(response.message)
+      waitUntil(Date.now() + 60_000)
     } catch (cause) {
+      if (cause instanceof ApiError && cause.status === 429) {
+        recoveryLimitedUntil = Math.max(recoveryLimitedUntil, Date.now() + (cause.retryAfter ?? 60) * 1000)
+        waitUntil(recoveryLimitedUntil)
+      }
+      if (cause instanceof ApiError && cause.status === 502 && cause.message === "服务响应格式错误") {
+        return setError("未能确认发送结果，请检查邮箱后重试。")
+      }
       setError(cause instanceof ApiError && /[一-鿿]/.test(cause.message) ? cause.message : "找回密码暂不可用，请稍后再试")
     } finally {
       sending.current = false
@@ -61,11 +89,22 @@ function Recovery({ email, setEmail, back }: { email: string; setEmail: (email: 
       <Field label="注册邮箱">
         <SolidInput accessibilityLabel="注册邮箱" editable={!busy} value={email} maxLength={254} keyboardType="email-address"
           autoCapitalize="none" autoCorrect={false} autoComplete="email" placeholder="name@example.com"
-          onChangeText={value => { setEmail(value); setNotice(""); setError("") }} returnKeyType="send" onSubmitEditing={send} />
+          onChangeText={value => {
+            if (normalizedEmail(value) !== normalizedEmail(email)) {
+              setNotice("")
+              waitUntil(recoveryLimitedUntil)
+            }
+            setEmail(value)
+            setError("")
+          }} returnKeyType="send" onSubmitEditing={send} />
       </Field>
       {!!error && <Text accessibilityRole="alert" style={S.errorText}>{error}</Text>}
-      {notice ? <Text accessibilityLiveRegion="polite" style={S.subtitle}>{notice}</Text>
-        : <SolidButton title={busy ? "提交中…" : "发送重置链接"} disabled={busy} onPress={() => void send()} />}
+      {!!notice && <>
+        <Text role="status" accessibilityLiveRegion="polite" style={S.subtitle}>{notice}</Text>
+        <Text style={S.subtitle}>请在 15 分钟内打开最新邮件中的链接。没收到时，也请检查垃圾邮件。</Text>
+      </>}
+      <SolidButton title={busy ? "提交中…" : waiting ? `${cooldown} 秒后重发` : notice ? "重新发送重置链接" : "发送重置链接"}
+        disabled={busy || waiting} onPress={() => void send()} />
       <SolidButton title="返回登录" variant="secondary" onPress={back} />
     </View>
   </SolidCard>
@@ -113,6 +152,11 @@ export default function LoginScreen() {
     setMode(next)
   }
 
+  function finishRecovery() {
+    if (EMAIL_RE.test(email.trim())) setMode("email")
+    setRecovering(false)
+  }
+
   function validAccount() {
     const valid = mode === "email" ? EMAIL_RE.test(email.trim()) : PHONE_RE.test(phoneNumber(phone))
     if (!valid) {
@@ -141,6 +185,9 @@ export default function LoginScreen() {
       if (!controller.signal.aborted) router.replace(nextPath as never)
     } catch (cause) {
       if (controller.signal.aborted) return
+      if (cause instanceof ApiError && cause.status === 429 && cause.retryAfter) {
+        return setError(`登录尝试过于频繁，请在 ${cause.retryAfter} 秒后重试。`)
+      }
       setError(cause instanceof ApiError && /[一-鿿]/.test(cause.message) ? cause.message : "登录失败，请稍后重试")
     } finally {
       if (attempt.current === controller) {
@@ -154,12 +201,12 @@ export default function LoginScreen() {
     <ScrollView style={S.container} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets contentContainerStyle={[S.content, { paddingTop: Math.max(insets.top + 16, 32), paddingBottom: insets.bottom + 32 }]}>
       <SolidButton title="‹ 返回" variant="ghost" size="sm" style={{ alignSelf: "flex-start", minHeight: 44 }}
         onPress={() => {
-          if (recovering) return setRecovering(false)
+          if (recovering) return finishRecovery()
           clear()
           if (router.canGoBack()) router.back()
           else router.replace("/")
         }} />
-      {recovering ? <Recovery email={email} setEmail={setEmail} back={() => setRecovering(false)} /> : <SolidCard variant="elevated" style={S.card}>
+      {recovering ? <Recovery email={email} setEmail={setEmail} back={finishRecovery} /> : <SolidCard variant="elevated" style={S.card}>
         <View style={S.brand}>
           <View style={S.brandMark}>
             <BrandMark size={42} />
@@ -179,7 +226,16 @@ export default function LoginScreen() {
           <Field label={mode === "email" ? "邮箱" : "手机号"}>
             <SolidInput key={mode} ref={accountInput} style={S.input} editable={!submitting}
               accessibilityLabel={mode === "email" ? "邮箱" : "手机号"} value={mode === "email" ? email : phone}
-              onChangeText={value => { setError(""); if (mode === "email") setEmail(value); else setPhone(value) }}
+              onChangeText={value => {
+                setError("")
+                if (mode === "email") {
+                  if (email && normalizedEmail(email) !== normalizedEmail(value)) setPassword("")
+                  setEmail(value)
+                } else {
+                  if (phone && phoneNumber(phone) !== phoneNumber(value)) setPassword("")
+                  setPhone(value)
+                }
+              }}
               placeholder={mode === "email" ? "name@example.com" : "13800138000"}
               keyboardType={mode === "email" ? "email-address" : "phone-pad"}
               autoComplete={mode === "email" ? "email" : "tel"} autoCapitalize="none" autoCorrect={false}
@@ -189,6 +245,7 @@ export default function LoginScreen() {
 
           <Field label="密码">
             <SolidInput ref={passwordInput} accessibilityLabel="密码" style={S.input} editable={!submitting}
+              autoCapitalize="none" autoCorrect={false} spellCheck={false}
               value={password} onChangeText={value => { setPassword(value); setError("") }}
               placeholder="至少 8 位字符" secureTextEntry autoComplete="current-password" returnKeyType="go" onSubmitEditing={submit} />
           </Field>

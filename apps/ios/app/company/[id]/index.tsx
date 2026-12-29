@@ -1,3 +1,4 @@
+import { CompanySignals } from "../../../components/CompanySignals"
 import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react"
 import { ActivityIndicator, Platform, ScrollView, StyleSheet, Text, View } from "react-native"
 import { useFocusEffect, useLocalSearchParams, router } from "expo-router"
@@ -111,6 +112,7 @@ function Overview({ id, startAtReviews }: { id: string; startAtReviews: boolean 
         <CompanyProfile company={active} />
         <CompanyDiscussionPreview companyId={id} name={active.shortName || active.name} beforeOpen={reading.openDiscussion} ready={reading.preview} />
         {!!active.ratingCount && <RatingBreakdown id={id} summary={active.ratingBreakdown} />}
+        <CompanySignals key={id} id={id} />
         <View ref={culture} collapsable={false}>
           <CompanyCulture company={active} />
         </View>
@@ -212,7 +214,7 @@ function CompanyReviews({ company, reading, list, reviewsTop }: {
     </View>}
     {page?.reviews.map(review =>
       <View key={review.id} onLayout={event => reading.row(review.id, event.nativeEvent.layout)}>
-        <MobileReviewCard review={review} companyId={company.id} showDetailLink={false}
+        <MobileReviewCard review={review} companyId={company.id}
           showDiscussionAction={false} onBlocked={refresh} onSessionChanged={refresh} />
       </View>
     )}

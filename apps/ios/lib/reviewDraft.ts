@@ -17,6 +17,7 @@ export const dimensions = [
 export type Scores = Partial<Record<typeof dimensions[number][0], number>>
 
 export const emptyDraft = {
+  department: undefined as { id: string; name: string } | undefined,
   role: undefined as Role | undefined, jobTitle: "", score: undefined as number | undefined,
   scores: {} as Scores, title: "", content: "", tags: [] as string[], salary: "",
 }

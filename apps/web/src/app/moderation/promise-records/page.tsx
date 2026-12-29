@@ -7,5 +7,5 @@ export default async function PromiseRecordModerationPage() {
   const user = await getAuthUser()
   if (!user) redirect("/login")
   if (user.role !== "moderator" && user.role !== "admin") redirect("/")
-  return <PromiseRecordQueue />
+  return <PromiseRecordQueue key={user.userId} owner={user.userId} />
 }

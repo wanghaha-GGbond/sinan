@@ -133,6 +133,12 @@ test("thread replies: approval, self suppression, reads, deleted quotes and live
   await readForumNotice(owner.id)
   const key = randomUUID()
   const follow = await replyToForum(owner.id, p.id, "跨组也会一起吗？", key, first.id)
+  // Only the sender can see an awaiting-review reply. Its quote is read
+  // from the current public parent just like the eventual published reply.
+  const pending = await getForumDetail(p.id, owner.id)
+  expect(pending.myReplies[0]).toMatchObject({ id: follow.id, status: "pending_review", parent: { id: first.id, excerpt: "每周会有项目复盘" } })
+  expect((await getForumDetail(p.id, reader.id)).myReplies).toEqual([])
+  expect((await getForumDetail(p.id)).replies.map(item => item.id)).toEqual([first.id])
   await expect(replyToForum(owner.id, p.id, "跨组也会一起吗？", key)).rejects.toMatchObject({ status: 409 })
   expect((await forumInbox(reader.id)).items.map(n => n.kind)).toEqual(["moderation"])
   await decide(follow.id, "visible")
@@ -143,6 +149,7 @@ test("thread replies: approval, self suppression, reads, deleted quotes and live
   expect((await getForumDetail(p.id)).replies[0].parent).toBeNull()
   expect((await forumInbox(reader.id)).items).toHaveLength(0)
   await decide(follow.id, "hidden", "visible")
+  expect((await getForumDetail(p.id, owner.id)).myReplies.find(row => row.id === follow.id)?.parent).toBeNull()
   expect((await forumInbox(owner.id)).items.find(n => n.replyId === follow.id)?.status).toBe("hidden")
   expect((await getForumDetail(p.id, reader.id, undefined, follow.id)).focusedReply).toBeNull()
 })

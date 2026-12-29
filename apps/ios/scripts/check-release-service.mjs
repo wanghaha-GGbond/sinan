@@ -23,7 +23,8 @@ export async function inspectService(send = fetch, support = process.env.EXPO_PU
   const contact = page => page.includes("mailto:" + support)
   await Promise.all([
     check("/api/health/ready", r => r?.status === "ready" && r.configuration === "valid" && r.database === "reachable"
-      && r.schema === "compatible" && r.authContract >= 2 && r.features?.forumAuthorBlocks === true && !!r.release),
+      && r.schema === "compatible" && r.authContract >= 2 && r.features?.forumAuthorBlocks === true
+      && r.features.workplacePosition === true && r.features.companyInsights === true && r.features.reviewComments === true && !!r.release),
     check("/api/config/register", r => r?.emailDeliveryAvailable === true && r.emailVerificationRequired === true
       && typeof r.inviteRequired === "boolean"),
     check("/api/auth/me", r => r?.user === null && !("token" in r)),

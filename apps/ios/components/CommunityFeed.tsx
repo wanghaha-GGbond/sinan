@@ -112,10 +112,10 @@ function currentMember() {
 
 type Props = {
   category?: ForumPost["category"]; companyId?: string; name?: string; initialView?: "mine" | "following"; compose?: boolean; topic?: number; ask?: ComparisonKey
-  replyTo?: string; replyId?: string; previewCompanyId?: string
+  replyTo?: string; replyId?: string; quoting?: boolean; previewCompanyId?: string
 }
 
-export function CommunityFeed({ category, companyId, name, initialView, compose, topic, ask, replyTo, replyId, previewCompanyId }: Props) {
+export function CommunityFeed({ category, companyId, name, initialView, compose, topic, ask, replyTo, replyId, quoting, previewCompanyId }: Props) {
   const S = useDirectoryStyles()
   const colors = useColors()
   const [view, setView] = useState<ForumView>(initialView ?? "latest")
@@ -589,11 +589,14 @@ export function CommunityFeed({ category, companyId, name, initialView, compose,
     }
   }
 
-  function login(write = false, postId?: string) {
+  function login(write = false, postId?: string, quoteId?: string) {
     const params = new URLSearchParams()
     if (postId || replyTo) {
       params.set("replyTo", postId || replyTo || "")
-      if (replyId) params.set("replyId", replyId)
+      if (quoteId) {
+        params.set("replyId", quoteId)
+        params.set("quote", "1")
+      } else if (replyId) params.set("replyId", replyId)
       if (previewCompanyId) params.set("companyId", previewCompanyId)
     }
     else if (companyId) {
@@ -618,7 +621,7 @@ export function CommunityFeed({ category, companyId, name, initialView, compose,
 
   const notice = change && change.owner === user && !external.current ? change : undefined
   const guestQuestion = !checking && !user && compose && companyId && !filtered && topic === undefined ? comparisonStarter(ask) : undefined
-  const signIn = user ? undefined : (postId?: string) => login(false, postId)
+  const signIn = user ? undefined : (postId?: string, quoteId?: string) => login(false, postId, quoteId)
   const title = category ? categories[category] : replyTo ? "帖子讨论" : view === "mine" ? labels.mine : filtered ? "关注的公司动态" : companyId ? name || "公司社区" : "在场"
   if (gate) {
     const action = gate.kind === "expired" || gate.kind === "signIn" ? "重新登录" : gate.kind === "changed" ? "刷新当前账号" :
@@ -767,7 +770,10 @@ export function CommunityFeed({ category, companyId, name, initialView, compose,
             }} />
         </View>}
       </> : !filtered && !following && !checking && <CompanyOrbit posts={posts} beforeOpen={() => beforeOpen()} />}
-      {!checking && outcome && <ForumReceipt status={outcome} reveal={reveal} />}
+      {!checking && outcome && <View style={{ gap: 8 }}>
+        <ForumReceipt status={outcome} reveal={reveal} />
+        <Action label="查看我的帖子" onPress={() => go({ pathname: "/community", params: { feed: "mine" } })} />
+      </View>}
       {home && !following ? <View style={[S.row, { marginHorizontal: -16, gap: 0, backgroundColor: colors.surface, borderBottomWidth: 1, borderColor: colors.borderSoft }]}>
         <CommunityShortcuts key={checking ? "loading" : "ready"} posts={checking ? [] : posts} initialCompany={initialCompany} beforeOpen={company => beforeOpen(undefined, undefined, company)}>
           {compact ? sortBar : tabs}
@@ -783,7 +789,7 @@ export function CommunityFeed({ category, companyId, name, initialView, compose,
           expanded={expanded.current.get(item.id)} onToggle={open => expanded.current.set(item.id, open)}
           beforeOpen={() => beforeOpen(item.id)} measure={y => { rows.current.set(item.id, y); restoreOffset() }}
           changed={contentChanged} denied={cause => owner.current === user && !external.current && denyPrivate(cause)}
-          drafts={drafts} initial={discussion} replyId={replyId} login={signIn} update={result => {
+          drafts={drafts} initial={discussion} replyId={replyId} quoting={quoting} login={signIn} update={result => {
             if (external.current || owner.current !== user) return
             setPosts(list => list.map(post => post.id === item.id ? { ...post, ...result } : post))
           }} />)}
@@ -799,7 +805,7 @@ export function CommunityFeed({ category, companyId, name, initialView, compose,
           <Text style={S.name}>{view === "following" ? "关注你感兴趣的公司" : "查看自己发布的帖子"}</Text>
           <Text style={S.text}>{view === "following" ? "登录后，在公司社区点「关注」，有新讨论时就能在这里看到。" : "登录后可以查看自己的发帖和审核状态。"}</Text>
           <Action active label="登录" onPress={() => login()} />
-        </View> : !posts.length ? !following && outcome !== "visible" && <View style={S.panel}>
+        </View> : !posts.length ? !following && !outcome && <View style={S.panel}>
           <Text style={S.text}>{companyId ? "还没有公开讨论，来分享你的工作体验吧。" : category ? "这个话题还没有公开讨论。" : "还没有帖子，去公司社区聊聊吧。"}</Text>
           {!companyId && <Action label="找公司讨论" onPress={() => router.navigate("/search")} />}
         </View> : cursor && <Action label={moreFailed ? "加载失败，重试" : "更多讨论"} onPress={more} />}

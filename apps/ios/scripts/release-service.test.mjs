@@ -4,7 +4,7 @@ import { inspectService } from "./check-release-service.mjs"
 
 const support = "service@example.test"
 const fixture = {
-  "/api/health/ready": { status: "ready", database: "reachable", configuration: "valid", schema: "compatible", release: "release", authContract: 2, features: { forumAuthorBlocks: true } },
+  "/api/health/ready": { status: "ready", database: "reachable", configuration: "valid", schema: "compatible", release: "release", authContract: 2, features: { forumAuthorBlocks: true, workplacePosition: true, companyInsights: true, reviewComments: true } },
   "/api/config/register": { emailVerificationRequired: true, emailDeliveryAvailable: true, inviteRequired: true },
   "/api/auth/me": { user: null },
   "/api/forum/posts": { posts: [] },
@@ -46,7 +46,7 @@ test("a login shell, unavailable mail, private data and offline help pages canno
   assert.doesNotMatch(JSON.stringify(results), /sensitive|private details/)
 })
 
-test("the deployed backend must include community safety actions for this client", async () => {
-  const results = await check({ "/api/health/ready": { ...fixture["/api/health/ready"], features: {} } })
+test("the deployed backend must include company insights and workplace position verification for this client", async () => {
+  const results = await check({ "/api/health/ready": { ...fixture["/api/health/ready"], features: { forumAuthorBlocks: true } } })
   assert.deepEqual(results.filter(r => r.error).map(r => r.path), ["/api/health/ready"])
 })

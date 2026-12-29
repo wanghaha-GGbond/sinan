@@ -15,7 +15,7 @@
       "supportsTablet": false,
       "deploymentTarget": "16.4",
       "bundleIdentifier": "com.sinan.app",
-      "buildNumber": "1",
+      "buildNumber": "2",
       "infoPlist": { "NSLocationDefaultAccuracyReduced": true },
       "config": {
         "usesNonExemptEncryption": false

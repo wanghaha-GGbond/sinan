@@ -239,6 +239,13 @@
       "when": 1798374000000,
       "tag": "0033_saved_company_comparisons",
       "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "7",
+      "when": 1798381200000,
+      "tag": "0034_workplace_position",
+      "breakpoints": true
     }
   ]
 }

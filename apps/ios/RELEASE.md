@@ -1,6 +1,6 @@
 # iOS 灰度发布清单
 
-本开发分支从测试版标签 `v1.6`（`40eb41e`）创建。iPhone 开发版本为 `1.6.0 (1)`，版本来源为 `app.json`，EAS 使用 `appVersionSource: local`。保持 `EXPO_PUBLIC_LAUNCH_SCOPE_ONLY=true`。当前 Expo 57 原生模块最低支持 **iOS 16.4**。提交 App Store Connect 前，需核对已使用的版本号和构建号。
+本开发分支从测试版标签 `v1.6`（`40eb41e`）创建。iPhone 开发版本为 `1.6.0 (2)`，版本来源为 `app.json`，EAS 使用 `appVersionSource: local`。保持 `EXPO_PUBLIC_LAUNCH_SCOPE_ONLY=true`。当前 Expo 57 原生模块最低支持 **iOS 16.4**。提交 App Store Connect 前，需核对已使用的版本号和构建号。
 
 验收公司首页时，对照测试版 V1.6 的深色玻璃榜单和独立圆角卡片。390 点宽、默认字号下，卡片宽 358 点、高 106 点，相邻卡片间隔 12 点。公司名称后显示星级，MBTI 在卡片第二行。榜单只展示排名和评分相关信息。大字号下优先确保文字可读、操作可达。
 
@@ -60,3 +60,24 @@ GitHub Actions 仅从 `main` 手动运行 **Build iOS for TestFlight**。填入�
 - 改动网站政策后执行 `node scripts/sync-legal.mjs` 更新 App 内置文本。CI 使用 `--check` 核对版本。
 - 本地及 GitHub 上传 TestFlight 前均执行 `npm run release:check-service`，以匿名 GET 核查正式域名的健康状态、注册配置、访客身份、公司库、社区、隐私政策、协议和支持邮箱。该检查不会发送邮件或创建账号。若注册返回邀请制，需给 App 审核人员提供有效测试账号及必要的访问说明。真实邮件收发、审核响应和生产数据库内容仍需单独核验。
 - 数据库联调需在独立空库运行。配置测试用 `DATABASE_URL`、`DATABASE_ADAPTER=pg` 和测试用 `AUTH_SECRET` 后，在仓库根目录运行 `npm run db:migrate --workspace=@sinan/web` 及 `npm run test:integration --workspace=@sinan/web -- ios-release`。测试的邮件回调只保存在当前进程内，覆盖账号、审核、回复、屏蔽及注销。
+
+## F2 上线核对
+
+本版本对应 App 1.6.0 构建 2。上传前同时验证网站服务和 iOS 工程。生产环境保持 `EXPO_PUBLIC_DEMO_RATINGS=false`，不要迁入联调数据库。
+
+1. 在隔离库执行数据库迁移，核对 `0034_workplace_position`。正式服务更新后，`/api/health/ready` 需返回 `features.workplacePosition`、`features.companyInsights`、`features.reviewComments` 和 `features.forumAuthorBlocks`，值均为 true。旧版后端不能处理这些表单。
+2. 用两个测试账号完成注册、退出、重新登录、发帖、回复、匿名评价和「阅读全文与评论」。进入待审的项目只允许提交者与有权限的审核员读取。用其他账号检查审核前后可见性、撤回、屏蔽与举报，最后注销测试账号。验证前后台切换不会暴露未发布草稿。
+3. 用合成材料分别申请在职和曾任职。选择职位后，审核员要在 `/moderation/workplaces` 另行核对职位。通过后需主动入圈。核对清除证明图片、匿名引用回复、退出、撤回和超过 365 天后失效。正式审核不得使用测试材料。
+4. 在已收录部门的公司填写长评。核对五个必要分项、未选部门时的可选分项以及 5 位不同有效作者门槛。运营需先建好真实部门并启用情绪统计的定时任务。缺失样本时应显示空状态。
+5. 在公司「承诺」页验证游客、普通账号和已获 L2 的独立测试账号。同事圈认证不改变账号等级。承诺记录只存证据说明的摘要值，无法核验原件。请在审核时区分用户自述和已核验的事实。
+6. 为 `/moderation/review-discussions` 和 `/moderation/promise-records` 安排审核人员。用审核员账号确认待审、举报处理、下架、本人不可自审、重复操作拦截。核对对应 App 的公开列表及「查看我的审核进度」。
+7. 在预发布环境执行完整 API 回归。测试套件仅可连接专用空库。网页模拟仅覆盖交互及服务逻辑，仍需在真机验收照片权限、键盘、安全存储、定位和系统返回手势。
+
+```sh
+# 在仓库根目录，使用专用的测试数据库环境变量
+npm run db:migrate --workspace=@sinan/web
+npm run test:integration --workspace=@sinan/web
+cd apps/ios
+node --test scripts/*.test.mjs
+npm run test:expo-web
+```

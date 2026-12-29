@@ -1,3 +1,4 @@
+import { ReviewComments } from "../../components/ReviewComments"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { ActivityIndicator, Pressable, View, Text, StyleSheet, ScrollView, TouchableOpacity } from "react-native"
 import { Link, router, useFocusEffect, useLocalSearchParams } from "expo-router"
@@ -31,6 +32,7 @@ export default function ReviewScreen() {
   const expectedCompany = reviewId ? id : companyId
   const isLocalFixture = process.env.EXPO_PUBLIC_LAUNCH_SCOPE_ONLY !== "true" && localReview.id === actualReviewId &&
     (!expectedCompany || expectedCompany === localReview.companyId)
+  const [detailsHidden, setDetailsHidden] = useState(false)
   const [remoteReview, setRemoteReview] = useState<ReviewListItem | null>(null)
   const [remoteCompany, setRemoteCompany] = useState<CompanyListItem | null>(null)
   const [loading, setLoading] = useState(!isLocalFixture)
@@ -47,6 +49,7 @@ export default function ReviewScreen() {
       setLoading(true)
       setError("")
       setRemoteReview(null)
+      setDetailsHidden(false)
       setRemoteCompany(null)
       try {
         const item = await getRemoteReview(actualReviewId)
@@ -73,6 +76,7 @@ export default function ReviewScreen() {
       account()
       setLoading(true)
       setRemoteReview(null)
+      setDetailsHidden(false)
       setRemoteCompany(null)
     }
   }, [actualReviewId, expectedCompany, isLocalFixture, retry]))
@@ -165,7 +169,7 @@ export default function ReviewScreen() {
           <Text style={S.vibeText}>这家公司当前体感标签:<Text style={S.vibeStrong}>{vibe}</Text></Text>
         </SolidCard>}
 
-        <MobileReviewCard
+        {!detailsHidden && <MobileReviewCard
           key={review.id}
           review={review}
           onSessionChanged={reload}
@@ -175,8 +179,9 @@ export default function ReviewScreen() {
           showDetailLink={false}
           showDiscussionAction={!isRemote}
           onBlocked={() => router.replace(`/company/${company.id}`)}
-        />
+        />}
 
+        {isRemote && <ReviewComments key={"comments-" + review.id} setDetailsHidden={setDetailsHidden} id={review.id} companyId={company.id} open={focus === "discussion"} onSessionChange={reload} />}
         {isRemote ? <SolidButton title="去公司社区讨论" variant="secondary"
           onPress={() => router.push({ pathname: "/community", params: { companyId: company.id } })} />
         : <SolidCard variant="subtle" style={S.helpCard}>

@@ -74,13 +74,13 @@ function combineReplies(data: Discussion, previous: ForumReply[] = [], focus?: s
 type Safety = {
   postId: string
   owner?: string
-  login?: (replyTo?: string) => void
+  login?: (replyTo?: string, quoteId?: string) => void
   changed: (event: ForumChange) => void
   denied: (cause: unknown) => boolean
 }
 
-function ReplyPanel({ reply, focused, preview, onReply, safety }: {
-  reply: ForumReply; focused?: boolean; preview?: boolean; onReply?: (replyId?: string) => void; safety: Safety
+function ReplyPanel({ reply, focused, quoting, preview, onReply, safety }: {
+  reply: ForumReply; focused?: boolean; quoting?: boolean; preview?: boolean; onReply?: (replyId?: string) => void; safety: Safety
 }) {
   const S = useDirectoryStyles()
   const colors = useColors()
@@ -88,12 +88,17 @@ function ReplyPanel({ reply, focused, preview, onReply, safety }: {
   const long = (focused || preview) && (reply.content.length > 95 || reply.content.split("\n").length > 4)
   return <View style={[S.panel, { borderColor: colors.border, borderWidth: 1, backgroundColor: colors.card }, focused && { borderLeftWidth: 3, borderLeftColor: colors.orbit }]}>
     {focused && <View style={[S.row, { flexWrap: "wrap" }]}>
-      <Text accessibilityRole="header" style={S.emphasis}>消息中的回复</Text>
+      <Text accessibilityRole="header" style={S.emphasis}>{quoting ? "你选择的回复" : "消息中的回复"}</Text>
       {onReply && <Action label="回复原帖" onPress={() => onReply()} />}
     </View>}
     <View style={[S.row, { gap: 4, marginVertical: -8 }]}>
       <Text numberOfLines={2} style={[S.meta, { flex: 1 }]}>{reply.isMine ? "我" : reply.authorLabel}{reply.isPostAuthor ? " · 楼主" : ""}
         {reply.status !== "visible" ? " · " + statusLabel(reply.status) : ""}</Text>
+      {!onReply && safety.login && reply.status === "visible" &&
+        <Pressable accessibilityRole="button" accessibilityLabel="登录后引用回复"
+          onPress={() => safety.login?.(safety.postId, reply.id)} style={{ minHeight: 44, justifyContent: "center" }}>
+          <Text style={[S.meta, { color: colors.orbit }]}>登录后引用回复</Text>
+        </Pressable>}
       {onReply && reply.status === "visible" && <Pressable accessibilityRole="button" accessibilityLabel="引用回复"
         testID={"quote-" + reply.id} onPress={() => onReply(reply.id)}
         style={({ pressed }) => ({ minHeight: 44, minWidth: 44, justifyContent: "center", opacity: pressed ? 0.55 : 1 })}>
@@ -108,8 +113,8 @@ function ReplyPanel({ reply, focused, preview, onReply, safety }: {
   </View>
 }
 
-export function ForumDiscussion({ owner, item, login, changed, denied, interrupted, recovered, update, inCompany, drafts, initial, replyId, expanded, onToggle, beforeOpen, measure, reveal, returnEditor }: {
-  owner?: string; item: ForumPost; login?: (replyTo?: string) => void
+export function ForumDiscussion({ owner, item, login, changed, denied, interrupted, recovered, update, inCompany, drafts, initial, replyId, quoting, expanded, onToggle, beforeOpen, measure, reveal, returnEditor }: {
+  owner?: string; item: ForumPost; login?: Safety["login"]; quoting?: boolean
   changed: Safety["changed"]; denied: Safety["denied"]
   interrupted: ForumInterruption; recovered: boolean
   update: (result: Pick<ForumPost, "usefulCount" | "isUseful">) => void
@@ -130,6 +135,7 @@ export function ForumDiscussion({ owner, item, login, changed, denied, interrupt
   const target = useRef<View>(null)
   const positioned = useRef(false)
   const [replies, setReplies] = useState<ForumReply[] | undefined>(() => initial && combineReplies(initial, [], replyId))
+  const [summary, setSummary] = useState<Pick<ForumPost, "replyCount" | "latestReply">>(item)
   const [fullPost, setFullPost] = useState(false)
   const [cursor, setCursor] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
@@ -153,6 +159,7 @@ export function ForumDiscussion({ owner, item, login, changed, denied, interrupt
     pending.current = false
     setReplies(combineReplies(initial, [], replyId))
     setCursor(initial.nextCursor)
+    setSummary(initial.post)
     setFailed(false)
     setLoading(false)
   }, [initial, replyId])
@@ -160,6 +167,8 @@ export function ForumDiscussion({ owner, item, login, changed, denied, interrupt
   const load = useCallback(async (after?: string, refresh = false) => {
     if (pending.current && !refresh) return
     const current = ++request.current
+    // A failed first-page refresh must not retry the previous page cursor.
+    if (refresh) setCursor(null)
     pending.current = true
     setLoading(true)
     setFailed(false)
@@ -172,6 +181,7 @@ export function ForumDiscussion({ owner, item, login, changed, denied, interrupt
       }
       setReplies(list => combineReplies(data, after ? list : [], replyId))
       setCursor(data.nextCursor)
+      setSummary({ replyCount: data.post.replyCount, latestReply: data.post.latestReply })
     } catch {
       if (request.current === current) setFailed(true)
     } finally {
@@ -217,7 +227,7 @@ export function ForumDiscussion({ owner, item, login, changed, denied, interrupt
 
   const composer = login ? <Action label="登录后回复" onPress={() => login(item.id)} />
     : owner && <ForumComposer owner={owner} interrupted={interrupted} drafts={drafts} post={item.id} company={item.companyId}
-      reveal={reveal} input={body} controls={controls} replies={replies} returnEditor={open ? returnEditor : undefined}
+      reveal={reveal} input={body} initialQuote={quoting ? replyId : undefined} controls={controls} replies={replies} returnEditor={open ? returnEditor : undefined}
       begin={() => setOutcome(undefined)} published={status => {
         setOutcome(status)
         void load(undefined, true)
@@ -255,10 +265,10 @@ export function ForumDiscussion({ owner, item, login, changed, denied, interrupt
       {canFold && <Text style={S.emphasis}>{fullPost ? "收起全文" : "展开全文"}</Text>}
     </Pressable>
     {item.hasPhoto && <ForumPhoto key={item.id} id={item.id} />}
-    {visible && !open && !!item.latestReply && <Pressable accessibilityRole="button" onPress={toggle}
+    {visible && !open && !!summary.latestReply && <Pressable accessibilityRole="button" onPress={toggle}
       style={{ minHeight: 44, justifyContent: "center", borderLeftWidth: 2, borderLeftColor: colors.border, paddingLeft: 10, paddingVertical: 4, marginTop: 3 }}>
       <Text style={[S.text, { fontSize: 14, lineHeight: 21, color: colors.muted }]} numberOfLines={2}>
-        <Text style={{ color: colors.orbit, fontWeight: "500" }}>最新回复  </Text>{item.latestReply}
+        <Text style={{ color: colors.orbit, fontWeight: "500" }}>最新回复  </Text>{summary.latestReply}
       </Text>
     </Pressable>}
     <View style={[S.row, { flexWrap: "wrap", gap: 4 }]}>
@@ -266,7 +276,7 @@ export function ForumDiscussion({ owner, item, login, changed, denied, interrupt
         <Pressable accessibilityRole="button" aria-expanded={open} accessibilityState={{ expanded: open }} onPress={toggle}
           style={({ pressed }) => [S.row, { minHeight: 44, gap: 6, opacity: pressed ? 0.6 : 1 }]}>
           {open ? <ChevronDown size={16} color={colors.orbit} /> : <MessageSquareText size={16} color={colors.muted} />}
-          <Text style={S.meta}>{open ? "收起讨论" : item.replyCount + " 条回复"}</Text>
+          <Text style={S.meta}>{open ? "收起讨论" : summary.replyCount + " 条回复"}</Text>
         </Pressable>
         <Pressable accessibilityRole="button" accessibilityLabel={(item.isUseful ? "取消赞同" : "赞同") + "，" + item.usefulCount + " 人"}
           aria-pressed={item.isUseful} accessibilityState={{ selected: item.isUseful }} disabled={voting} onPress={vote}
@@ -286,9 +296,9 @@ export function ForumDiscussion({ owner, item, login, changed, denied, interrupt
           const key = draftKey({ company: item.companyId, post: item.id })
           if (!recovered && returnEditor !== key && !body.current?.isFocused()) reveal(target.current, undefined, 42)
         }}>
-          <ReplyPanel focused reply={focused} safety={safety} onReply={onReply} />
+          <ReplyPanel focused quoting={quoting} reply={focused} safety={safety} onReply={onReply} />
         </View>
-      : <Text accessibilityLiveRegion="polite" style={S.text}>消息中的回复已删除或暂不可见。</Text>)}
+      : <Text accessibilityLiveRegion="polite" style={S.text}>{quoting ? "选择的回复" : "消息中的回复"}已删除或暂不可见。</Text>)}
     {visible && (open || replies || failed || loading) && <View style={{ display: open ? "flex" : "none", gap: 12, paddingBottom: 15 }}>
       {open && outcome && <ForumReceipt status={outcome} reply reveal={reveal} />}
       {lead && <ReplyPanel key={lead.id} preview reply={lead} safety={safety} onReply={onReply} />}

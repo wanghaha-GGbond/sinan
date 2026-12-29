@@ -4,6 +4,7 @@ import { router, useFocusEffect, useIsFocused, useLocalSearchParams } from "expo
 import { Check, CheckCircle2, ChevronDown, ShieldCheck } from "lucide-react-native"
 import { themed, useColors } from "../components/Appearance"
 import { Action, useDirectoryStyles } from "../components/DirectoryUI"
+import { DepartmentPicker } from "../components/CompanySignals"
 import { TabNavigationGuard } from "../lib/tabNavigation"
 import { SolidInput } from "../components/SolidInput"
 import { SolidTopbar } from "../components/SinanPrimitives"
@@ -181,7 +182,8 @@ function ReviewForm({ owner, companyId, initialQuery, active, recheck, leaveRece
   const ready = company?.reviewStatus === "reviewable" && role !== undefined
   const validText = title.trim().length >= 2 && content.trim().length >= 20
   const safe = checks.every((_, i) => checked[i])
-  const canContinue = [ready, score !== undefined, validText, safe][step]
+  const missing = draft.department ? dimensions.filter(([key, , metric]) => metric && scores[key] === undefined) : []
+  const canContinue = [ready, score !== undefined && !missing.length, validText, safe][step]
 
   useEffect(() => {
     if (!active || company) return
@@ -282,7 +284,7 @@ function ReviewForm({ owner, companyId, initialQuery, active, recheck, leaveRece
   }
 
   async function send() {
-    if (locked.current || !company || !ready || !role || score === undefined || !validText || !safe) return
+    if (locked.current || !company || !ready || !role || score === undefined || missing.length || !validText || !safe) return
     const revision = live.current
     locked.current = true
     setBusy(true)
@@ -296,7 +298,7 @@ function ReviewForm({ owner, companyId, initialQuery, active, recheck, leaveRece
       const { review } = await submitReview({
         companyId: company.id, authorRole: roles[role], title: title.trim(), content: content.trim(),
         directionScore: score, jobTitle: jobTitle.trim(), city: company.city, employmentStatus: role,
-        recommendToJoin: score >= 7, ratingDimensions,
+        recommendToJoin: score >= 7, ratingDimensions, departmentId: draft.department?.id,
         questionnaire: { ...scores, tags: draft.tags, salaryRange: salary.trim() || null },
       }, owner)
       if (!review.id.trim() || review.companyId !== company.id || review.status !== "pending_review") {
@@ -400,6 +402,8 @@ function ReviewForm({ owner, companyId, initialQuery, active, recheck, leaveRece
           <SolidInput value={jobTitle} onChangeText={value => update({ jobTitle: value })} maxLength={120} style={S.input}
             accessibilityLabel="岗位" placeholder="例如前端工程师" testID="submit-role-input" />
           <Text style={S.meta}>岗位会随评价公开。建议只写岗位类别，避免透露具体团队或项目。</Text>
+          <DepartmentPicker key={company.id} id={company.id} selected={draft.department}
+            onChange={department => update({ department })} />
         </>}
       </>}
       {step === 1 && <>
@@ -408,9 +412,14 @@ function ReviewForm({ owner, companyId, initialQuery, active, recheck, leaveRece
           <Text style={S.meta}>与五星打分分开统计。7 分及以上代表推荐加入。</Text>
           <Numbers label="方向分" value={score} onChange={value => update({ score: value })} prefix="submit-overall-score" />
         </View>
-        <Text style={S.name}>分项评价（选填）</Text>
-        <Text style={S.meta}>只评你了解的方面，未评分的项目不会计入统计。</Text>
-        <Dimensions scores={scores} onChange={values => update({ scores: values })} />
+        {draft.department ? <>
+          <Text style={S.name}>{draft.department.name} · 分项评价</Text>
+          <Text style={S.meta} accessibilityLiveRegion="polite">已评 {5 - missing.length} / 5 个必填项。汇总时换算为 5 分制。不了解部门情况，可以回上一步移除部门。</Text>
+        </> : <>
+          <Text style={S.name}>分项评价（选填）</Text>
+          <Text style={S.meta}>只评你了解的方面，未评分的项目不会计入统计。</Text>
+        </>}
+        <Dimensions scores={scores} department={!!draft.department} onChange={values => update({ scores: values })} />
       </>}
       {step === 2 && <>
         <Text style={S.name}>一句话短评</Text>
@@ -437,6 +446,7 @@ function ReviewForm({ owner, companyId, initialQuery, active, recheck, leaveRece
         <View style={S.card}>
           <Text style={S.name}>{company?.name} · {score} / 10</Text>
           <Text style={S.meta}>{[role, jobTitle.trim(), salary.trim()].filter(Boolean).join(" · ")}</Text>
+          {!!draft.department && <Text style={S.meta}>仅用于汇总 · {draft.department.name}</Text>}
           <Text style={S.name}>{title.trim()}</Text>
           <Text style={S.text}>{content.trim()}</Text>
           {!!draft.tags.length && <Text style={S.meta}>{draft.tags.join(" · ")}</Text>}
@@ -483,19 +493,19 @@ function Numbers({ label, value, prefix, onChange }: {
   </View>
 }
 
-function Dimensions({ scores, onChange }: { scores: Scores; onChange: (scores: Scores) => void }) {
+function Dimensions({ scores, department, onChange }: { scores: Scores; department: boolean; onChange: (scores: Scores) => void }) {
   const [expanded, setExpanded] = useState<string>()
   const S = useDirectoryStyles()
   const styles = useStyles()
   const colors = useColors()
   return <View style={S.card}>
-    {dimensions.map(([key, label]) => {
+    {dimensions.map(([key, label, metric]) => {
       const open = expanded === key
       return <View key={key}>
-        <Pressable accessibilityRole="button" accessibilityLabel={label} aria-expanded={open}
+        <Pressable accessibilityRole="button" accessibilityLabel={department && metric ? label + "，必填" : label} aria-expanded={open}
           accessibilityState={{ expanded: open }} onPress={() => setExpanded(open ? undefined : key)} style={[S.row, styles.option]}>
           <Text style={[S.text, { flex: 1 }]}>{label}</Text>
-          <Text style={S.meta}>{scores[key] === undefined ? "未评" : scores[key] + " 分"}</Text>
+          <Text style={S.meta}>{scores[key] === undefined ? department && metric ? "必填" : "未评" : scores[key] + " 分"}</Text>
           <View style={{ transform: [{ rotate: open ? "180deg" : "0deg" }] }}><ChevronDown color={colors.muted} size={16} /></View>
         </Pressable>
         {open && <Numbers label={label} value={scores[key]} prefix={`submit-dim-${key}`}

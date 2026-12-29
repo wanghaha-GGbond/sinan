@@ -84,6 +84,13 @@ const reviewSchema = z.object({
 })
 
 type ReviewForm = z.infer<typeof reviewSchema>
+const departmentMetrics = [
+  ["payWorth", "薪酬值得"], ["growthRating", "成长空间"], ["leaderRating", "直属领导"],
+  ["overtimeTruth", "加班真实度"], ["promiseDelivery", "承诺兑现"],
+] as const
+function missingDepartmentRatings(values: Partial<ReviewForm>) {
+  return values.departmentId ? departmentMetrics.filter(([key]) => values[key] === undefined) : []
+}
 
 // A draft may contain incomplete strings. Still allowlist keys/types, cap sizes,
 // and never restore the user's required safety confirmation.
@@ -339,6 +346,7 @@ function SubmitReviewForm() {
   })
 
   const watched = useWatch({ control })
+  const missing = missingDepartmentRatings(watched)
   const progress = Math.round((step / steps.length) * 100)
   const openFromQuery = searchParams.get("questionnaire") === "1"
   const addCompanyMode = searchParams.get("mode") === "add-company"
@@ -497,10 +505,19 @@ function SubmitReviewForm() {
       setValue("companyName", companySelection.selectedCompany.name, { shouldDirty: true, shouldValidate: true })
     }
     if (!await trigger(step === 0 ? ["companyId", "companyName", "role", "relation"] : ["directionScore"], { shouldFocus: true })) return
+    if (step === 1 && missing.length) {
+      toast.error("请完成部门五项评分，或清除部门选择")
+      return
+    }
     setStep((current) => Math.min(current + 1, steps.length - 1))
   }
 
   async function onSubmit(values: ReviewForm) {
+    if (missingDepartmentRatings(values).length) {
+      setStep(1)
+      toast.error("请完成部门五项评分，或清除部门选择")
+      return
+    }
     if (
       !companySelection.selectedCompany ||
       companySelection.selectedCompany.reviewStatus !== "reviewable"
@@ -1032,7 +1049,7 @@ function SubmitReviewForm() {
                     <WebButton type="button" variant="secondary" onClick={() => setQuestionnaireOpen(true)}>补充工作方式与办公体验</WebButton>
                   </section>
                   <details className="rounded-lg border border-border p-4">
-                  <summary className="min-h-11 cursor-pointer text-sm font-semibold">补充分项评分（选填）</summary>
+                  <summary className="min-h-11 cursor-pointer text-sm font-semibold">{watched.departmentId ? "部门评分（五项必填）" : "补充分项评分（选填）"}</summary>
                   <div className="mt-4 grid gap-4 sm:grid-cols-2">
                     <div className="flex flex-col gap-2">
                       <Label htmlFor="departmentId">部门</Label>
@@ -1041,7 +1058,7 @@ function SubmitReviewForm() {
                         {...register("departmentId")}
                         className="h-11 w-full border border-input bg-card px-3 text-sm outline-none focus-visible:border-ring"
                       >
-                        <option value="">找不到 / 暂不公开</option>
+                        <option value="">不选择部门</option>
                         {departments.map((department) => (
                           <option key={department.id} value={department.id}>
                             {department.name}
@@ -1058,14 +1075,12 @@ function SubmitReviewForm() {
                       />
                     </div>
                   </div>
+                  {watched.departmentId && <p role="status" className="my-3 text-sm text-muted-foreground">
+                    部门不随单条评价公开，至少 5 位有效作者完成五项评分才显示部门均分。
+                    {missing.length ? " 还需填写" + missing.map(([, label]) => label).join("、") + "。" : " 已完成五项评分。"}
+                  </p>}
                   <div className="grid gap-4 sm:grid-cols-2">
-                    {([
-                      ["payWorth", "薪酬值得"],
-                      ["growthRating", "成长空间"],
-                      ["leaderRating", "直属领导"],
-                      ["overtimeTruth", "加班真实度"],
-                      ["promiseDelivery", "承诺兑现"],
-                    ] as const).map(([name, label]) => (
+                    {departmentMetrics.map(([name, label]) => (
                       <Controller
                         key={name}
                         control={control}
@@ -1074,11 +1089,12 @@ function SubmitReviewForm() {
                           <label className="flex flex-col gap-2 text-sm font-medium text-foreground">
                             {label}
                             <select
+                              aria-required={!!watched.departmentId}
                               value={field.value ?? ""}
                               onChange={(event) => field.onChange(event.target.value === "" ? undefined : Number(event.target.value))}
                               className="h-11 border border-input bg-card px-3 text-sm outline-none focus-visible:border-ring"
                             >
-                              <option value="">跳过</option>
+                              <option value="">{watched.departmentId ? "请选择评分" : "跳过"}</option>
                               {[1, 2, 3, 4, 5].map((score) => (
                                 <option key={score} value={score}>
                                   {score} / 5

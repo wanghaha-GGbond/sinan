@@ -1,8 +1,12 @@
 import { NextRequest, NextResponse } from "next/server"
-import { and, eq, isNull } from "drizzle-orm"
+import { and, desc, eq, isNull, sql } from "drizzle-orm"
 import { z } from "zod"
 import { reviewDiscussions } from "@/db/schema/review-discussions"
 import { discussionModerationEvents } from "@/db/schema/discussion-moderation-events"
+import { reviews } from "@/db/schema/reviews"
+import { matchesFormOwner, ownerChanged } from "@/lib/form-owner"
+import { readableReviewCondition } from "@/lib/server/review-visibility"
+import { openReports } from "../open-reports"
 import { requireModerator } from "@/lib/server/auth"
 
 const VALID_TARGET_STATUSES = [
@@ -46,6 +50,8 @@ const VALID_REASONS = [
 
 const moderationSchema = z.object({
   status: z.enum(VALID_TARGET_STATUSES),
+  reportId: z.uuid().optional(),
+  expectedStatus: z.enum(["visible", "limited_visible", "pending_review"]).optional(),
   reason: z.enum(VALID_REASONS).default("none"),
   note: z.string().trim().max(500).optional(),
   maskedContent: z.string().trim().min(1).max(3000).optional(),
@@ -70,6 +76,12 @@ export async function PATCH(
     throw error
   }
 
+  if (!matchesFormOwner(request, moderator.userId)) {
+    return NextResponse.json({ error: ownerChanged }, { status: 409 })
+  }
+  if (!z.uuid().safeParse(discussionId).success) {
+    return NextResponse.json({ error: "评论不存在" }, { status: 404 })
+  }
   let body: Record<string, unknown>
   try {
     body = await request.json()
@@ -84,8 +96,8 @@ export async function PATCH(
       { status: 400 },
     )
   }
-  const { status: targetStatus, reason, note, maskedContent } = parsed.data
-  if (targetStatus === "limited_visible" && !maskedContent) {
+  const { status: targetStatus, reason, note, maskedContent, reportId, expectedStatus } = parsed.data
+  if (!reportId && targetStatus === "limited_visible" && !maskedContent) {
     return NextResponse.json(
       { error: "limited_visible 必须提供脱敏内容" },
       { status: 400 },
@@ -98,21 +110,39 @@ export async function PATCH(
     const result = await db.transaction(async (tx) => {
       const [discussion] = await tx
         .select({
+          author: reviewDiscussions.authorUserId,
           id: reviewDiscussions.id,
           status: reviewDiscussions.status,
           content: reviewDiscussions.content,
           maskedContent: reviewDiscussions.maskedContent,
         })
         .from(reviewDiscussions)
-        .where(
-          and(eq(reviewDiscussions.id, discussionId), isNull(reviewDiscussions.deletedAt)),
-        )
-        .for("update")
+        .innerJoin(reviews, and(eq(reviews.id, reviewDiscussions.reviewId), eq(reviews.companyId, reviewDiscussions.companyId)))
+        .where(and(eq(reviewDiscussions.id, discussionId), isNull(reviewDiscussions.deletedAt), readableReviewCondition(db)))
+        .for("update", { of: reviewDiscussions })
         .limit(1)
 
-      if (!discussion) return { kind: "not_found" as const }
+      if (!discussion || discussion.author === moderator.userId) return { kind: "not_found" as const }
 
       const previousStatus = discussion.status as DiscussionStatus
+      if (expectedStatus && expectedStatus !== previousStatus) return { kind: "conflict" as const, status: previousStatus }
+      if (reportId) {
+        const [latest] = await tx.select({ id: discussionModerationEvents.id }).from(discussionModerationEvents)
+          .where(and(eq(discussionModerationEvents.discussionId, discussionId), openReports))
+          .orderBy(desc(discussionModerationEvents.createdAt), desc(discussionModerationEvents.id)).limit(1)
+        if (latest?.id !== reportId || !["visible", "limited_visible"].includes(previousStatus)) {
+          return { kind: "conflict" as const, status: previousStatus }
+        }
+        if (targetStatus === previousStatus) {
+          // Dismissing a report must preserve the existing text, especially a redacted copy.
+          await tx.insert(discussionModerationEvents).values({
+            discussionId, actorUserId: moderator.userId, actorRole: "moderator", fromStatus: previousStatus,
+            toStatus: previousStatus, reason: "report_dismissed", createdAt: sql`clock_timestamp()`,
+          })
+          return { kind: "dismissed" as const, status: previousStatus }
+        }
+        if (targetStatus !== "hidden") return { kind: "conflict" as const, status: previousStatus }
+      }
       if (!ALLOWED_TRANSITIONS[previousStatus].includes(targetStatus)) {
         return { kind: "conflict" as const, status: previousStatus }
       }
@@ -148,6 +178,7 @@ export async function PATCH(
         toStatus: targetStatus,
         reason,
         note: note ?? null,
+        createdAt: sql`clock_timestamp()`,
         rawContentSnapshot: discussion.content,
         maskedContentSnapshot: updated.maskedContent,
       })
@@ -165,6 +196,10 @@ export async function PATCH(
       )
     }
 
+    if (result.kind === "dismissed" || expectedStatus || reportId) {
+      return NextResponse.json({ discussion: { id: discussionId, status: targetStatus } },
+        { headers: { "Cache-Control": "private, no-store" } })
+    }
     const updated = result.updated
 
     const { toPublicReviewDiscussionView } = await import(
@@ -175,7 +210,7 @@ export async function PATCH(
       discussion: toPublicReviewDiscussionView(updated),
     })
   } catch (error) {
-    console.error("PATCH /api/moderation/review-discussions/:discussionId failed:", error)
+    console.error("PATCH /api/moderation/review-discussions/:discussionId failed:", error instanceof Error ? error.name : "error")
     return NextResponse.json({ error: "Database not configured" }, { status: 503 })
   }
 }

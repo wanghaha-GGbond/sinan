@@ -139,6 +139,12 @@ export default function RegisterScreen() {
     const message = cause instanceof ApiError && /[一-鿿]/.test(cause.message) ? cause.message :
       fallback === "code" ? "发送失败，请稍后重试" : "注册失败，请稍后重试"
     if (cause instanceof ApiError) {
+      if (fallback === "form" && cause.status === 429 && cause.retryAfter) {
+        return fail("form", `注册尝试过于频繁，请在 ${cause.retryAfter} 秒后重试。`)
+      }
+      if (fallback === "form" && (cause.status === 408 || cause.status === 0 || cause.status === 502)) {
+        return fail("form", "未能确认注册结果。请先尝试用刚填写的邮箱和密码登录，以免重复注册。")
+      }
       if (fallback === "code" && cause.status === 502 && message === "服务响应格式错误") {
         return fail("code", "未能确认发送结果，请重试。")
       }
@@ -248,7 +254,13 @@ export default function RegisterScreen() {
             <SolidInput {...fieldProps("email", config.inviteRequired ? "invite" : "code")} accessibilityLabel="邮箱"
               value={email} autoComplete="email" maxLength={254}
               onChangeText={value => {
-                if (value.trim().toLowerCase() !== email.trim().toLowerCase()) changeRecipient()
+                if (value.trim().toLowerCase() !== email.trim().toLowerCase()) {
+                  changeRecipient()
+                  if (email) {
+                    setPassword("")
+                    setConfirmPassword("")
+                  }
+                }
                 setEmail(value)
               }}
               placeholder="name@example.com" keyboardType="email-address" autoCapitalize="none" />
@@ -273,10 +285,12 @@ export default function RegisterScreen() {
           </Field>
           <Field label="密码" error={problem("password")}>
             <SolidInput {...fieldProps("password", "confirm")} accessibilityLabel="密码" autoComplete="new-password"
+              autoCapitalize="none" spellCheck={false}
               value={password} onChangeText={value => { setError(undefined); setPassword(value) }} placeholder="至少 8 位字符" secureTextEntry />
           </Field>
           <Field label="确认密码" error={problem("confirm")}>
             <SolidInput {...fieldProps("confirm")} accessibilityLabel="确认密码" autoComplete="new-password"
+              autoCapitalize="none" spellCheck={false}
               value={confirmPassword} onChangeText={value => { setError(undefined); setConfirmPassword(value) }} placeholder="再次输入密码" secureTextEntry />
           </Field>
 

@@ -1,5 +1,6 @@
 import { and, eq, inArray, isNull, sql } from "drizzle-orm"
 
+import { completeRating } from "@/lib/server/complete-rating"
 import { departments } from "@/db/schema/departments"
 import { reviews } from "@/db/schema/reviews"
 import { users } from "@/db/schema/users"
@@ -20,7 +21,7 @@ export type DepartmentInsight = {
 }
 
 export async function getDepartmentInsights(
-  companyId: string
+  companyId: string, options?: { strict: boolean }
 ): Promise<DepartmentInsight[]> {
   try {
     const { db } = await import("@/db/client")
@@ -39,17 +40,20 @@ export async function getDepartmentInsights(
         reviews,
         and(
           eq(reviews.departmentId, departments.id),
+          eq(reviews.companyId, departments.companyId),
           inArray(reviews.status, ["visible", "limited_visible"]),
           isNull(reviews.deletedAt),
           // Optional quick reviews must not manufacture zero averages or
           // lower the five-author privacy threshold for any dimension.
-          sql`${reviews.ratingDimensions} ?& array['pay_worth', 'growth', 'leader', 'overtime_truth', 'promise_delivery']`
+          completeRating
         )
       )
       .innerJoin(
         users,
         and(
           eq(users.id, reviews.authorUserId),
+          eq(users.status, "active"),
+          isNull(users.deletedAt),
           sql`${users.trustLevel} >= 1`
         )
       )
@@ -91,7 +95,8 @@ export async function getDepartmentInsights(
         promise_delivery: Number(Number(row.promiseDelivery ?? 0).toFixed(1)),
       },
     }))
-  } catch {
+  } catch (error) {
+    if (options?.strict) throw error
     return []
   }
 }

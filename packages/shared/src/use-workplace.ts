@@ -42,14 +42,17 @@ export function useWorkplace(id: string, owner: string, api: Transport) {
       const data = await api.read(id, owner, before)
       if (tick !== sequence.current) return
       if (!data.pass?.joined) { edit(""); reply() }
-      if (data.pass?.status === "pending" || data.pass?.status === "verified") setProof(undefined)
+      if (data.pass?.status === "pending" || data.pass?.status === "verified") {
+        setRole(data.pass.relationship)
+        setProof(undefined)
+      }
       setRoom(old => before && data.pass?.joined && old?.pass?.id === data.pass.id
         ? { ...data, messages: [...old.messages, ...data.messages] } : data)
       updateQuote(old => old && !before && !data.messages.some(m => m.id === old.id) ? undefined : old)
     } catch (e) {
       if (tick !== sequence.current) return
       const status = e instanceof Error && "status" in e ? Number(e.status) : 0
-      const accessLost = [401, 403, 409].includes(status)
+      const accessLost = [401, 403, 404, 409].includes(status)
       if (accessLost) { setProof(undefined); edit(""); reply() }
       if (accessLost || !action || submitted) setRoom(undefined)
       setError(submitted ? "操作已提交，刷新查看最新状态" : e instanceof Error ? e.message : "请稍后重试")

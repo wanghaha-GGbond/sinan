@@ -1,325 +1,163 @@
 import { NextRequest, NextResponse } from "next/server"
-import { and, eq, isNull, inArray, desc, lt, or } from "drizzle-orm"
+import { and, desc, eq, getTableColumns, inArray, isNull, notExists, or, sql } from "drizzle-orm"
 import { z } from "zod"
 import { reviews } from "@/db/schema/reviews"
-import { reviewDiscussions } from "@/db/schema/review-discussions"
+import { reviewAuthorBlocks as blocks } from "@/db/schema/review-author-blocks"
+import { reviewDiscussions as replies } from "@/db/schema/review-discussions"
 import { toPublicReviewDiscussionView } from "@/lib/server/review-discussion-view"
-import { getAuthUserFromRequest, requireAuthUser } from "@/lib/server/auth"
+import { getAuthUserFromRequest } from "@/lib/server/auth"
 import { getOrCreateAnonymousProfile } from "@/lib/server/anonymous-profile"
 import { hasSensitive, hasAttackWord } from "@/lib/content-guard"
+import { matchesFormOwner, ownerChanged } from "@/lib/form-owner"
 import { getRateLimitKey } from "@/lib/server/rate-limit"
 import { checkPersistentRateLimit } from "@/lib/server/persistent-rate-limit"
-import { publicReviewCompanyCondition } from "@/lib/server/review-visibility"
+import { readableReviewCondition } from "@/lib/server/review-visibility"
+import { parseReviewCursor } from "@/lib/server/company-review-page"
 
-type DiscussionSortKey = "useful" | "latest"
-
+type Context = { params: Promise<{ reviewId: string }> }
+type Database = typeof import("@/db/client").db
 const discussionSubmissionSchema = z.object({
-  companyId: z.string().trim().min(1).max(120),
+  companyId: z.uuid(),
   type: z.enum(["question", "supplement"]),
   content: z.string().trim().min(5).max(300),
   tags: z.array(z.string().trim().min(1).max(40)).max(8).optional(),
 }).strict()
 
-function encodeDiscussionCursor(
-  sort: DiscussionSortKey,
-  usefulCount: number,
-  createdAt: Date,
-  id: string
-): string {
-  // Same pattern as the reviews cursor: encode the full sort
-  // tuple + tiebreaker so the row-comparison has the data it
-  // needs to land on the next page without skipping or
-  // duplicating rows.
-  const payload = sort === "latest"
-    ? `${createdAt.getTime()}|${id}`
-    : `${usefulCount}|${createdAt.getTime()}|${id}`
-  return Buffer.from(payload, "utf8").toString("base64url")
+function json(data: object, status = 200) {
+  return NextResponse.json(data, { status, headers: { "Cache-Control": "private, no-store" } })
 }
 
-function decodeDiscussionCursor(
-  sort: DiscussionSortKey,
-  raw: string
-): { usefulCount: number; createdAt: Date; id: string } | null {
-  try {
-    const payload = Buffer.from(raw, "base64url").toString("utf8")
-    if (sort === "latest") {
-      const [ts, id] = payload.split("|")
-      if (!ts || !id || Number.isNaN(Number(ts))) return null
-      return { usefulCount: 0, createdAt: new Date(Number(ts)), id }
-    }
-    const [uc, ts, id] = payload.split("|")
-    if (!uc || !ts || !id || Number.isNaN(Number(uc)) || Number.isNaN(Number(ts))) {
-      return null
-    }
-    return { usefulCount: Number(uc), createdAt: new Date(Number(ts)), id }
-  } catch {
-    return null
+// A signed-out reader can browse. Never silently turn an expired private
+// read into a guest response, or carry pending comments between accounts.
+async function viewer(request: NextRequest) {
+  const user = await getAuthUserFromRequest(request, { reportUnavailable: true })
+  if (!user && (request.headers.has("authorization") || request.headers.has("x-sinan-form-owner"))) {
+    return json({ error: "登录已过期，请重新登录。" }, 401)
   }
+  if (user && !matchesFormOwner(request, user.userId, request.headers.get("x-sinan-client") === "ios")) {
+    return json({ error: ownerChanged }, 409)
+  }
+  return user
 }
 
-export async function GET(
-  request: NextRequest,
-  { params }: { params: Promise<{ reviewId: string }> }
-) {
+async function readableReview(db: Database, reviewId: string, viewerId?: string) {
+  const [review] = await db.select({ companyId: reviews.companyId }).from(reviews)
+    .where(and(eq(reviews.id, reviewId), readableReviewCondition(db, viewerId))).limit(1)
+  return review
+}
+
+function view(row: typeof replies.$inferSelect, viewerId?: string) {
+  const isMine = !!viewerId && row.authorUserId === viewerId
+  return { ...toPublicReviewDiscussionView(row), isMine, blockable: !!row.authorUserId && !isMine && row.visibleToPublic }
+}
+
+export async function GET(request: NextRequest, { params }: Context) {
   const { reviewId } = await params
+  if (!z.uuid().safeParse(reviewId).success) return json({ error: "评价编号无效" }, 400)
   const { searchParams } = new URL(request.url)
-  const sort = (searchParams.get("sort") ?? "useful") as DiscussionSortKey
-  const limit = Math.min(Number(searchParams.get("limit") ?? "20"), 50)
-  const rawCursor = searchParams.get("cursor") ?? null
+  const sort = searchParams.get("sort") ?? "useful"
+  const limit = Number(searchParams.get("limit") ?? "20")
+  if (sort !== "useful" && sort !== "latest") return json({ error: "无效的评论排序" }, 400)
+  if (!Number.isInteger(limit) || limit < 1 || limit > 50) return json({ error: "每页需读取 1 至 50 条评论" }, 400)
 
-  if (sort !== "useful" && sort !== "latest") {
-    return NextResponse.json({ error: "Invalid discussion sort" }, { status: 400 })
-  }
-  if (!Number.isFinite(limit) || limit < 1) {
-    return NextResponse.json({ error: "limit must be between 1 and 50" }, { status: 400 })
-  }
+  // Discussions use the same useful/time/UUID tuple as public reviews.
+  // Also accept millisecond timestamps from older clients.
+  const raw = searchParams.get("cursor")
+  const cursor = raw ? parseReviewCursor(sort, raw, reviewId, { filter: "all", tag: "" }) : null
+  if (raw && !cursor) return json({ error: "无效的评论分页位置" }, 400)
 
   try {
+    const user = await viewer(request)
     const { db } = await import("@/db/client")
+    // Match the public review endpoint for a withdrawn company or review.
+    // A stale token may never read the thread, even when its parent is public.
+    const review = await readableReview(db, reviewId, user instanceof Response ? undefined : user?.userId)
+    if (!review) return json({ error: "评价暂不可用" }, 404)
+    if (user instanceof Response) return user
 
-    const [review] = await db
-      .select({ id: reviews.id, status: reviews.status })
-      .from(reviews)
-      .where(and(eq(reviews.id, reviewId), isNull(reviews.deletedAt), publicReviewCompanyCondition()))
-      .limit(1)
-
-    if (!review) {
-      return NextResponse.json({ error: "Review not found" }, { status: 404 })
-    }
-
-    if (!["visible", "limited_visible"].includes(review.status)) {
-      return NextResponse.json({ error: "Review is not public" }, { status: 403 })
-    }
-
-    // Public discussions
-    const conditions: ReturnType<typeof and>[] = [
-      eq(reviewDiscussions.reviewId, reviewId),
-      inArray(reviewDiscussions.status, ["visible", "limited_visible"]),
-      isNull(reviewDiscussions.deletedAt),
-    ]
-
-    // Cursor-based pagination: same row-comparison pattern
-    // as the reviews endpoint — encode the full sort tuple
-    // so 'useful' sort with tied counts doesn't skip or
-    // duplicate rows.
-    const decoded = rawCursor ? decodeDiscussionCursor(sort, rawCursor) : null
-    if (decoded) {
-      if (sort === "latest") {
-        conditions.push(
-          or(
-            lt(reviewDiscussions.createdAt, decoded.createdAt),
-            and(
-              eq(reviewDiscussions.createdAt, decoded.createdAt),
-              lt(reviewDiscussions.id, decoded.id)
-            )
-          )!
-        )
-      } else {
-        conditions.push(
-          or(
-            lt(reviewDiscussions.usefulCount, decoded.usefulCount),
-            and(
-              eq(reviewDiscussions.usefulCount, decoded.usefulCount),
-              lt(reviewDiscussions.createdAt, decoded.createdAt)
-            ),
-            and(
-              eq(reviewDiscussions.usefulCount, decoded.usefulCount),
-              eq(reviewDiscussions.createdAt, decoded.createdAt),
-              lt(reviewDiscussions.id, decoded.id)
-            )
-          )!
-        )
-      }
-    }
-
-    // Add `id desc` as a final tiebreaker in both sort modes
-    // — the old `useful` order had no tiebreaker, so two
-    // rows with the same usefulCount and createdAt would
-    // page non-deterministically.
-    const orderBy =
-      sort === "latest"
-        ? [desc(reviewDiscussions.createdAt), desc(reviewDiscussions.id)]
-        : [
-            desc(reviewDiscussions.usefulCount),
-            desc(reviewDiscussions.createdAt),
-            desc(reviewDiscussions.id),
-          ]
-
-    const rows = await db
-      .select()
-      .from(reviewDiscussions)
-      .where(and(...conditions))
-      .orderBy(...orderBy)
-      .limit(limit + 1)
-
-    const hasMore = rows.length > limit
-    const resultRows = hasMore ? rows.slice(0, limit) : rows
-    const last = resultRows[resultRows.length - 1]
-
-    // My discussions (if authenticated)
-    const authUser = await getAuthUserFromRequest(request)
-    let myDiscussions: typeof rows = []
-
-    if (authUser) {
-      const myConditions: ReturnType<typeof and>[] = [
-        eq(reviewDiscussions.reviewId, reviewId),
-        isNull(reviewDiscussions.deletedAt),
-      ]
-
-      if (authUser.userId) {
-        myConditions.push(eq(reviewDiscussions.authorUserId, authUser.userId))
-      }
-
-      const nonPublicStatuses: Array<
-        "pending_review" | "hidden" | "rejected" | "deleted_by_author"
-      > = ["pending_review", "hidden", "rejected", "deleted_by_author"]
-
-      const myRows = await db
-        .select()
-        .from(reviewDiscussions)
-        .where(
-          and(
-            ...myConditions,
-            inArray(reviewDiscussions.status, nonPublicStatuses)
-          )
-        )
-        .orderBy(desc(reviewDiscussions.createdAt), desc(reviewDiscussions.id))
-        .limit(20)
-
-      myDiscussions = myRows
-    }
-
-    return NextResponse.json({
-      publicDiscussions: resultRows.map(toPublicReviewDiscussionView),
-      myDiscussions: myDiscussions.map(toPublicReviewDiscussionView),
-      nextCursor:
-        hasMore && last
-          ? encodeDiscussionCursor(sort, last.usefulCount, last.createdAt, last.id)
-          : null,
+    // Apply every visibility condition before LIMIT, including legacy blocks
+    // that target a profile or fingerprint instead of a registered user.
+    const scope = and(
+      eq(replies.reviewId, reviewId), eq(replies.companyId, review.companyId), isNull(replies.deletedAt),
+      user ? notExists(db.select({ id: blocks.id }).from(blocks).where(and(
+        eq(blocks.blockerUserId, user.userId), or(
+          eq(blocks.blockedAuthorUserId, replies.authorUserId),
+          eq(blocks.blockedAnonymousProfileId, replies.anonymousProfileId),
+          eq(blocks.blockedAuthorFingerprintHash, replies.authorFingerprintHash),
+        ),
+      ))) : undefined,
+    )
+    const after = !cursor ? undefined : sort === "latest"
+      ? sql`(${replies.createdAt}, ${replies.id}) < (${cursor.at}::timestamptz, ${cursor.id}::uuid)`
+      : sql`(${replies.usefulCount}, ${replies.createdAt}, ${replies.id}) < (${cursor.votes}::int, ${cursor.at}::timestamptz, ${cursor.id}::uuid)`
+    const order = [desc(replies.createdAt), desc(replies.id)]
+    if (sort === "useful") order.unshift(desc(replies.usefulCount))
+    const [rows, mine] = await Promise.all([
+      db.select({
+        ...getTableColumns(replies),
+        cursorTime: sql<string>`to_char(${replies.createdAt} at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`,
+      }).from(replies).where(and(
+        scope, eq(replies.visibleToPublic, true), after,
+        or(eq(replies.status, "visible"), and(eq(replies.status, "limited_visible"), sql`btrim(${replies.maskedContent}) <> ''`)),
+      )).orderBy(...order).limit(limit + 1),
+      user ? db.select().from(replies).where(and(
+        scope, eq(replies.authorUserId, user.userId), eq(replies.visibleToAuthor, true),
+        inArray(replies.status, ["pending_review", "rejected"]),
+      )).orderBy(desc(replies.createdAt), desc(replies.id)).limit(20) : [],
+    ])
+    const last = rows[limit - 1]
+    const nextCursor = rows.length > limit && last
+      ? Buffer.from([...(sort === "useful" ? [last.usefulCount] : []), last.cursorTime, last.id].join("|")).toString("base64url")
+      : null
+    return json({
+      publicDiscussions: rows.slice(0, limit).map(row => view(row, user?.userId)),
+      myDiscussions: mine.map(row => view(row, user?.userId)),
+      nextCursor,
     })
-  } catch (error) {
-    console.error("GET /api/reviews/:reviewId/discussions failed:", error)
-    return NextResponse.json({ error: "Database not configured" }, { status: 503 })
+  } catch {
+    return json({ error: "评论暂时无法读取，请稍后重试。" }, 503)
   }
 }
 
-export async function POST(
-  request: NextRequest,
-  { params }: { params: Promise<{ reviewId: string }> }
-) {
+export async function POST(request: NextRequest, { params }: Context) {
   const { reviewId } = await params
-
-  let authUser
+  if (!z.uuid().safeParse(reviewId).success) return json({ error: "评价编号无效" }, 400)
   try {
-    // Discussions are user-generated content and must have an accountable
-    // owner. Anonymous display labels are still preserved via the profile.
-    authUser = await requireAuthUser(request)
-  } catch (error) {
-    if (error instanceof Response) return error
-    throw error
-  }
+    const user = await viewer(request)
+    if (user instanceof Response) return user
+    if (!user) return json({ error: "请先登录。" }, 401)
 
-  const rateLimit = await checkPersistentRateLimit(
-    `review-discussion-submit:user:${authUser.userId}:${getRateLimitKey(request, "/api/reviews/:reviewId/discussions")}`,
-    { maxRequests: 10, windowSeconds: 60 * 60 },
-  )
-  if (!rateLimit.allowed) {
-    return NextResponse.json(
-      { error: "补充内容提交过于频繁，请稍后再试", retryAfter: rateLimit.retryAfter },
-      { status: 429 },
+    if (Number(request.headers.get("content-length")) > 32 * 1024) return json({ error: "补充内容请求过大" }, 413)
+    const parsed = discussionSubmissionSchema.safeParse(await request.json().catch(() => null))
+    if (!parsed.success) return json({ error: "请检查评论类型和内容，正文需为 5 至 300 字。" }, 400)
+    const { companyId, type, content, tags } = parsed.data
+    if ([content, ...(tags ?? [])].some(text => hasSensitive(text) || hasAttackWord(text))) {
+      return json({ error: "请移除个人信息和攻击性内容。" }, 400)
+    }
+
+    const rateLimit = await checkPersistentRateLimit(
+      `review-discussion-submit:user:${user.userId}:${getRateLimitKey(request, "/api/reviews/:reviewId/discussions")}`,
+      { maxRequests: 10, windowSeconds: 60 * 60 },
     )
-  }
+    if (!rateLimit.allowed) return json({ error: "补充内容提交过于频繁，请稍后再试", retryAfter: rateLimit.retryAfter }, 429)
 
-  const contentLength = Number(request.headers.get("content-length") ?? "")
-  if (Number.isFinite(contentLength) && contentLength > 32 * 1024) {
-    return NextResponse.json({ error: "补充内容请求过大" }, { status: 413 })
-  }
-
-  let body: unknown
-  try {
-    body = await request.json()
-  } catch {
-    return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 })
-  }
-
-  const parsed = discussionSubmissionSchema.safeParse(body)
-  if (!parsed.success) {
-    return NextResponse.json(
-      { error: parsed.error.issues[0]?.message ?? "补充内容参数不正确" },
-      { status: 400 },
-    )
-  }
-  const { companyId, type, content, tags } = parsed.data
-
-  if (hasSensitive(content) || hasAttackWord(content)) {
-    return NextResponse.json(
-      { error: "Content contains inappropriate information" },
-      { status: 400 }
-    )
-  }
-
-  try {
     const { db } = await import("@/db/client")
+    const review = await readableReview(db, reviewId, user.userId)
+    if (!review) return json({ error: "评价暂不可用" }, 404)
+    if (review.companyId !== companyId) return json({ error: "公司与评价不匹配" }, 400)
 
-    const [review] = await db
-      .select({ id: reviews.id, status: reviews.status, companyId: reviews.companyId })
-      .from(reviews)
-      .where(and(eq(reviews.id, reviewId), isNull(reviews.deletedAt), publicReviewCompanyCondition()))
-      .limit(1)
+    const profile = await getOrCreateAnonymousProfile({
+      userId: user.userId, scope: { scopeType: "company", scopeId: companyId },
+    }).catch(() => null)
+    const [row] = await db.insert(replies).values({
+      reviewId, companyId, type, authorUserId: user.userId,
+      anonymousProfileId: profile?.id ?? null, authorRole: "anonymous", authorLabel: "匿名评价者",
+      content, tags, status: "pending_review", source: "api",
+      visibleToAuthor: true, visibleToPublic: false, participatesInRanking: false,
+    }).returning()
 
-    if (!review) {
-      return NextResponse.json({ error: "Review not found" }, { status: 404 })
-    }
-
-    if (!["visible", "limited_visible"].includes(review.status)) {
-      return NextResponse.json({ error: "Review is not public" }, { status: 403 })
-    }
-
-    if (review.companyId !== companyId) {
-      return NextResponse.json({ error: "companyId does not match review" }, { status: 400 })
-    }
-
-    // Extract auth user + anonymous profile
-    let anonProfile = null
-    try {
-      anonProfile = await getOrCreateAnonymousProfile({
-        userId: authUser.userId,
-        scope: { scopeType: "company", scopeId: companyId },
-      })
-    } catch {
-      // The database-backed user link remains valid even if the optional
-      // anonymous profile cannot be refreshed.
-    }
-
-    const [row] = await db
-      .insert(reviewDiscussions)
-      .values({
-        reviewId,
-        companyId,
-        type: type as "question" | "supplement",
-        authorUserId: authUser.userId,
-        anonymousProfileId: anonProfile?.id ?? null,
-        authorRole: "anonymous",
-        authorLabel: "匿名评价者",
-        content,
-        tags,
-        status: "pending_review",
-        source: "api",
-        visibleToAuthor: true,
-        visibleToPublic: false,
-        participatesInRanking: false,
-      })
-      .returning()
-
-    return NextResponse.json(
-      {
-        discussion: toPublicReviewDiscussionView(row),
-        message: "内容已提交，等待审核",
-      },
-      { status: 201 }
-    )
-  } catch (error) {
-    console.error("POST /api/reviews/:reviewId/discussions failed:", error)
-    return NextResponse.json({ error: "Database not configured" }, { status: 503 })
+    return json({ discussion: view(row, user.userId), message: "内容已提交，等待审核" }, 201)
+  } catch {
+    return json({ error: "暂时无法确认提交结果，请先刷新评论。" }, 503)
   }
 }

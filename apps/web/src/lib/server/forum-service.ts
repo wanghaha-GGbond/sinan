@@ -137,7 +137,7 @@ export async function getForumDetail(id: string, viewer?: string, cursor?: strin
     query().where(and(visible, position ? or(gt(forumReplies.createdAt, position.date),
       and(eq(forumReplies.createdAt, position.date), gt(forumReplies.id, position.id))) : undefined))
       .orderBy(asc(forumReplies.createdAt), asc(forumReplies.id)).limit(51),
-    viewer && !cursor ? db.select().from(forumReplies).where(and(eq(forumReplies.postId, id), eq(forumReplies.authorUserId, viewer),
+    viewer && !cursor ? query().where(and(eq(forumReplies.postId, id), eq(forumReplies.authorUserId, viewer),
       inArray(forumReplies.status, ["pending_review", "hidden", "rejected"]), isNull(forumReplies.deletedAt)))
       .orderBy(...(focus ? [sql`(${forumReplies.id} = ${focus}::uuid) desc`] : []),
         desc(forumReplies.createdAt), desc(forumReplies.id)).limit(20) : [],
@@ -151,7 +151,7 @@ export async function getForumDetail(id: string, viewer?: string, cursor?: strin
   const last = rows[49]?.reply
   return { post: postView(item, viewer), replies: rows.slice(0, 50).map(view),
     focusedReply: focused[0] ? view(focused[0]) : null,
-    myReplies: my.map(r => replyView(r, item.row.authorUserId, viewer)), nextCursor: rows.length > 50 && last ? forumCursor(replyFilters, { ...last, usefulCount: 0 }) : null }
+    myReplies: my.map(view), nextCursor: rows.length > 50 && last ? forumCursor(replyFilters, { ...last, usefulCount: 0 }) : null }
 }
 
 export async function readPostPhoto(id: string, viewer?: string, moderation = false) {

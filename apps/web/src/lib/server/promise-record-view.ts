@@ -21,7 +21,8 @@ export function toPublicPromiseRecord(
   return {
     id: row.id,
     companyId: row.companyId,
-    departmentId: row.departmentId,
+    // Public details must never link individual authors to a small team.
+    departmentId: null,
     promiseCategory: row.promiseCategory,
     promiseText: row.promiseText,
     promiseDate: row.promiseDate,

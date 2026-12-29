@@ -6,7 +6,7 @@ import { test, expect } from "../database-fixture"
 import { db } from "../../src/db/client"
 import { companies, users, forumPosts, forumPhotos, workplacePasses, workplaceMessages } from "../../src/db/schema"
 import { signToken } from "../../src/lib/server/auth"
-import { actInRoom, decideWorkplace, readProof, readRoom, workHistory, workplaceQueue } from "../../src/lib/server/workplaces"
+import { actInRoom, decideWorkplace, readProof, readRoom, workHistory, workplaceInput, workplaceQueue } from "../../src/lib/server/workplaces"
 import { createForumPost, deleteForumContent, getForumFeed, getForumQueue, moderateForum, readPostPhoto } from "../../src/lib/server/forum-service"
 import { GET, POST } from "../../src/app/api/workplaces/[id]/route"
 import { GET as review } from "../../src/app/api/moderation/workplaces/route"
@@ -63,6 +63,34 @@ test("work history is private, review is scoped, and proofs are purged on decisi
   await expect(readProof(mod, prior)).rejects.toMatchObject({ status: 404 })
   expect((await readRoom(b, one)).pass).toBeNull()
   expect((await readRoom(a, one)).pass?.joined).toBe(false)
+})
+
+test("private job titles require a separate check, never enter the queue or peer views, and clear on rejection or revocation", async () => {
+  const { a, b, one, two, mod, proof, apply } = await setup()
+  const payload = { action: "apply", relationship: "former", position: "测试工程师", proof } as const
+  for (const position of ["", "姓名@example.org", "工程师 13812345678", "a".repeat(41)]) {
+    expect(workplaceInput.safeParse({ ...payload, position }).success).toBe(false)
+  }
+  await actInRoom(a, one, payload)
+  const id = (await readRoom(a, one)).pass!.id
+  expect(await readProof(mod, id)).toMatchObject({ position: payload.position })
+  expect(JSON.stringify(await workplaceQueue(mod))).not.toContain(payload.position)
+  await expect(decideWorkplace(mod, { id, decision: "verify" })).rejects.toMatchObject({ status: 409 })
+  await decideWorkplace(mod, { id, decision: "verify", positionChecked: true })
+  expect((await workHistory(one))[0]).toMatchObject({ status: "verified", position: payload.position, relationship: "former" })
+  await expect(readProof(mod, id)).rejects.toMatchObject({ status: 404 })
+  const peer = await apply(two)
+  await decideWorkplace(mod, { id: peer, decision: "verify" })
+  for (const [owner, passId] of [[one, id], [two, peer]]) await actInRoom(a, owner, { action: "join", passId })
+  await actInRoom(a, one, { action: "write", requestId: randomUUID(), content: "大家好呀" })
+  const room = await readRoom(a, two)
+  expect(room.messages).toHaveLength(1)
+  expect(JSON.stringify(room)).not.toContain(payload.position)
+  await decideWorkplace(mod, { id, decision: "revoke" })
+  expect((await readRoom(a, one)).pass).toMatchObject({ status: "revoked", position: null, joined: false })
+  await actInRoom(b, one, payload)
+  await decideWorkplace(mod, { id: (await readRoom(b, one)).pass!.id, decision: "reject" })
+  expect((await readRoom(b, one)).pass).toMatchObject({ status: "rejected", position: null })
 })
 
 test("only joined colleagues can post and quote, scope is company specific and rechecked after revocation", async () => {
