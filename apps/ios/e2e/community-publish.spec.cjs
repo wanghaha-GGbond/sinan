@@ -17,10 +17,10 @@ const thread = "/community?replyTo=" + post.id
 const button = (page, name) => page.getByRole("button", { name, exact: true })
 
 // Every API and attachment is local, including the disposable photo sample.
-async function fixture(page, { guest = false, detail, postResult, photo } = {}) {
+async function fixture(page, { guest = false, detail, postResult, photo, comments, viewer } = {}) {
   const headers = {
     "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Methods": "GET, POST",
-    "Access-Control-Allow-Headers": "authorization, content-type, x-sinan-client, x-sinan-fingerprint, x-sinan-form-owner",
+    "Access-Control-Allow-Headers": "authorization, content-type, x-sinan-client, x-sinan-fingerprint, x-sinan-form-owner, idempotency-key",
   }
   const errors = [], writes = [], reads = []
   if (!guest) await page.addInitScript(() => localStorage.setItem("sinan.auth.token", "local-only"))
@@ -38,8 +38,14 @@ async function fixture(page, { guest = false, detail, postResult, photo } = {}) 
       writes.push({ path: p + url.search, data: req.postDataJSON() })
       return route.fulfill({ headers, ...(postResult?.(writes.length) ?? { status: 201, json: { reply: { id: "submitted", status: "pending_review" } } }) })
     }
+    if (comments && p === "/api/reviews/" + review.id + "/discussions") {
+      if (req.headers()["x-sinan-form-owner"] !== (viewer?.() ?? author).id) errors.push("wrong comment owner")
+      return route.fulfill({ headers, ...await comments(req) })
+    }
     if (req.method() === "GET") {
-      if (p === "/api/auth/me") return send({ user: guest ? null : author })
+      if (comments && p === "/api/reviews/" + review.id) return send({ review })
+      if (comments && p === "/api/companies/" + post.companyId) return send({ company })
+      if (p === "/api/auth/me") return send({ user: guest ? null : viewer?.() ?? author })
       if (p === "/api/forum/follows") return send({ companyIds: [] })
       if (p === "/api/forum/posts") return send({ posts: [], nextCursor: null })
       if (p === api) {
@@ -159,5 +165,135 @@ test("the reader rejects a remote photo URL and can retry a clean inline JPEG", 
   await button(page, "展开配图").tap()
   await expect(button(page, "收起配图")).toBeVisible()
   expect(served).toBe(2)
+  expect(errors).toEqual([])
+})
+
+const company = {
+  id: post.companyId, name: post.companyName, shortName: post.companyName, city: "上海", industry: "软件",
+  employeeStars: 4.6, ratingCount: 4, reviewStatus: "reviewable", claimedStatus: "unclaimed", source: "platform_seed",
+  verifiedIdentityCount: 0, createdAt: post.createdAt, updatedAt: post.createdAt,
+  legalRepresentative: null, registeredAddress: null, unifiedSocialCreditCode: null, registeredName: null,
+  englishName: null, aliases: null, size: null, financingStage: null, website: null, logoUrl: null,
+  description: null, businessStatus: null, foundedDate: null,
+}
+const review = {
+  id: "10000000-0000-4000-8000-000000000042", companyId: company.id,
+  authorRole: "former_employee", authorLabel: "匿名", employmentStatus: "intern", jobTitle: "工程师", city: null,
+  title: "一段工作经历", content: "有两周入职培训。", directionScore: "8.2", usefulCount: 1, discussionCount: 0, tags: [],
+  publicAuthor: { label: "匿名", role: "user", verificationLevel: "none", verifiedForCompany: false },
+  status: "visible", createdAt: post.createdAt,
+}
+const reviewUrl = "/company/" + company.id + "/reviews/" + review.id + "?focus=discussion"
+const privateText = "这是我尚未发出的培训问题"
+const mine = {
+  id: "review-comment", companyId: company.id, reviewId: review.id, type: "supplement",
+  content: privateText, status: "pending_review", isMine: true, blockable: false, createdAt: post.createdAt,
+}
+const list = (myDiscussions = []) => ({ json: { publicDiscussions: [], myDiscussions, nextCursor: null } })
+
+test("a lost review comment receipt reuses one operation across taps, refreshes and whitespace edits", async ({ page }) => {
+  const writes = []
+  const { errors } = await fixture(page, { comments: req => {
+    if (req.method() === "GET") return writes.length ? list([{ ...mine, id: "unrelated" }]) : list()
+    writes.push({ key: req.headers()["idempotency-key"], data: req.postDataJSON() })
+    if (writes.length === 1) return { status: 503, json: {} }
+    return { status: 200, json: { replayed: true, discussion: mine } }
+  } })
+  await page.goto(reviewUrl)
+  await button(page, "写评论").tap()
+  const body = page.getByLabel("评论内容", { exact: true })
+  await body.fill(privateText)
+  const submit = button(page, "提交评论")
+  await submit.evaluate(node => { node.click(); node.click() })
+  await expect(page.getByText("无法确认结果，请刷新查看后再试。")).toBeVisible()
+  await button(page, "刷新评论").tap()
+  await expect(page.getByText(privateText, { exact: true }).last()).toBeVisible()
+  await expect(body).toHaveValue(privateText)
+  await body.fill(privateText + " ")
+  await submit.tap()
+  await expect(page.getByText("评论已提交，等待审核")).toBeVisible()
+  await expect(body).toHaveCount(0)
+  expect(writes).toHaveLength(2)
+  expect(writes[0].key).toMatch(/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i)
+  expect(writes[0].data).toEqual({ companyId: company.id, type: "supplement", content: privateText })
+  expect(writes[1]).toEqual(writes[0])
+  expect(errors).toEqual([])
+})
+
+test("a changed comment gets a fresh key and a restricted replay keeps only the masked text", async ({ page }) => {
+  const keys = []
+  const { errors } = await fixture(page, { comments: req => {
+    if (req.method() === "GET") return list()
+    keys.push(req.headers()["idempotency-key"])
+    if (keys.length === 1) return { status: 422, json: { error: "原提交已变化" } }
+    if (keys.length === 2) return { status: 200, json: { replayed: true, discussion: { ...mine, isMine: false } } }
+    return { status: 200, json: { replayed: true, discussion: { ...mine, status: "limited_visible", content: "脱敏后的评论" } } }
+  } })
+  await page.goto(reviewUrl)
+  await button(page, "写评论").tap()
+  const body = page.getByLabel("评论内容", { exact: true })
+  const submit = button(page, "提交评论")
+  await body.fill(privateText)
+  await submit.tap()
+  await expect(page.getByText(/原提交已变化/)).toBeVisible()
+  await expect(body).toHaveValue(privateText)
+  await body.fill(privateText + "已更新")
+  await submit.tap()
+  await expect(page.getByText("无法确认结果，请刷新查看后再试。")).toBeVisible()
+  await expect(body).toHaveValue(privateText + "已更新")
+  await submit.tap()
+  await expect(page.getByText("脱敏后的评论")).toBeVisible()
+  await expect(page.getByText("我的提交 · 仅自己可见")).toHaveCount(0)
+  await expect(body).toHaveCount(0)
+  expect(keys).toHaveLength(3)
+  expect(keys[0]).not.toBe(keys[1])
+  expect(keys[1]).toBe(keys[2])
+  expect(errors).toEqual([])
+})
+
+test("comment text returns only to the verified author, never through storage or history", async ({ page }) => {
+  let viewer = author
+  const { errors } = await fixture(page, { comments: () => list(), viewer: () => viewer })
+  await page.goto(reviewUrl)
+  await button(page, "写评论").tap()
+  await button(page, "提问").tap()
+  const body = page.getByLabel("评论内容", { exact: true })
+  await body.fill(privateText)
+  await expect(body).toBeFocused()
+  await button(page, "收起").tap()
+  await expect(body).toHaveCount(0)
+  await expect(button(page, "继续写评论")).toBeVisible()
+  const leave = async () => {
+    await button(page, "去公司社区讨论").tap()
+    await expect(page).toHaveURL(/community\?companyId=/)
+    expect(await page.evaluate(() => JSON.stringify([location.href, localStorage, sessionStorage, history.state]))).not.toContain(privateText)
+  }
+  await leave()
+  await page.goBack()
+  await button(page, "继续写评论").tap()
+  await expect(body).toHaveValue(privateText)
+  await expect(body).toHaveAttribute("placeholder", "有什么想进一步了解？")
+  await leave()
+  viewer = { ...author, id: "another-account" }
+  await page.goBack()
+  await expect(button(page, "写评论")).toBeVisible()
+  await button(page, "写评论").tap()
+  await expect(body).toHaveValue("")
+  expect(errors).toEqual([])
+})
+
+test("folded community editors advertise a draft and keep the intended quote", async ({ page }) => {
+  const { errors, writes } = await fixture(page)
+  await page.goto(thread)
+  await page.getByTestId("quote-" + reply.id).tap()
+  const body = page.getByLabel("回复内容", { exact: true })
+  await body.fill(privateText)
+  await button(page, "收起讨论").tap()
+  await button(page, "继续写回复").tap()
+  await expect(body).toHaveValue(privateText)
+  await button(page, "提交回复").tap()
+  await expect(page.getByText(/回复已提交，审核通过后公开/)).toBeVisible()
+  expect(writes).toHaveLength(1)
+  expect(writes[0].data.parentReplyId).toBe(reply.id)
   expect(errors).toEqual([])
 })

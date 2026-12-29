@@ -5,6 +5,7 @@ import { maxPhotoChars, validPosition, type ColleagueRoom, type WorkPass } from 
 import { companies } from "@/db/schema/companies"
 import { users } from "@/db/schema/users"
 import { workplaceMessages as messages, workplacePasses as passes } from "@/db/schema/workplace"
+import { reviewAuthorBlocks as blocks } from "@/db/schema/review-author-blocks"
 import { hasSensitive, hasAttackWord } from "@/lib/content-guard"
 import { ForumError } from "@/lib/forum"
 import { unblocked } from "./forum-inbox"
@@ -16,6 +17,7 @@ export const workplaceInput = z.discriminatedUnion("action", [
   z.object({ action: z.enum(["join", "leave", "withdraw"]), passId: z.uuid() }).strict(),
   z.object({ action: z.literal("write"), content: z.string().trim().min(2, "至少写两个字").max(1500), parentId: z.uuid().optional(), requestId: z.uuid() }).strict(),
   z.object({ action: z.enum(["delete", "report"]), id: z.uuid() }).strict(),
+  z.object({ action: z.literal("block"), id: z.uuid(), blocked: z.boolean() }).strict(),
 ])
 export const decisionInput = z.object({ id: z.uuid(), decision: z.enum(["verify", "reject", "revoke", "restore", "hide"]),
   positionChecked: z.literal(true).optional() }).strict()
@@ -59,6 +61,7 @@ export async function readRoom(companyId: string, userId: string, before?: strin
       select created_at, id from workplace_messages where id = ${before}::uuid and company_id = ${companyId}::uuid)` : undefined
     const rows = await tx.select({
       id: messages.id, mine: sql<boolean>`coalesce(${messages.authorId} = ${userId}::uuid, false)`,
+      blockable: sql<boolean>`coalesce(${messages.authorId} <> ${userId}::uuid, false)`,
       content: messages.content, createdAt: messages.createdAt, quote: sql<string | null>`left(${parent.content}, 90)`,
     }).from(messages).leftJoin(parent, and(eq(parent.id, messages.parentId), eq(parent.status, "visible"),
       eq(parent.companyId, companyId), unblocked(userId, parent.authorId)))
@@ -88,6 +91,21 @@ export async function actInRoom(companyId: string, userId: string, data: z.infer
       }
     } else {
       if (!pass?.joined) throw new ForumError(403, "需要认证并加入该公司同事圈")
+      if (data.action === "block") {
+        // Resolve the author only inside this transaction. A block cannot
+        // hide the target from this lookup or immediate undo would fail.
+        const [target] = await tx.select({ author: messages.authorId }).from(messages)
+          .where(and(eq(messages.id, data.id), eq(messages.companyId, companyId), eq(messages.status, "visible")))
+          .for("share").limit(1)
+        if (!target?.author) throw new ForumError(404, "讨论不存在或当前不可操作")
+        if (target.author === userId) throw new ForumError(403, "不能屏蔽自己")
+        if (data.blocked) {
+          await tx.insert(blocks).values({ blockerUserId: userId, blockedAuthorUserId: target.author }).onConflictDoNothing()
+        } else {
+          await tx.delete(blocks).where(and(eq(blocks.blockerUserId, userId), eq(blocks.blockedAuthorUserId, target.author)))
+        }
+        return { done: "block", id: data.id, blocked: data.blocked }
+      }
       if (data.action === "write") {
         if (hasSensitive(data.content) || hasAttackWord(data.content)) throw new ForumError(400, "请移除隐私信息或攻击性表达")
         if (data.parentId) {

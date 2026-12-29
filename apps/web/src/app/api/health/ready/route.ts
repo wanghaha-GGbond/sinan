@@ -77,7 +77,7 @@ export async function GET() {
       )
     }
     return NextResponse.json(
-      { status: "ready", configuration: "valid", database: "reachable", schema: "compatible", release: process.env.APP_RELEASE, ...readinessContract, features: { dialogue: dialogueServerEnabled(), points: pointsServerEnabled(), forumAuthorBlocks: true, workplacePosition: true, companyInsights: true, reviewComments: true } },
+      { status: "ready", configuration: "valid", database: "reachable", schema: "compatible", release: process.env.APP_RELEASE, ...readinessContract, features: { dialogue: dialogueServerEnabled(), points: pointsServerEnabled(), forumAuthorBlocks: true, workplacePosition: true, companyInsights: true, reviewComments: true, reviewCommentIdempotency: true, privateSalaryRange: true, workplaceAuthorBlocks: true } },
       { headers: { "Cache-Control": "no-store" } }
     )
   } catch {

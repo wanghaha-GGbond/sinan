@@ -1,11 +1,11 @@
 import { useLegalReader } from "../components/LegalReader"
 import { useCallback, useId, useRef, useState } from "react"
-import { ActivityIndicator, AppState, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native"
+import { ActivityIndicator, AppState, Platform, Pressable, ScrollView, StyleSheet, Switch, Text, useWindowDimensions, View } from "react-native"
 import { Link, useFocusEffect, useScrollToTop, router, type Href } from "expo-router"
 import Constants from "expo-constants"
 import {
   Bell, ChevronDown, ChevronRight, CircleHelp, FileText, MessageCircle, Moon, PenLine, Search, ShieldCheck, Sun,
-  UserRound, UserRoundCog, UsersRound, type LucideIcon,
+  UserRound, UserRoundCog, UsersRound, Vibrate, type LucideIcon,
 } from "lucide-react-native"
 
 import { useAppearance, useColors } from "../components/Appearance"
@@ -20,6 +20,7 @@ import { BrandMark } from "../components/BrandMark"
 import { ApiError, SessionChangedError, SessionVerificationError, deleteAccount, onExternalSessionChange, forumUnreadCount, getSession, logout, myWorkplaces, type SessionUser } from "../lib/api"
 import { usePausedReview } from "../lib/reviewDraft"
 import { createHistoryReturn } from "../lib/historyReturn"
+import { feedback, setHapticsEnabled, useHapticsEnabled } from "../lib/haptics"
 
 type RatingsPosition = { owner: string; pages: number; offset: number }
 const ratingsReturn = createHistoryReturn<RatingsPosition>()
@@ -149,6 +150,30 @@ function Row({ title, icon: Icon, href, onPress, expanded, unread }: RowProps) {
   return href ? <Link push asChild href={href}>{row}</Link> : row
 }
 
+function HapticsRow() {
+  const S = useDirectoryStyles()
+  const colors = useColors()
+  const enabled = useHapticsEnabled()
+  const hint = Platform.OS === "ios" ? "切换页面、打分和提交时轻触提醒" : "在支持触感的 iPhone 上生效"
+  function change(value: boolean) {
+    setHapticsEnabled(value)
+    if (value) feedback("selection")
+  }
+  return <View style={[S.row, { minHeight: 68, gap: 10 }]}>
+    <Pressable accessible={false} aria-hidden focusable={false} onPress={() => change(!enabled)}
+      style={({ pressed }) => [S.row, { flex: 1, minHeight: 64, gap: 12, opacity: pressed ? 0.6 : 1 }]}>
+      <Vibrate size={18} strokeWidth={1.75} color={colors.inkSoft} />
+      <View style={{ flex: 1, gap: 2, paddingVertical: 8 }}>
+        <Text style={[S.text, { fontSize: 14, color: colors.ink }]}>触感反馈</Text>
+        <Text style={S.meta}>{hint}</Text>
+      </View>
+    </Pressable>
+    <Switch testID="me-haptics" accessibilityLabel="触感反馈" accessibilityHint={hint} hitSlop={8}
+      value={enabled} onValueChange={change} trackColor={{ true: "#3478DF", false: colors.border }}
+      ios_backgroundColor={colors.border} />
+  </View>
+}
+
 function MessageRow({ owner }: { owner: string }) {
   const [unread, setUnread] = useState<number>()
   useFocusEffect(useCallback(() => {
@@ -168,6 +193,7 @@ export default function MeScreen() {
   const { top } = useSafeAreaInsets()
   const ThemeIcon = mode === "dark" ? Sun : Moon
   const filing = process.env.EXPO_PUBLIC_APP_FILING_NUMBER
+  const build = Constants.platform?.ios?.buildNumber ?? Constants.expoConfig?.ios?.buildNumber
   const [user, setUser] = useState<SessionUser | null>(null)
   const [loading, setLoading] = useState(true)
   const hasReview = !!usePausedReview(loading ? undefined : user?.id)
@@ -297,7 +323,10 @@ export default function MeScreen() {
       </Pressable>
       <View style={{ flex: 1 }} />
       <Pressable accessibilityRole="switch" accessibilityLabel="深色模式" accessibilityState={{ checked: mode === "dark" }}
-        aria-checked={mode === "dark"} onPress={() => setMode(mode === "dark" ? "light" : "dark")} style={icon}>
+        aria-checked={mode === "dark"} onPress={() => {
+          setMode(mode === "dark" ? "light" : "dark")
+          feedback("selection")
+        }} style={icon}>
         <ThemeIcon size={16} color={colors.muted} strokeWidth={1.7} />
       </Pressable>
     </View>
@@ -345,6 +374,7 @@ export default function MeScreen() {
         </>}
       </View>
       <View style={group}>
+        <HapticsRow />
         <Row icon={CircleHelp} title="帮助与内容安全" href="/support" />
         <Row icon={ShieldCheck} title="了解匿名与隐私" onPress={() => openPolicy("privacy")} />
         {user && !loading && <Row icon={UserRoundCog} title="账号与数据" expanded={expanded} onPress={() => {
@@ -366,7 +396,7 @@ export default function MeScreen() {
       </>}
       {!!error && <Text accessibilityRole="alert" style={S.error}>{error}</Text>}
       <View style={{ borderTopWidth: 1, borderColor: colors.borderSoft, marginHorizontal: -16, paddingHorizontal: 16, paddingTop: 20, gap: 8 }}>
-        <Text style={S.meta}>在场 {Constants.expoConfig?.version}{filing ? " · " + filing : ""}</Text>
+        <Text style={S.meta}>在场 {Constants.expoConfig?.version}{build ? " (" + build + ")" : ""}{filing ? " · " + filing : ""}</Text>
         <View style={[S.row, { justifyContent: "flex-start", flexWrap: "wrap", gap: 16 }]}>
           <Pressable accessibilityRole="link" style={icon} onPress={() => router.push("/support")}><Text style={S.meta}>帮助与反馈</Text></Pressable>
           <Pressable accessibilityRole="button" style={icon} onPress={() => openPolicy("privacy")}><Text style={S.meta}>隐私政策</Text></Pressable>

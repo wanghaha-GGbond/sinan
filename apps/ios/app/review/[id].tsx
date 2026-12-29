@@ -1,6 +1,6 @@
 import { ReviewComments } from "../../components/ReviewComments"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
-import { ActivityIndicator, Pressable, View, Text, StyleSheet, ScrollView, TouchableOpacity } from "react-native"
+import { ActivityIndicator, Platform, Pressable, View, Text, StyleSheet, ScrollView, TouchableOpacity } from "react-native"
 import { Link, router, useFocusEffect, useLocalSearchParams } from "expo-router"
 
 import { communityInsights, getCompany as getLocalCompany, getCompanyReviews as getLocalCompanyReviews, getReview as getLocalReview, type MobileReview } from "../../data"
@@ -111,8 +111,16 @@ export default function ReviewScreen() {
   const [autoOpenComposer, setAutoOpenComposer] = useState(false)
   const discussionAnchorRef = useRef<View | null>(null)
   const scrollViewRef = useRef<ScrollView | null>(null)
+  const revealComments = useCallback((target?: View | null) => {
+    const node = scrollViewRef.current?.getInnerViewNode()
+    if (!node) return
+    const anchor = target ?? discussionAnchorRef.current
+    anchor?.measureLayout(node, (_x, y) => {
+      scrollViewRef.current?.scrollTo({ y: Math.max(0, y - 6), animated: false })
+    })
+  }, [])
   useEffect(() => {
-    if (focus !== "discussion" || isRemote) return
+    if (focus !== "discussion" || !isLocalFixture) return
     setAutoOpenComposer(true)
     const timer = setTimeout(() => {
       discussionAnchorRef.current?.measureLayout(
@@ -122,7 +130,7 @@ export default function ReviewScreen() {
       )
     }, 80)
     return () => clearTimeout(timer)
-  }, [focus, isRemote])
+  }, [focus, isLocalFixture])
 
   if (!isLocalFixture && (loading || (!error && (!remoteCompany || remoteReview?.id !== actualReviewId)))) {
     return (
@@ -155,7 +163,8 @@ export default function ReviewScreen() {
     <View style={S.container}>
       <SolidTopbar back title="评价详情" subtitle={`${companyName} · ${companyMeta}`} />
       {!isRemote && <IntelNav />}
-      <ScrollView ref={scrollViewRef} contentContainerStyle={S.content} keyboardShouldPersistTaps="handled">
+      <ScrollView ref={scrollViewRef} contentContainerStyle={S.content} keyboardShouldPersistTaps="handled"
+        automaticallyAdjustKeyboardInsets keyboardDismissMode={Platform.OS === "ios" ? "interactive" : "none"}>
         <Link push href={`/company/${company.id}`} asChild>
           <Pressable accessibilityRole="link" accessibilityLabel={`查看公司，${companyName}`}>
             {({ pressed }) => <View style={[S.returnBar, pressed && { opacity: 0.65 }]}>
@@ -181,7 +190,10 @@ export default function ReviewScreen() {
           onBlocked={() => router.replace(`/company/${company.id}`)}
         />}
 
-        {isRemote && <ReviewComments key={"comments-" + review.id} setDetailsHidden={setDetailsHidden} id={review.id} companyId={company.id} open={focus === "discussion"} onSessionChange={reload} />}
+        {isRemote && <View ref={discussionAnchorRef} collapsable={false}>
+          <ReviewComments key={"comments-" + review.id} setDetailsHidden={setDetailsHidden} id={review.id}
+            companyId={company.id} open={focus === "discussion"} onSessionChange={reload} reveal={revealComments} />
+        </View>}
         {isRemote ? <SolidButton title="去公司社区讨论" variant="secondary"
           onPress={() => router.push({ pathname: "/community", params: { companyId: company.id } })} />
         : <SolidCard variant="subtle" style={S.helpCard}>

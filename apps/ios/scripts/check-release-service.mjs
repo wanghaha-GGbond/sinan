@@ -24,13 +24,15 @@ export async function inspectService(send = fetch, support = process.env.EXPO_PU
   await Promise.all([
     check("/api/health/ready", r => r?.status === "ready" && r.configuration === "valid" && r.database === "reachable"
       && r.schema === "compatible" && r.authContract >= 2 && r.features?.forumAuthorBlocks === true
-      && r.features.workplacePosition === true && r.features.companyInsights === true && r.features.reviewComments === true && !!r.release),
+      && r.features.workplacePosition === true && r.features.companyInsights === true && r.features.reviewComments === true
+      && r.features.reviewCommentIdempotency === true && r.features.privateSalaryRange === true
+      && r.features.workplaceAuthorBlocks === true && typeof r.release === "string" && r.release.trim().length > 0),
     check("/api/config/register", r => r?.emailDeliveryAvailable === true && r.emailVerificationRequired === true
       && typeof r.inviteRequired === "boolean"),
     check("/api/auth/me", r => r?.user === null && !("token" in r)),
     check("/api/forum/posts", r => Array.isArray(r?.posts) && r.posts.every(p => p.status === "visible" && !p.isMine)),
     check("/api/companies/search?page=1", r => Array.isArray(r?.companies) && r.companies.length > 0),
-    check("/legal/privacy", page => page.includes("在场隐私政策") && contact(page), true),
+    check("/legal/privacy", page => page.includes("在场隐私政策") && page.includes("薪资区间") && contact(page), true),
     check("/legal/terms", page => page.includes("在场用户协议"), true),
     check("/support", page => page.includes("帮助与内容安全") && contact(page), true),
   ])

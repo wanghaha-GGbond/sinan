@@ -2,13 +2,15 @@ import { useLegalReader } from "../components/LegalReader"
 import { BrandMark } from "../components/BrandMark"
 import { useSafeAreaInsets } from "react-native-safe-area-context"
 import { useCallback, useEffect, useRef, useState } from "react"
-import { ScrollView, StyleSheet, Text, type TextInput, View } from "react-native"
+import { Keyboard, ScrollView, StyleSheet, Text, type TextInput, View } from "react-native"
 import { Link, router, useFocusEffect, useLocalSearchParams } from "expo-router"
 import { themed } from "../components/Appearance"
 import { SolidButton } from "../components/SolidButton"
 import { AppFooter } from "../components/AppShellBits"
 import { SolidCard } from "../components/SolidCard"
 import { SolidInput } from "../components/SolidInput"
+import { PasswordInput, usePasswordVisibility } from "../components/PasswordInput"
+import { feedback } from "../lib/haptics"
 import { ApiError, onExternalSessionChange, register, requestRegistrationCode, registrationConfig, type RegistrationConfig } from "../lib/api"
 import { authReturnParams, getSafeAppPath } from "../lib/navigation"
 
@@ -42,12 +44,15 @@ export default function RegisterScreen() {
   const saving = useRef<AbortController | null>(null)
   const deadline = useRef(0)
   const [hasCode, setHasCode] = useState(false)
+  const visibility = usePasswordVisibility()
+  const { conceal } = visibility
   useFocusEffect(useCallback(() => {
     let live = true
     setConfig(undefined)
     setCooldown(secondsLeft(limitedUntil))
     registrationConfig().then(value => { if (live) setConfig(value) }).catch(() => { if (live) setConfig(null) })
     function clearForm() {
+      conceal()
       revision.current++
       deadline.current = 0
       sendingNow.current = false
@@ -74,7 +79,7 @@ export default function RegisterScreen() {
       stop()
       clearForm()
     }
-  }, [retry]))
+  }, [retry, conceal]))
 
   const [sending, setSending] = useState(false)
   const [cooldown, setCooldown] = useState(0)
@@ -94,6 +99,7 @@ export default function RegisterScreen() {
   }, [waiting])
 
   function changeRecipient() {
+    conceal()
     revision.current++
     sendingNow.current = false
     deadline.current = 0
@@ -161,6 +167,7 @@ export default function RegisterScreen() {
 
   async function sendCode() {
     if (sendingNow.current || saving.current || cooldown || !config?.emailDeliveryAvailable) return
+    conceal()
     if (Date.now() < limitedUntil) { setCooldown(secondsLeft(limitedUntil)); return }
     if (!validate("email") || !validate("invite")) return
     const current = ++revision.current
@@ -171,6 +178,7 @@ export default function RegisterScreen() {
     try {
       const result = await requestRegistrationCode(email.trim().toLowerCase(), config.inviteRequired ? inviteCode.trim().toUpperCase() : undefined)
       if (revision.current !== current) return
+      feedback("success")
       deadline.current = Date.now() + result.retryAfter * 1000
       setCooldown(secondsLeft(Math.max(deadline.current, limitedUntil)))
       setVerificationCode("")
@@ -181,7 +189,10 @@ export default function RegisterScreen() {
         limitedUntil = Math.max(limitedUntil, Date.now() + (cause.retryAfter ?? 60) * 1000)
         setCooldown(secondsLeft(Math.max(limitedUntil, deadline.current)))
       }
-      if (revision.current === current) serverError(cause, "code")
+      if (revision.current === current) {
+        feedback("error")
+        serverError(cause, "code")
+      }
     } finally {
       if (revision.current === current) {
         sendingNow.current = false
@@ -192,8 +203,9 @@ export default function RegisterScreen() {
 
   async function submit() {
     if (saving.current || sendingNow.current || !canRegister) return
+    conceal()
     if (!validate("email") || !validate("invite") || !validate("code") || !validate("password") || !validate("confirm")) return
-    inputs.current.confirm?.blur()
+    Keyboard.dismiss()
     const current = ++revision.current
     const controller = new AbortController()
     saving.current = controller
@@ -207,9 +219,15 @@ export default function RegisterScreen() {
         password,
         inviteCode: config?.inviteRequired ? inviteCode.trim().toUpperCase() : undefined,
       }, controller.signal)
-      if (revision.current === current) router.replace(nextPath as never)
+      if (revision.current === current) {
+        feedback("success")
+        router.replace(nextPath as never)
+      }
     } catch (cause) {
-      if (revision.current === current) serverError(cause, "form")
+      if (revision.current === current) {
+        feedback("error")
+        serverError(cause, "form")
+      }
     } finally {
       if (revision.current === current) {
         saving.current = null
@@ -221,7 +239,8 @@ export default function RegisterScreen() {
   function fieldProps(field: InputName, next?: InputName) {
     return {
       ref: (node: TextInput | null) => { inputs.current[field] = node },
-      style: S.input, editable: !submitting, autoCorrect: false,
+      style: S.input, editable: !submitting, autoCorrect: false, spellCheck: false,
+      onFocus: conceal,
       returnKeyType: next ? "next" as const : "go" as const,
       // Web schedules its default blur after the validation callback. Only
       // dismiss on a valid submission so the first error keeps focus.
@@ -272,34 +291,34 @@ export default function RegisterScreen() {
                 if (next !== inviteCode) changeRecipient()
                 setInviteCode(next)
               }}
-              placeholder="8 位邀请码" autoCapitalize="characters" maxLength={32} />
+              placeholder="8 位邀请码" autoComplete="off" autoCapitalize="characters" maxLength={32} />
           </Field>}
           <Field label="邮箱验证码" error={problem("code")}>
             <SolidInput {...fieldProps("code", "password")} accessibilityLabel="邮箱验证码" editable={!sending && !submitting}
               value={verificationCode} onChangeText={value => { setError(undefined); setVerificationCode(compactCode(value)) }}
-              placeholder="6 位数字" keyboardType="number-pad" textContentType="oneTimeCode" autoComplete="one-time-code" maxLength={32} />
+              placeholder="6 位数字" keyboardType="number-pad" inputAccessoryViewButtonLabel="下一步" autoComplete="one-time-code" maxLength={32} />
             {config.emailDeliveryAvailable ? <SolidButton title={sending ? "发送中…" : cooldown ? `${cooldown} 秒后重发` : "获取验证码"}
               variant="secondary" disabled={sending || submitting || cooldown > 0} onPress={() => void sendCode()} /> :
               <Text style={S.switchText}>当前无法发送新邮件。请使用 15 分钟内收到的最新验证码。</Text>}
             {!!notice && !problem("code") && <Text role="status" accessibilityLiveRegion="polite" style={S.switchText}>{notice}</Text>}
           </Field>
           <Field label="密码" error={problem("password")}>
-            <SolidInput {...fieldProps("password", "confirm")} accessibilityLabel="密码" autoComplete="new-password"
-              autoCapitalize="none" spellCheck={false}
-              value={password} onChangeText={value => { setError(undefined); setPassword(value) }} placeholder="至少 8 位字符" secureTextEntry />
+            <PasswordInput {...fieldProps("password", "confirm")} visibility={visibility} accessibilityLabel="密码" autoComplete="new-password"
+              passwordRules="minlength: 8; maxlength: 128;"
+              value={password} onChangeText={value => { setError(undefined); setPassword(value) }} placeholder="至少 8 位字符" />
           </Field>
           <Field label="确认密码" error={problem("confirm")}>
-            <SolidInput {...fieldProps("confirm")} accessibilityLabel="确认密码" autoComplete="new-password"
-              autoCapitalize="none" spellCheck={false}
-              value={confirmPassword} onChangeText={value => { setError(undefined); setConfirmPassword(value) }} placeholder="再次输入密码" secureTextEntry />
+            <PasswordInput {...fieldProps("confirm")} visibility={visibility} accessibilityLabel="确认密码" autoComplete="new-password"
+              passwordRules="minlength: 8; maxlength: 128;"
+              value={confirmPassword} onChangeText={value => { setError(undefined); setConfirmPassword(value) }} placeholder="再次输入密码" />
           </Field>
 
           <View style={S.privacyBox}>
             <Text style={S.privacyText}>
               注册即表示同意
-              <Text accessibilityRole="link" style={S.privacyLink} onPress={() => openPolicy("terms")}>《用户协议》</Text>
+              <Text accessibilityRole="link" style={S.privacyLink} onPress={() => { conceal(); openPolicy("terms") }}>《用户协议》</Text>
               和
-              <Text accessibilityRole="link" style={S.privacyLink} onPress={() => openPolicy("privacy")}>《隐私政策》</Text>
+              <Text accessibilityRole="link" style={S.privacyLink} onPress={() => { conceal(); openPolicy("privacy") }}>《隐私政策》</Text>
               。你的身份信息不会向公司方公开。
             </Text>
           </View>

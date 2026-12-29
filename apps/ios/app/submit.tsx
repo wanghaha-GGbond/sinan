@@ -6,6 +6,7 @@ import { themed, useColors } from "../components/Appearance"
 import { Action, useDirectoryStyles } from "../components/DirectoryUI"
 import { DepartmentPicker } from "../components/CompanySignals"
 import { TabNavigationGuard } from "../lib/tabNavigation"
+import { feedback, pressStyle } from "../lib/haptics"
 import { SolidInput } from "../components/SolidInput"
 import { SolidTopbar } from "../components/SinanPrimitives"
 import { ApiError, getCompany, getSession, onAccountChange, onExternalSessionChange, SessionChangedError, SessionVerificationError, searchCompanies, submitReview, type CompanyListItem } from "../lib/api"
@@ -302,13 +303,16 @@ function ReviewForm({ owner, companyId, initialQuery, active, recheck, leaveRece
         questionnaire: { ...scores, tags: draft.tags, salaryRange: salary.trim() || null },
       }, owner)
       if (!review.id.trim() || review.companyId !== company.id || review.status !== "pending_review") {
+        if (revision === live.current) feedback("warning")
         setError("未能确认这条评价的提交结果。请先在「我的长评价」中核对，避免重复提交。")
         return
       }
+      if (revision === live.current) feedback("success")
       setSent(true)
       setDraft(emptyDraft)
       setChecked([])
     } catch (cause) {
+      if (revision === live.current) feedback(cause instanceof ApiError && cause.status < 500 ? "warning" : "error")
       if (cause instanceof SessionChangedError || cause instanceof SessionVerificationError) {
         setError("本次评价尚未提交，请确认内容后重试。")
         if (live.current === revision) recheck(cause instanceof SessionVerificationError ? "failed" : cause.reason)
@@ -396,7 +400,11 @@ function ReviewForm({ owner, companyId, initialQuery, active, recheck, leaveRece
           <Text style={S.name}>你与这家公司的关系</Text>
           <View style={styles.choices}>
             {(Object.keys(roles) as Role[]).map(item => <Action key={item} label={item} active={role === item}
-              accessibilityState={{ selected: role === item }} onPress={() => update({ role: item })} testID={`submit-relation-${item}`} />)}
+              accessibilityState={{ selected: role === item }} onPress={() => {
+                if (role === item) return
+                update({ role: item })
+                feedback("selection")
+              }} testID={`submit-relation-${item}`} />)}
           </View>
           <Text style={S.name}>岗位（选填）</Text>
           <SolidInput value={jobTitle} onChangeText={value => update({ jobTitle: value })} maxLength={120} style={S.input}
@@ -439,6 +447,7 @@ function ReviewForm({ owner, companyId, initialQuery, active, recheck, leaveRece
           })}
         </View>
         <Text style={S.name}>薪资区间（选填）</Text>
+        <Text style={S.meta}>随评价问卷保存，不在单条评价中展示。请勿在正文中透露具体收入。</Text>
         <SolidInput accessibilityLabel="薪资区间" value={salary} maxLength={120} style={S.input}
           onChangeText={value => update({ salary: value })} placeholder="例如 15k–20k，避免填写精确数额" testID="submit-tags-salary-input" />
       </>}
@@ -470,7 +479,10 @@ function ReviewForm({ owner, companyId, initialQuery, active, recheck, leaveRece
       <View style={[S.row, styles.wrap]}>
         {step > 0 && <Action label="上一步" disabled={busy} onPress={() => go(step - 1)} testID="submit-prev" />}
         <Action wide active label={step === 3 ? busy ? "提交中…" : "提交评价" : "下一步"}
-          disabled={!canContinue || busy || changing} onPress={() => step === 3 ? void send() : go(step + 1)} testID="submit-next" />
+          disabled={!canContinue || busy || changing} onPress={() => {
+            if (step === 3) void send()
+            else { go(step + 1); feedback("light") }
+          }} testID="submit-next" />
       </View>
     </ScrollView>
   </>
@@ -486,8 +498,12 @@ function Numbers({ label, value, prefix, onChange }: {
   const basis = width >= 628 ? "6%" : width >= 368 ? "14%" : "22%"
   return <View style={styles.choices}>
     {Array.from({ length: 11 }, (_, i) => <Pressable key={i} accessibilityRole="button" accessibilityLabel={`${label} ${i} 分`}
-      accessibilityState={{ selected: value === i }} aria-pressed={value === i} style={[styles.number, { flexBasis: basis }, value === i && S.active]}
-      testID={`${prefix}-${i}`} onPress={() => onChange(i)}>
+      accessibilityState={{ selected: value === i }} aria-pressed={value === i}
+      style={({ pressed }) => [styles.number, { flexBasis: basis }, value === i && S.active, pressStyle(pressed, false, 0.95)]}
+      testID={`${prefix}-${i}`} onPress={() => {
+        if (value !== i) feedback("selection")
+        onChange(i)
+      }}>
       <Text style={[S.action, value === i && S.selectedText]}>{i}</Text>
     </Pressable>)}
   </View>

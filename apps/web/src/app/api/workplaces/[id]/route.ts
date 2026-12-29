@@ -2,6 +2,7 @@ import type { NextRequest } from "next/server"
 import { z } from "zod"
 import { maxPhotoChars } from "@sinan/shared"
 import { ForumError } from "@/lib/forum"
+import { matchesFormOwner, ownerChanged } from "@/lib/form-owner"
 import { forumRoute, forumJson, forumUser, readForumJson, limitForumWrite } from "@/lib/server/forum-http"
 import { readRoom, actInRoom, workplaceInput } from "@/lib/server/workplaces"
 
@@ -24,6 +25,7 @@ export function POST(request: NextRequest, context: Context) {
     const user = await forumUser(request)
     const companyId = uuid((await context.params).id)
     const data = await readForumJson(request, workplaceInput, maxPhotoChars + 2048)
+    if (data.action === "block" && !matchesFormOwner(request, user.userId, true)) throw new ForumError(409, ownerChanged)
     await limitForumWrite(request, user.userId, "room:" + data.action, data.action === "apply" ? 5 : 60)
     return forumJson(await actInRoom(companyId, user.userId, data))
   })

@@ -276,7 +276,8 @@ export function ForumDiscussion({ owner, item, login, changed, denied, interrupt
         <Pressable accessibilityRole="button" aria-expanded={open} accessibilityState={{ expanded: open }} onPress={toggle}
           style={({ pressed }) => [S.row, { minHeight: 44, gap: 6, opacity: pressed ? 0.6 : 1 }]}>
           {open ? <ChevronDown size={16} color={colors.orbit} /> : <MessageSquareText size={16} color={colors.muted} />}
-          <Text style={S.meta}>{open ? "收起讨论" : summary.replyCount + " 条回复"}</Text>
+          <Text style={S.meta}>{open ? "收起讨论" : owner && drafts.has(draftKey({ company: item.companyId, post: item.id }))
+            ? "继续写回复" : summary.replyCount + " 条回复"}</Text>
         </Pressable>
         <Pressable accessibilityRole="button" accessibilityLabel={(item.isUseful ? "取消赞同" : "赞同") + "，" + item.usefulCount + " 人"}
           aria-pressed={item.isUseful} accessibilityState={{ selected: item.isUseful }} disabled={voting} onPress={vote}

@@ -5,6 +5,7 @@ import { isWorkStyle, workStyleQuestions, type WorkStyle } from "@sinan/shared"
 import { MyWorkStyle } from "./CompanyCulture"
 import { themed, useColors } from "./Appearance"
 import { Action } from "./DirectoryUI"
+import { feedback, pressStyle } from "../lib/haptics"
 
 type Props = {
   value?: Partial<WorkStyle> | null
@@ -45,7 +46,11 @@ export function WorkStyleStep({ value, existing, skipped, disabled, onChange }: 
           const active = i === current
           return <Pressable key={part.key} disabled={disabled} accessibilityRole="button"
             accessibilityState={{ selected: active, disabled }} accessibilityLabel={`第 ${i + 7} 题，${part.axis}${answer ? "，已答" : ""}`}
-            onPress={() => setStep(i)} style={[S.step, !!answer && S.answered, active && S.current]}>
+            onPress={() => {
+              if (active || disabled) return
+              setStep(i)
+              feedback("selection")
+            }} style={({ pressed }) => [S.step, !!answer && S.answered, active && S.current, pressStyle(pressed, disabled)]}>
             <Text style={[S.stepText, (!!answer || active) && S.active]}>{answer || i + 7}</Text>
             <Text style={[S.stepAxis, (!!answer || active) && S.active]}>{part.axis}</Text>
           </Pressable>
@@ -58,10 +63,13 @@ export function WorkStyleStep({ value, existing, skipped, disabled, onChange }: 
           const selected = value?.[question.key] === option.value
           return <Pressable accessibilityRole="button" disabled={disabled} key={index}
             accessibilityLabel={option.label} accessibilityHint={option.description} accessibilityState={{ selected, disabled }}
-            aria-pressed={selected} style={({ pressed }) => [S.option, selected && S.current, pressed && { opacity: 0.72 }]}
+            aria-pressed={selected} style={({ pressed }) => [S.option, selected && S.current, pressStyle(pressed, disabled)]}
             onPress={() => {
-              const next = { ...value, [question.key]: option.value }
-              onChange(next)
+              if (disabled) return
+              if (!selected) {
+                onChange({ ...value, [question.key]: option.value })
+                feedback("selection")
+              }
               setStep(undefined)
             }}>
             <View style={S.copy}>

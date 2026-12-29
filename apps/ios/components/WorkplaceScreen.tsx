@@ -135,12 +135,13 @@ function History({ owner }: { owner: string }) {
 function Room({ id, owner, name, top }: { id: string; owner: string; name?: string; top: () => void }) {
   const S = useDirectoryStyles(), colors = useColors()
   const [manage, setManage] = useState(false)
+  const [blockTarget, setBlockTarget] = useState<string>()
   const [position, setPosition] = useState("")
   const [reading, setReading] = useState(false)
   const title = position.trim()
   const invalid = !!title && !validPosition(title)
   const input = useRef<TextInput>(null)
-  const { room, busy, error, role, setRole, proof, setProof, text, edit, quote, reply, publish, send, refresh } = useWorkplace(id, owner, api)
+  const { room, busy, error, role, setRole, proof, setProof, text, edit, quote, reply, publish, send, refresh, blockNotice } = useWorkplace(id, owner, api)
   const pass = room?.pass
   const relation = pass && (pass.status === "pending" || pass.status === "verified") ? pass.relationship : role
   useEffect(() => {
@@ -148,6 +149,14 @@ function Room({ id, owner, name, top }: { id: string; owner: string; name?: stri
     setPosition("")
     setReading(false)
   }, [pass?.id, pass?.joined, pass?.status])
+  useEffect(() => { setBlockTarget(undefined) }, [room])
+  function block(messageId: string, blocked: boolean) {
+    if (busy || !pass?.joined) return
+    setBlockTarget(undefined)
+    input.current?.blur()
+    top()
+    send({ action: "block", id: messageId, blocked })
+  }
   return <>
     <View style={[S.card, { gap: 14, borderRadius: 22, padding: 18 }]}>
       <Glass kind={pass?.joined ? "card" : "board"} radius={22} />
@@ -161,6 +170,12 @@ function Room({ id, owner, name, top }: { id: string; owner: string; name?: stri
             <Text style={S.text}>本圈包含现任和前同事。圈内使用匿名身份，发言不会进入公开社区。</Text>
             <Action active label="加入同事圈" disabled={busy} onPress={() => send({ action: "join", passId: pass.id })} />
           </> : <>
+            {blockNotice && <View style={[S.row, { flexWrap: "wrap" }]}>
+              <Text accessibilityLiveRegion="polite" role="status" style={[S.emphasis, { flexGrow: 1, color: colors.orbit }]}>
+                {blockNotice.blocked ? "已屏蔽这位作者" : "已取消屏蔽"}
+              </Text>
+              {blockNotice.blocked && <Action label="撤销屏蔽" disabled={busy} onPress={() => block(blockNotice.id, false)} />}
+            </View>}
             {quote && <View style={S.row}><Text style={[S.meta, { flex: 1 }]} numberOfLines={1}>回复 · {quote.content}</Text><Action label="取消引用" onPress={() => reply()} /></View>}
             <TextInput ref={input} style={[S.input, { position: "relative", zIndex: 1, minHeight: 104, textAlignVertical: "top" }]} multiline placeholderTextColor={colors.muted}
               placeholder="和同事聊聊工作…" accessibilityLabel="圈内讨论" editable={!busy} value={text} onChangeText={edit} maxLength={1500} />
@@ -215,12 +230,19 @@ function Room({ id, owner, name, top }: { id: string; owner: string; name?: stri
           <Text style={S.meta}>{new Date(m.createdAt).toLocaleDateString("zh-CN")}</Text></View>
         {!!m.quote && <Text numberOfLines={2} style={[S.meta, { borderLeftWidth: 2, borderColor: colors.border, paddingLeft: 10 }]}>{m.quote}</Text>}
         <Text style={[S.text, { color: colors.ink }]}>{m.content}</Text>
-        <View style={S.row}>
+        {blockTarget === m.id && !m.mine && m.blockable ? <>
+          <Text style={S.meta}>屏蔽后将隐藏这位作者在同事圈和社区的内容。已写的文字会保留，当前引用会取消。</Text>
+          <View style={[S.row, { justifyContent: "flex-end", flexWrap: "wrap" }]}>
+            <Action label="取消" disabled={busy} onPress={() => setBlockTarget(undefined)} />
+            <Action label="确认屏蔽" active disabled={busy} onPress={() => block(m.id, true)} />
+          </View>
+        </> : <View style={[S.row, { flexWrap: "wrap" }]}>
           <Action label="回复" disabled={busy} onPress={() => { reply(m); top(); input.current?.focus() }} />
           <Action label={m.mine ? "删除" : "举报"} disabled={busy} onPress={() => confirmAction(m.mine ? "删除发言" : "举报发言",
             m.mine ? "删除后不能恢复。" : "举报后这条发言将暂时隐藏，交由审核人员处理。",
             () => send({ action: m.mine ? "delete" : "report", id: m.id }))} />
-        </View>
+          {!m.mine && m.blockable && <Action label="屏蔽作者" disabled={busy} onPress={() => setBlockTarget(m.id)} />}
+        </View>}
       </View>)}
       {!!room.nextCursor && <Action disabled={busy} label="查看更早的讨论" onPress={() => void refresh(room.nextCursor!)} />}
     </>}

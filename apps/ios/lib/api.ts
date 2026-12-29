@@ -869,14 +869,21 @@ export async function readComments(reviewId: string, companyId: string, owner?: 
 
 export async function commentOnReview(reviewId: string, owner: string, input: {
   companyId: string; type: CommentKind; content: string
-}) {
+}, requestId: string) {
   const token = await verifiedToken(owner)
   return inSession(token, () => request(commentsPath(reviewId), {
-    method: "POST", headers: { "X-Sinan-Form-Owner": encodeURIComponent(owner) }, body: JSON.stringify(input),
+    method: "POST", headers: { "X-Sinan-Form-Owner": encodeURIComponent(owner), "Idempotency-Key": requestId },
+    body: JSON.stringify(input),
   }, (data, code): data is { discussion: ReviewComment } => {
-    const row = (data as { discussion?: ReviewComment } | null)?.discussion
-    return code === 201 && !!row && validateComment(row, reviewId, input.companyId) && row.type === input.type && row.isMine &&
-      row.status === "pending_review" && row.content === input.content
+    if (!data || typeof data !== "object" || "error" in data) return false
+    const { discussion: row, replayed } = data as { discussion?: ReviewComment; replayed?: boolean }
+    if (!row || !validateComment(row, reviewId, input.companyId) || row.type !== input.type || !row.isMine || row.blockable) return false
+    if (code === 201) return !replayed && row.status === "pending_review" && row.content === input.content
+    if (code !== 200 || replayed !== true) return false
+    // Replays reflect any moderation since the original POST. A restricted
+    // comment must only render the server-supplied, redacted version.
+    if (row.status === "limited_visible") return !!row.content?.trim()
+    return ["pending_review", "visible", "rejected"].includes(row.status) && row.content === input.content
   }, token))
 }
 

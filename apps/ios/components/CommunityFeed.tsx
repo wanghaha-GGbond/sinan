@@ -1,5 +1,5 @@
 import { useCallback, useContext, useEffect, useRef, useState } from "react"
-import { ActivityIndicator, Platform, Pressable, RefreshControl, ScrollView, Text, View, useWindowDimensions } from "react-native"
+import { ActivityIndicator, Keyboard, Platform, Pressable, RefreshControl, ScrollView, Text, View, useWindowDimensions } from "react-native"
 import { router, useFocusEffect, useScrollToTop, type Href } from "expo-router"
 import { comparisonStarter, type ComparisonKey } from "@sinan/shared/company-comparison"
 import { createHistoryReturn } from "../lib/historyReturn"
@@ -615,6 +615,7 @@ export function CommunityFeed({ category, companyId, name, initialView, compose,
   function composePost() {
     if (!companyId) { beforeOpen(); return router.push({ pathname: "/search", params: { intent: "post" } }) }
     if (!user) return login(true)
+    if (writing) Keyboard.dismiss()
     setOutcome(undefined)
     setWriting(v => !v)
   }
@@ -736,6 +737,7 @@ export function CommunityFeed({ category, companyId, name, initialView, compose,
       }
     }}
       contentContainerStyle={[S.body, { gap: 10 }, home && !following && { gap: 0, paddingTop: 0 }]} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets
+      keyboardDismissMode={Platform.OS === "ios" ? "interactive" : "none"}
       refreshControl={<RefreshControl refreshing={busy && !posts.length} tintColor={colors.muted} onRefresh={refreshFeed} />}>
       {notice && <View style={[S.panel, { marginVertical: 6, paddingVertical: 6 }]}>
         <View style={[S.row, { flexWrap: "wrap" }]}>
@@ -754,7 +756,7 @@ export function CommunityFeed({ category, companyId, name, initialView, compose,
           <Text style={[S.name, { flexShrink: 1 }]}>公司社区</Text>
           <View style={S.row}>
             {!checking && <FollowButton key={user} id={companyId} owner={user} login={signIn} denied={denyPrivate} />}
-            <Action accent disabled={checking} label={writing && user ? "收起" : !user && compose ? "登录后发帖" : "＋ 发帖"} onPress={composePost} />
+            <Action accent disabled={checking} label={writing && user ? "收起" : !user && compose ? "登录后发帖" : user && drafts.has(draftKey({ company: companyId })) ? "继续发帖" : "＋ 发帖"} onPress={composePost} />
           </View>
         </View>
         {guestQuestion && <View style={{ gap: 3 }}>

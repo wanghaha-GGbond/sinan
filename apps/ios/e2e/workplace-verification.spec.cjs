@@ -15,12 +15,12 @@ const company = {
 }
 const button = (page, name) => page.getByRole("button", { name, exact: true })
 const pass = { id: "test-pass", name: company.name, companyId: id, joined: false, relationship: "current", status: "verified" }
-const post = { id: "reply-target", mine: false, content: "新人培训需要准备什么？", quote: null, createdAt: company.createdAt }
+const post = { id: "30000000-0000-4000-8000-000000000102", mine: false, blockable: true, content: "新人培训需要准备什么？", quote: null, createdAt: company.createdAt }
 
 // No private materials or external network. Moderation is supplied by this
 // fixture separately from the application, never by a client write.
-async function room(page, initial = null) {
-  const state = { pass: initial, writes: [], errors: [], messages: [] }
+async function room(page, initial = null, messages = []) {
+  const state = { pass: initial, writes: [], errors: [], messages, blocked: false }
   const headers = {
     "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Methods": "GET, POST",
     "Access-Control-Allow-Headers": "authorization, content-type, x-sinan-client, x-sinan-form-owner",
@@ -36,7 +36,10 @@ async function room(page, initial = null) {
     if (method === "GET" && pathname === "/api/companies/" + id) return send({ company })
     if (pathname === "/api/workplaces/" + id) {
       if (request.headers()["x-sinan-form-owner"] !== user.id) state.errors.push("wrong owner")
-      if (method === "GET") return send({ pass: state.pass, messages: state.messages, nextCursor: null })
+      if (method === "GET") {
+        const visible = state.blocked ? state.messages.filter(m => m.mine).map(m => ({ ...m, quote: null })) : state.messages
+        return send({ pass: state.pass, messages: visible, nextCursor: null })
+      }
       if (method === "POST") {
         const body = request.postDataJSON()
         state.writes.push(body)
@@ -45,7 +48,14 @@ async function room(page, initial = null) {
           state.pass.joined = true
           state.messages = [post]
         }
-        if (body.action === "write") state.messages.unshift({ ...post, id: "own", mine: true, content: body.content, quote: post.content })
+        if (body.action === "write") state.messages.unshift({ ...post, id: "own", mine: true, blockable: false, content: body.content, quote: post.content })
+        if (body.action === "block") {
+          if (request.headers().authorization !== "Bearer test-local") state.errors.push("wrong session")
+          if (state.wait) await state.wait
+          if (state.mismatch) return send({ done: "block", id: "wrong-message", blocked: body.blocked })
+          state.blocked = body.blocked
+          return send({ done: "block", id: body.id, blocked: body.blocked })
+        }
         return send({ done: body.action })
       }
     }
@@ -126,5 +136,57 @@ test("a mismatched company membership cannot unlock another employer's room", as
   const state = await room(page, { ...pass, joined: true, companyId: "different" })
   await expect(page.getByRole("alert")).toContainText("无法确认同事圈权限")
   await expect(button(page, "匿名发布")).toHaveCount(0)
+  expect(state.errors).toEqual([])
+})
+
+test("blocking a colleague clears quotes across the feed, protects the typed draft and supports immediate undo", async ({ page }) => {
+  const other = { ...post, id: "30000000-0000-4000-8000-000000000103", content: "培训几点开始？" }
+  const own = { ...post, id: "own", mine: true, blockable: false, content: "手册里有时间表。", quote: post.content }
+  const state = await room(page, { ...pass, joined: true }, [post, other, own])
+  const block = button(page, "屏蔽作者")
+  await expect(block).toHaveCount(2)
+  await expect(button(page, "删除")).toHaveCount(1)
+  await expect(button(page, "举报")).toHaveCount(2)
+  await button(page, "回复").first().tap()
+  const draft = page.getByLabel("圈内讨论", { exact: true })
+  await draft.fill("这是一条未发布的回复")
+  await block.first().tap()
+  await button(page, "取消").tap()
+  expect(state.writes).toEqual([])
+  await block.first().tap()
+  let release
+  state.wait = new Promise(resolve => { release = resolve })
+  try {
+    await button(page, "确认屏蔽").tap()
+    await expect.poll(() => state.writes.length).toBe(1)
+    await expect(block.first()).toBeDisabled()
+    await expect(button(page, "撤销屏蔽")).toHaveCount(0)
+  } finally { release() }
+  await expect(button(page, "撤销屏蔽")).toBeVisible()
+  await expect(page.getByText(post.content, { exact: false })).toHaveCount(0)
+  await expect(page.getByText(other.content)).toHaveCount(0)
+  await expect(button(page, "取消引用")).toHaveCount(0)
+  await expect(page.getByText(own.content)).toBeVisible()
+  await expect(draft).toHaveValue("这是一条未发布的回复")
+  await expect(block).toHaveCount(0)
+  await button(page, "撤销屏蔽").tap()
+  await expect(page.getByText("已取消屏蔽", { exact: true })).toBeVisible()
+  await expect(page.getByText(post.content, { exact: true })).toHaveCount(2)
+  await expect(block).toHaveCount(2)
+  await expect(draft).toHaveValue("这是一条未发布的回复")
+  expect(state.writes).toEqual([true, false].map(blocked => ({ action: "block", id: post.id, blocked })))
+  expect(state.errors).toEqual([])
+})
+
+test("a mismatched block receipt never confirms success or enables undo", async ({ page }) => {
+  const state = await room(page, { ...pass, joined: true }, [post])
+  state.mismatch = true
+  await button(page, "屏蔽作者").tap()
+  await button(page, "确认屏蔽").tap()
+  await expect(page.getByRole("alert")).toContainText("未能确认提交")
+  await expect(button(page, "撤销屏蔽")).toHaveCount(0)
+  await button(page, "刷新同事圈").tap()
+  await expect(page.getByText(post.content)).toBeVisible()
+  expect(state.writes).toHaveLength(1)
   expect(state.errors).toEqual([])
 })

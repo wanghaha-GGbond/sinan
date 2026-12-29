@@ -100,19 +100,26 @@ jobs:
           echo "build_id=$build_id" >> "$GITHUB_OUTPUT"
           echo "Completed EAS build: $build_id" >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Check public API, registration, support and privacy pages before upload
-        if: inputs.submit_to_testflight == true
-        run: npm run release:check-service --workspace=@sinan/ios
+      - name: Verify this IPA's signature, provisioning and release identity
+        working-directory: apps/ios
+        env:
+          RELEASE_SHA: ${{ steps.release.outputs.sha }}
+          RELEASE_VERSION: ${{ steps.release.outputs.version }}
+          BUILD_ID: ${{ steps.eas-build.outputs.build_id }}
+        run: |
+          set -euo pipefail
+          node scripts/verify-ipa.mjs --eas-build < "$RUNNER_TEMP/eas-build.json" | tee -a "$GITHUB_STEP_SUMMARY"
 
-      - name: Upload only this build to TestFlight on explicit request
+      - name: Check live service and upload this verified build only on explicit request
         if: inputs.submit_to_testflight == true
         working-directory: apps/ios
         env:
           EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+          RELEASE_SHA: ${{ steps.release.outputs.sha }}
+          RELEASE_VERSION: ${{ steps.release.outputs.version }}
           BUILD_ID: ${{ steps.eas-build.outputs.build_id }}
         run: |
           set -euo pipefail
           test -n "$BUILD_ID"
-          npx --yes eas-cli@22.5.0 submit \
-            --platform ios --profile production --non-interactive --id "$BUILD_ID"
-          echo "Submitted TestFlight build: $BUILD_ID" >> "$GITHUB_STEP_SUMMARY"
+          node scripts/submit-testflight.mjs "$BUILD_ID"
+          echo "EAS Submit completed for $BUILD_ID. Check Apple processing in App Store Connect." >> "$GITHUB_STEP_SUMMARY"

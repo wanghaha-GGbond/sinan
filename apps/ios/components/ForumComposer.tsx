@@ -3,6 +3,7 @@ import { conversationTopic } from "@sinan/shared/forum-discovery"
 import { PhotoPicker } from "./PhotoPicker"
 import { useEffect, useImperativeHandle, useRef, useState, type RefObject } from "react"
 import { AccessibilityInfo, Keyboard, Platform, Pressable, Text, TextInput, useWindowDimensions, View } from "react-native"
+import { feedback } from "../lib/haptics"
 import { newRequestId } from "../lib/requestId"
 import { Action, useDirectoryStyles } from "./DirectoryUI"
 import { useColors } from "./Appearance"
@@ -147,6 +148,7 @@ export function ForumComposer({ owner, post, company, topic, ask, initialQuote, 
   async function submit() {
     if (lock.current || readingPhoto || hint) return
     lock.current = true
+    Keyboard.dismiss()
     setBusy(true)
     setError("")
     let requestId = draft.requestId
@@ -171,6 +173,7 @@ export function ForumComposer({ owner, post, company, topic, ask, initialQuote, 
       currentDraft.current = empty
       setDraft(empty)
       published(result.status)
+      feedback(result.status === "hidden" || result.status === "rejected" ? "warning" : "success")
     } catch (cause) {
       if (!mounted.current) return
       if (cause instanceof SessionChangedError || cause instanceof SessionVerificationError) {
@@ -179,6 +182,7 @@ export function ForumComposer({ owner, post, company, topic, ask, initialQuote, 
         }
         return
       }
+      feedback("error")
       setError(cause instanceof Error ? cause.message : "未提交，请重试")
     }
     finally { lock.current = false; if (mounted.current) setBusy(false) }

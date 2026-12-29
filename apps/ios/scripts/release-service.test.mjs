@@ -4,12 +4,12 @@ import { inspectService } from "./check-release-service.mjs"
 
 const support = "service@example.test"
 const fixture = {
-  "/api/health/ready": { status: "ready", database: "reachable", configuration: "valid", schema: "compatible", release: "release", authContract: 2, features: { forumAuthorBlocks: true, workplacePosition: true, companyInsights: true, reviewComments: true } },
+  "/api/health/ready": { status: "ready", database: "reachable", configuration: "valid", schema: "compatible", release: "release", authContract: 2, features: { forumAuthorBlocks: true, workplacePosition: true, companyInsights: true, reviewComments: true, reviewCommentIdempotency: true, privateSalaryRange: true, workplaceAuthorBlocks: true } },
   "/api/config/register": { emailVerificationRequired: true, emailDeliveryAvailable: true, inviteRequired: true },
   "/api/auth/me": { user: null },
   "/api/forum/posts": { posts: [] },
   "/api/companies/search?page=1": { companies: [{ id: "1" }] },
-  "/legal/privacy": "在场隐私政策 mailto:" + support,
+  "/legal/privacy": "在场隐私政策 薪资区间 mailto:" + support,
   "/legal/terms": "在场用户协议",
   "/support": "帮助与内容安全 mailto:" + support,
 }
@@ -49,4 +49,14 @@ test("a login shell, unavailable mail, private data and offline help pages canno
 test("the deployed backend must include company insights and workplace position verification for this client", async () => {
   const results = await check({ "/api/health/ready": { ...fixture["/api/health/ready"], features: { forumAuthorBlocks: true } } })
   assert.deepEqual(results.filter(r => r.error).map(r => r.path), ["/api/health/ready"])
+})
+
+test("an older service or policy cannot pass as ready for the current iPhone app", async () => {
+  const ready = fixture["/api/health/ready"]
+  for (const key of ["privateSalaryRange", "reviewCommentIdempotency", "workplaceAuthorBlocks"]) {
+    const results = await check({ "/api/health/ready": { ...ready, features: { ...ready.features, [key]: undefined } } })
+    assert.deepEqual(results.filter(r => r.error).map(r => r.path), ["/api/health/ready"])
+  }
+  const oldPolicy = await check({ "/legal/privacy": "在场隐私政策 mailto:" + support })
+  assert.deepEqual(oldPolicy.filter(r => r.error).map(r => r.path), ["/legal/privacy"])
 })

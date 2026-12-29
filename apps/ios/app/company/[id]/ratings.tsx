@@ -18,6 +18,7 @@ import {
   onAccountChange, onExternalSessionChange, type EmployeeRating, type RatingResult,
 } from "../../../lib/api"
 import { createHistoryReturn } from "../../../lib/historyReturn"
+import { feedback, pressStyle } from "../../../lib/haptics"
 
 const roles = [["current_employee","在职员工"], ["former_employee","前员工"], ["intern","实习生"]] as const
 const empty = { pay_worth: 0, growth: 0, leader: 0, overtime_truth: 0, promise_delivery: 0 }
@@ -60,9 +61,13 @@ function Stars({ label, value, onChange, disabled, overall }: { overall?: boolea
   const colors = useColors()
   return <View style={{ flexDirection: "row", maxWidth: "100%" }}>
     {[1,2,3,4,5].map(n => <Pressable key={n} accessibilityRole="button" accessibilityLabel={label + " " + n + " 星"}
-      disabled={disabled} aria-pressed={value === n} accessibilityState={{ selected: value === n, disabled }} onPress={() => onChange(n)}
-      style={({ pressed }) => ({ width: overall ? 48 : 44, flexShrink: 1, height: 44, justifyContent: "center", alignItems: "center",
-        opacity: pressed ? 0.7 : 1, transform: [{ scale: pressed ? 0.9 : 1 }] })}>
+      disabled={disabled} aria-pressed={value === n} accessibilityState={{ selected: value === n, disabled }} onPress={() => {
+        if (disabled || value === n) return
+        onChange(n)
+        feedback("selection")
+      }}
+      style={({ pressed }) => [{ width: overall ? 48 : 44, flexShrink: 1, height: 44, justifyContent: "center", alignItems: "center" },
+        pressStyle(pressed, disabled, 0.93)]}>
       <Star accessible={false} size={overall ? 28 : 21} strokeWidth={1.6}
         color={n <= value ? colors.gold : colors.muted} fill={n <= value ? colors.gold : "none"} />
     </Pressable>)}
@@ -258,8 +263,10 @@ function Editor({ id, workplace, initialRole, culture }: {
       forget()
       edited.current = false
       setView({ ...view, data: result, stage: "saved", value: { role, stars, scores, workStyle: result.mine?.workStyle ?? undefined } })
+      feedback("success")
     } catch (cause) {
       if (current !== epoch.current) return
+      feedback(cause instanceof ApiError && cause.status < 500 ? "warning" : "error")
       if ((cause instanceof SessionChangedError && cause.reason === "changed") || (cause instanceof ApiError && cause.status === 409)) block("changed")
       else if (cause instanceof SessionVerificationError || (cause instanceof ApiError && cause.status === 401)) {
         remember(view.value, view.account)
@@ -385,8 +392,12 @@ function Editor({ id, workplace, initialRole, culture }: {
           <View ref={anchor("身份")} collapsable={false} style={R.roles}>
             {roles.map(([key, label]) => <Pressable key={key} accessibilityRole="button" disabled={busy}
               aria-pressed={role === key} accessibilityState={{ selected: role === key, disabled: busy }}
-              onPress={() => change({ role: key })}
-              style={({ pressed }) => [R.role, role === key && R.selected, (pressed || busy) && { opacity: 0.65 }]}>
+              onPress={() => {
+                if (role === key || busy) return
+                change({ role: key })
+                feedback("selection")
+              }}
+              style={({ pressed }) => [R.role, role === key && R.selected, pressStyle(pressed, busy)]}>
               <Text style={[R.roleText, role === key && R.selectedText]}>{label}</Text>
             </Pressable>)}
           </View>

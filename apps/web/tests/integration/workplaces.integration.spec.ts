@@ -125,6 +125,53 @@ test("only joined colleagues can post and quote, scope is company specific and r
   expect((await readRoom(a, two)).messages).toEqual([])
 })
 
+test("only joined colleagues may block by visible company message, with anonymous receipts and reversible quote filtering", async () => {
+  const { a, b, one, two, mod, apply } = await setup()
+  const author = await apply(one), reader = await apply(two, true), elsewhere = await apply(two, false, b)
+  for (const id of [author, reader, elsewhere]) await decideWorkplace(mod, { id, decision: "verify" })
+  await actInRoom(a, one, { action: "join", passId: author })
+  for (const content of ["周五开会吗", "下午可以早走吗"]) {
+    await actInRoom(a, one, { action: "write", requestId: randomUUID(), content })
+  }
+  const original = (await readRoom(a, one)).messages[0]
+  const action = { action: "block" as const, id: original.id, blocked: true }
+  expect(original.blockable).toBe(false)
+  await expect(actInRoom(a, one, action)).rejects.toMatchObject({ status: 403 })
+  await expect(actInRoom(a, two, action)).rejects.toMatchObject({ status: 403 })
+  await actInRoom(a, two, { action: "join", passId: reader })
+  await actInRoom(b, two, { action: "join", passId: elsewhere })
+  await expect(actInRoom(b, two, action)).rejects.toMatchObject({ status: 404 })
+  const reply = { action: "write" as const, content: "我也想知道", parentId: original.id, requestId: randomUUID() }
+  await actInRoom(a, two, reply)
+  expect((await readRoom(a, two)).messages.some(m => m.id === original.id && m.blockable)).toBe(true)
+
+  const token = await signToken({ userId: two, role: "user" })
+  const post = (body: object, owner?: string) => POST(new NextRequest("http://localhost/api/workplaces/" + a, {
+    method: "POST", body: JSON.stringify(body),
+    headers: { authorization: "Bearer " + token, ...(owner ? { "X-Sinan-Form-Owner": owner } : {}) },
+  }), { params: Promise.resolve({ id: a }) })
+  expect((await post(action)).status).toBe(409)
+  expect((await post({ ...action, authorId: one }, two)).status).toBe(400)
+  const result = await post(action, two)
+  expect(result.status).toBe(200)
+  expect(result.headers.get("cache-control")).toContain("no-store")
+  expect(await result.json()).toEqual({ done: "block", id: original.id, blocked: true })
+  await actInRoom(a, two, action) // A retried request must not toggle the block.
+  const filtered = await readRoom(a, two)
+  expect(filtered.messages).toMatchObject([{ mine: true, content: reply.content, quote: null }])
+  expect(JSON.stringify(filtered)).not.toContain(one)
+  await expect(actInRoom(a, two, { ...reply, requestId: randomUUID() })).rejects.toMatchObject({ status: 404 })
+  expect((await readRoom(a, one)).messages).toHaveLength(3)
+  expect(await (await post({ ...action, blocked: false }, two)).json()).toEqual({ done: "block", id: original.id, blocked: false })
+  const restored = (await readRoom(a, two)).messages
+  expect(restored).toHaveLength(3)
+  expect(restored.find(m => m.mine)?.quote).toBe(original.content)
+  await actInRoom(a, two, { action: "report", id: original.id })
+  await expect(actInRoom(a, two, action)).rejects.toMatchObject({ status: 404 })
+  await decideWorkplace(mod, { id: reader, decision: "revoke" })
+  await expect(actInRoom(a, two, { ...action, blocked: false })).rejects.toMatchObject({ status: 403 })
+})
+
 test("room history paginates without repeats and expires at 365 days", async () => {
   const { a, one, mod, apply } = await setup()
   const id = await apply(one)

@@ -12,6 +12,7 @@ import { securityRateLimits } from "../../src/db/schema/security-rate-limits"
 import { users } from "../../src/db/schema/users"
 import { formHeaders } from "../../src/lib/form-owner"
 import { signToken } from "../../src/lib/server/auth"
+import { getOrCreateAnonymousProfile } from "../../src/lib/server/anonymous-profile"
 import { GET, POST } from "../../src/app/api/reviews/[reviewId]/discussions/route"
 
 const reviewId = randomUUID(), companyId = randomUUID(), anotherCompany = randomUUID()
@@ -150,4 +151,79 @@ test("reply cursors retain microseconds in both sort modes and reject malformed 
   for (const query of ["?cursor=unusable", "?limit=0", "?limit=1.5", "?sort=bad"]) {
     expect((await read({}, query)).status).toBe(400)
   }
+})
+
+test("simultaneous first comments share one company profile without crossing owners or companies", async () => {
+  const profile = (userId: string, scopeId: string) =>
+    getOrCreateAnonymousProfile({ userId, scope: { scopeType: "company", scopeId } })
+  const concurrent = await Promise.all(Array.from({ length: 5 }, () => profile(member, companyId)))
+  expect(new Set(concurrent.map(item => item.id)).size).toBe(1)
+  expect((await profile(member, anotherCompany)).id).not.toBe(concurrent[0].id)
+  expect((await profile(peer, companyId)).id).not.toBe(concurrent[0].id)
+  expect(await db.select().from(anonymousProfiles).where(eq(anonymousProfiles.userId, member))).toHaveLength(2)
+})
+
+test("comments race on one key, keep author scope and allow independent submissions without a key", async () => {
+  const active = await session(member)
+  const key = randomUUID()
+  const headers = { ...active, "Idempotency-Key": key }
+  for (const value of ["", "not-a-uuid", key + ", " + key]) {
+    expect((await write({ ...active, "Idempotency-Key": value })).status).toBe(400)
+  }
+  const race = await Promise.all([write(headers), write(headers)])
+  expect(race.map(r => r.status).sort()).toEqual([200, 201])
+  const { discussion } = await race.find(r => r.status === 201)!.json()
+  const saved = race.find(r => r.status === 200)!
+  expect(saved.headers.get("cache-control")).toContain("no-store")
+  expect(await saved.json()).toEqual({ discussion, replayed: true })
+  expect(discussion.id).not.toEqual(key)
+  expect(await (await write({ ...active, "Idempotency-Key": key.toUpperCase() },
+    { ...submission, content: "  " + submission.content + " " })).json()).toEqual({ discussion, replayed: true })
+  expect(await db.select().from(replies).where(eq(replies.reviewId, reviewId))).toHaveLength(1)
+  const other = await write({ ...await session(peer), "Idempotency-Key": key })
+  expect(other.status).toBe(201)
+  const otherRow = (await other.json()).discussion
+  expect(otherRow.id).not.toEqual(discussion.id)
+  expect((await write(active)).status).toBe(201)
+  expect((await write(active)).status).toBe(201)
+  expect(await db.select().from(replies).where(eq(replies.reviewId, reviewId))).toHaveLength(4)
+  for (const secret of [...people, key, "authorUserId", "anonymousProfileId", "authorFingerprintHash"]) {
+    expect(JSON.stringify([discussion, otherRow])).not.toContain(secret)
+  }
+})
+
+test("a replay respects moderation and rejects changed, hidden, deleted or unrelated submissions", async () => {
+  const headers = { ...await session(member), "Idempotency-Key": randomUUID() }
+  const initial = await write(headers)
+  expect(initial.status).toBe(201)
+  const { discussion } = await initial.json()
+  const update = (data: Partial<typeof replies.$inferInsert>) =>
+    db.update(replies).set(data).where(eq(replies.id, discussion.id))
+  const conflict = async (data: object = submission) => {
+    const response = await write(headers, data)
+    expect(response.status).toBe(422)
+    expect(await response.json()).toEqual({ error: "原提交已变化，请刷新评论核对。" })
+  }
+  await conflict({ ...submission, type: "supplement" })
+  await conflict({ ...submission, content: "另一个完全不同的问题" })
+  await conflict({ ...submission, tags: ["公开数据"] })
+  await update({ status: "limited_visible", visibleToPublic: true, maskedContent: "已脱敏的提问" })
+  const response = await write(headers)
+  expect(response.status).toBe(200)
+  const masked = await response.json()
+  expect(masked.discussion).toMatchObject({ id: discussion.id, content: "已脱敏的提问", status: "limited_visible" })
+  expect(JSON.stringify(masked)).not.toContain(submission.content)
+  await update({ maskedContent: null })
+  await conflict()
+  await update({ status: "hidden", visibleToPublic: false })
+  await conflict()
+  await update({ status: "pending_review", visibleToAuthor: false })
+  await conflict()
+  await update({ visibleToAuthor: true, authorUserId: peer })
+  await conflict()
+  await update({ authorUserId: member, companyId: anotherCompany })
+  await conflict()
+  await update({ companyId, deletedAt: new Date() })
+  await conflict()
+  expect(await db.select().from(replies).where(eq(replies.reviewId, reviewId))).toHaveLength(1)
 })

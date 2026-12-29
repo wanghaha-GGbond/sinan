@@ -1,13 +1,15 @@
 import { BrandMark } from "../components/BrandMark"
 import { useSafeAreaInsets } from "react-native-safe-area-context"
 import { useCallback, useEffect, useRef, useState } from "react"
-import { ScrollView, StyleSheet, Text, type TextInput, View } from "react-native"
+import { Keyboard, ScrollView, StyleSheet, Text, type TextInput, View } from "react-native"
 import { Link, router, useFocusEffect, useLocalSearchParams } from "expo-router"
 import { themed } from "../components/Appearance"
 import { SolidButton } from "../components/SolidButton"
 import { AppFooter } from "../components/AppShellBits"
 import { SolidCard } from "../components/SolidCard"
 import { SolidInput } from "../components/SolidInput"
+import { PasswordInput, usePasswordVisibility } from "../components/PasswordInput"
+import { feedback } from "../lib/haptics"
 import { ApiError, login, onExternalSessionChange, requestPasswordReset } from "../lib/api"
 import { authReturnParams, getSafeAppPath } from "../lib/navigation"
 
@@ -41,6 +43,7 @@ function Recovery({ email, setEmail, back }: { email: string; setEmail: (email: 
   const [error, setError] = useState("")
   const [notice, setNotice] = useState("")
   const sending = useRef(false)
+  const address = useRef<TextInput>(null)
   const deadline = useRef(recoveryLimitedUntil)
   const [cooldown, setCooldown] = useState(() => secondsLeft(deadline.current))
   const waiting = cooldown > 0
@@ -59,7 +62,11 @@ function Recovery({ email, setEmail, back }: { email: string; setEmail: (email: 
     if (sending.current || waiting) return
     if (Date.now() < recoveryLimitedUntil) return waitUntil(recoveryLimitedUntil)
     setError("")
-    if (!EMAIL_RE.test(email.trim())) return setError("请输入有效邮箱")
+    if (!EMAIL_RE.test(email.trim())) {
+      address.current?.focus()
+      return setError("请输入有效邮箱")
+    }
+    Keyboard.dismiss()
     sending.current = true
     setBusy(true)
     setNotice("")
@@ -83,11 +90,12 @@ function Recovery({ email, setEmail, back }: { email: string; setEmail: (email: 
   }
 
   return <SolidCard variant="elevated" style={S.card}>
-    <Text style={S.title}>找回密码</Text>
+    <Text accessibilityRole="header" style={S.title}>找回密码</Text>
     <View style={S.form}>
       <Text style={S.subtitle}>输入注册邮箱，通过邮件中的链接设置新密码，再返回这里登录。</Text>
       <Field label="注册邮箱">
-        <SolidInput accessibilityLabel="注册邮箱" editable={!busy} value={email} maxLength={254} keyboardType="email-address"
+        <SolidInput ref={address} style={S.input} accessibilityLabel="注册邮箱" editable={!busy} value={email} maxLength={254} keyboardType="email-address"
+          blurOnSubmit={false} spellCheck={false} aria-invalid={error === "请输入有效邮箱"}
           autoCapitalize="none" autoCorrect={false} autoComplete="email" placeholder="name@example.com"
           onChangeText={value => {
             if (normalizedEmail(value) !== normalizedEmail(email)) {
@@ -119,6 +127,8 @@ export default function LoginScreen() {
   const [email, setEmail] = useState("")
   const [phone, setPhone] = useState("")
   const [password, setPassword] = useState("")
+  const visibility = usePasswordVisibility()
+  const { conceal } = visibility
   const [error, setError] = useState("")
   const [submitting, setSubmitting] = useState(false)
   const [recovering, setRecovering] = useState(false)
@@ -129,13 +139,14 @@ export default function LoginScreen() {
   const clear = useCallback(() => {
     attempt.current?.abort()
     attempt.current = null
+    conceal()
     setSubmitting(false)
     setPassword("")
     setError("")
     setEmail("")
     setPhone("")
     setRecovering(false)
-  }, [])
+  }, [conceal])
 
   useFocusEffect(useCallback(() => {
     const stop = onExternalSessionChange(() => {
@@ -147,6 +158,8 @@ export default function LoginScreen() {
 
   function switchMode(next: "email" | "phone") {
     if (submitting || next === mode) return
+    feedback("selection")
+    conceal()
     setPassword("")
     setError("")
     setMode(next)
@@ -167,13 +180,16 @@ export default function LoginScreen() {
   }
 
   async function submit() {
-    if (attempt.current || !validAccount()) return
+    if (attempt.current) return
+    conceal()
+    if (!validAccount()) return
     setError("")
     if (password.length < 8 || password.length > 4096) {
       setError(password.length < 8 ? "密码至少 8 位字符" : "密码长度超过登录限制，请重新输入")
       passwordInput.current?.focus()
       return
     }
+    Keyboard.dismiss()
     const controller = new AbortController()
     attempt.current = controller
     setSubmitting(true)
@@ -182,9 +198,13 @@ export default function LoginScreen() {
         ...(mode === "email" ? { email: email.trim().toLowerCase() } : { phone: phoneNumber(phone) }),
         password,
       }, controller.signal)
-      if (!controller.signal.aborted) router.replace(nextPath as never)
+      if (!controller.signal.aborted) {
+        feedback("success")
+        router.replace(nextPath as never)
+      }
     } catch (cause) {
       if (controller.signal.aborted) return
+      feedback("error")
       if (cause instanceof ApiError && cause.status === 429 && cause.retryAfter) {
         return setError(`登录尝试过于频繁，请在 ${cause.retryAfter} 秒后重试。`)
       }
@@ -211,7 +231,7 @@ export default function LoginScreen() {
           <View style={S.brandMark}>
             <BrandMark size={42} />
           </View>
-          <Text style={S.title}>登录在场</Text>
+          <Text accessibilityRole="header" style={S.title}>登录在场</Text>
           <Text style={S.subtitle}>{loginHint(nextPath)}</Text>
         </View>
 
@@ -226,7 +246,8 @@ export default function LoginScreen() {
           <Field label={mode === "email" ? "邮箱" : "手机号"}>
             <SolidInput key={mode} ref={accountInput} style={S.input} editable={!submitting}
               accessibilityLabel={mode === "email" ? "邮箱" : "手机号"} value={mode === "email" ? email : phone}
-              onChangeText={value => {
+              onFocus={conceal} onChangeText={value => {
+                conceal()
                 setError("")
                 if (mode === "email") {
                   if (email && normalizedEmail(email) !== normalizedEmail(value)) setPassword("")
@@ -238,20 +259,20 @@ export default function LoginScreen() {
               }}
               placeholder={mode === "email" ? "name@example.com" : "13800138000"}
               keyboardType={mode === "email" ? "email-address" : "phone-pad"}
-              autoComplete={mode === "email" ? "email" : "tel"} autoCapitalize="none" autoCorrect={false}
+              autoComplete="username" autoCapitalize="none" autoCorrect={false} spellCheck={false}
+              inputAccessoryViewButtonLabel={mode === "phone" ? "下一步" : undefined}
               maxLength={mode === "email" ? 254 : 32} returnKeyType="next" blurOnSubmit={false}
               onSubmitEditing={() => { if (validAccount()) passwordInput.current?.focus() }} />
           </Field>
 
           <Field label="密码">
-            <SolidInput ref={passwordInput} accessibilityLabel="密码" style={S.input} editable={!submitting}
-              autoCapitalize="none" autoCorrect={false} spellCheck={false}
+            <PasswordInput visibility={visibility} ref={passwordInput} accessibilityLabel="密码" style={S.input} editable={!submitting}
               value={password} onChangeText={value => { setPassword(value); setError("") }}
-              placeholder="至少 8 位字符" secureTextEntry autoComplete="current-password" returnKeyType="go" onSubmitEditing={submit} />
+              placeholder="至少 8 位字符" autoComplete="current-password" returnKeyType="go" onSubmitEditing={submit} />
           </Field>
 
           {error ? (
-            <View style={S.errorBox} accessibilityRole="alert">
+            <View style={S.errorBox} accessibilityRole="alert" accessibilityLiveRegion="assertive">
               <Text style={S.errorText}>{error}</Text>
             </View>
           ) : null}
@@ -261,7 +282,7 @@ export default function LoginScreen() {
 
         <View style={S.switchLine}>
           <SolidButton title="忘记密码？" size="sm" variant="ghost" disabled={submitting}
-            onPress={() => { setPassword(""); setError(""); setRecovering(true) }} />
+            onPress={() => { conceal(); setPassword(""); setError(""); setRecovering(true) }} />
           <Link replace href={{ pathname: "/register", params: authReturnParams(nextPath) }} asChild>
             <SolidButton title="注册" variant="ghost" size="sm" disabled={submitting} />
           </Link>

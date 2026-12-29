@@ -65,3 +65,16 @@ test("Expo MCP schemas retain typed parameters, strict keys and SDK serializatio
   assert.equal(json.properties.enabled.type, "boolean")
   assert.ok(json.required.includes("command"))
 })
+
+test("Expo's CLI and fingerprint scanner both support brace patterns in the secured file matchers", async () => {
+  const fromScanner = createRequire(require.resolve("@expo/fingerprint"))
+  const { Minimatch } = fromScanner("minimatch")
+  const pattern = new Minimatch("app/**/*.{ts,tsx}", { dot: true })
+  assert.equal(pattern.match("app/.settings/page.tsx"), true)
+  assert.equal(pattern.match("app/page.js"), false)
+  for (const resolver of [cliRequire, fromScanner]) {
+    const { glob } = resolver("glob")
+    const files = await glob("{app,eas}.json", { cwd: path.dirname(require.resolve("../package.json")) })
+    assert.deepEqual(files.sort(), ["app.json", "eas.json"])
+  }
+})

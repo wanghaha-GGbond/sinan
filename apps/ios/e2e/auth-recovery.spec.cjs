@@ -152,3 +152,76 @@ test("a delayed account read cannot restore a stale profile after local credenti
   await expect(page.getByText(user.displayName)).toBeVisible()
   expect(errors).toEqual([])
 })
+
+test("login keeps invalid input focused and conceals a revealed password while awaiting a receipt", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 335 })
+  let release
+  const pending = new Promise(resolve => { release = resolve })
+  const writes = []
+  const errors = await setup(page, {
+    "POST /api/auth/login": req => { writes.push(req.postDataJSON()); return pending },
+  })
+  await page.goto("/login?next=%2Fsupport")
+  const email = field(page, "邮箱"), secret = field(page, "密码")
+  const reveal = button(page, "显示密码")
+  await expect(email).toHaveAttribute("autocomplete", "username")
+  await expect(secret).toHaveAttribute("autocomplete", "current-password")
+  await expect(reveal).toBeDisabled()
+  await email.fill("viewer@example.test")
+  await secret.fill("short")
+  await secret.press("Enter")
+  await expect(page.getByRole("alert")).toContainText("密码至少")
+  await expect(secret).toBeFocused()
+  await secret.fill(password)
+  await reveal.tap()
+  await expect(secret).toHaveJSProperty("type", "text")
+  await expect(secret).toHaveValue(password)
+  await button(page, "登录").tap()
+  await expect(button(page, "登录中...")).toBeDisabled()
+  await expect(secret).toHaveJSProperty("type", "password")
+  await expect(reveal).toBeDisabled()
+  await expect(button(page, "手机")).toBeDisabled()
+  await expect.poll(() => writes.length).toBe(1)
+  release({ status: 401, json: { error: "账号或密码有误" } })
+  await expect(page.getByRole("alert")).toContainText("账号或密码有误")
+  await expect(secret).toHaveJSProperty("type", "password")
+  await expect(secret).toHaveValue(password)
+  await expect(reveal).toBeEnabled()
+  await reveal.tap()
+  await button(page, "手机").tap()
+  await expect(secret).toHaveJSProperty("type", "password")
+  await expect(secret).toHaveValue("")
+  await secret.fill(password)
+  await expect(secret).toHaveJSProperty("type", "password")
+  expect(writes).toEqual([{ email: "viewer@example.test", password }])
+  expect(errors).toEqual([])
+})
+
+test("registration reveals one password at a time and hides both on app switch", async ({ page }) => {
+  const errors = await setup(page, {
+    "GET /api/config/register": () => ({ json: { inviteRequired: true, emailDeliveryAvailable: true } }),
+  })
+  await page.goto("/register")
+  const secret = field(page, "密码"), confirmation = field(page, "确认密码")
+  await expect(field(page, "邀请码")).toHaveAttribute("autocomplete", "off")
+  await expect(field(page, "邮箱验证码")).toHaveAttribute("autocomplete", "one-time-code")
+  for (const input of [secret, confirmation]) {
+    await expect(input).toHaveAttribute("autocomplete", "new-password")
+    await input.fill(password)
+    await expect(input).toHaveJSProperty("type", "password")
+  }
+  await button(page, "显示密码").tap()
+  await expect(secret).toHaveJSProperty("type", "text")
+  await button(page, "显示确认密码").tap()
+  await expect(secret).toHaveJSProperty("type", "password")
+  await expect(confirmation).toHaveJSProperty("type", "text")
+  for (const value of ["hidden", "visible"]) {
+    await page.evaluate(value => {
+      Object.defineProperty(document, "visibilityState", { configurable: true, value })
+      document.dispatchEvent(new Event("visibilitychange"))
+    }, value)
+    await expect(confirmation).toHaveJSProperty("type", "password")
+    await expect(confirmation).toHaveValue(password)
+  }
+  expect(errors).toEqual([])
+})

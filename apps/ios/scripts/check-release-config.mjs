@@ -32,7 +32,7 @@ function checkPrivacy(expo, errors) {
     }
   }
   const data = manifest?.NSPrivacyCollectedDataTypes ?? []
-  for (const category of ["EmailAddress", "PhoneNumber", "UserID", "DeviceID", "ProductInteraction", "PhotosorVideos", "OtherUserContent", "CoarseLocation"]) {
+  for (const category of ["EmailAddress", "PhoneNumber", "UserID", "DeviceID", "ProductInteraction", "PhotosorVideos", "OtherUserContent", "OtherFinancialInfo", "CoarseLocation"]) {
     if (!data.some(item => item.NSPrivacyCollectedDataType === "NSPrivacyCollectedDataType" + category &&
       item.NSPrivacyCollectedDataTypeLinked === true &&
       item.NSPrivacyCollectedDataTypePurposes?.includes("NSPrivacyCollectedDataTypePurposeAppFunctionality"))) {
@@ -78,11 +78,12 @@ export function checkRelease({ expo, eas, version, icon }, env, ci = false) {
   check(!expo.experiments?.baseUrl, "app.json: remove the web preview baseUrl from the release config")
   checkPrivacy(expo, errors)
 
-  check(eas.cli?.appVersionSource === "local" && production.autoIncrement === true,
-    "eas.json: the local version source and production autoIncrement are required")
   const iosProfile = { ...production, ...production.ios }
+  check(eas.cli?.appVersionSource === "local" && [true, "buildNumber"].includes(iosProfile.autoIncrement),
+    "eas.json: production iOS must increment the local build number")
   check(iosProfile.environment === "production" && iosProfile.distribution === "store" &&
-    !iosProfile.simulator && !iosProfile.developmentClient, "eas.json: production must be an iOS store build")
+    !iosProfile.simulator && !iosProfile.developmentClient && !iosProfile.withoutCredentials &&
+    iosProfile.buildConfiguration !== "Debug", "eas.json: production must be a signed iOS store build")
   check(preview.environment === "preview" && preview.distribution === "internal",
     "eas.json: preview must use the internal preview environment")
   for (const [profile, expected] of [[preview, previewOrigin], [production, productionOrigin]]) {
@@ -110,7 +111,13 @@ export function checkRelease({ expo, eas, version, icon }, env, ci = false) {
     "EXPO_PUBLIC_SUPPORT_EMAIL must be a public support mailbox")
 
   const projectId = expo.extra?.eas?.projectId
-  const ascAppId = eas.submit?.production?.ios?.ascAppId
+  const submission = eas.submit?.production?.ios
+  const ascAppId = submission?.ascAppId
+  check(submission?.bundleIdentifier === undefined || submission.bundleIdentifier === ios.bundleIdentifier,
+    "eas.json: submit.production.ios.bundleIdentifier must match app.json")
+  check(!submission?.appleTeamId || !ios.appleTeamId || submission.appleTeamId === ios.appleTeamId,
+    "eas.json: submit.production.ios.appleTeamId conflicts with app.json")
+  check(!submission?.groups?.length, "eas.json: submit.production.ios.groups would distribute this build to testers")
   if (ci && !projectId) warnings.push("production still requires expo.extra.eas.projectId")
   else check(isUUID(projectId), "app.json: link expo.extra.eas.projectId with eas init in apps/ios")
   if (ci && !ascAppId) warnings.push("production still requires submit.production.ios.ascAppId")

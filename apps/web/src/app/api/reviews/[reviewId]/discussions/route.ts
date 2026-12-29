@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto"
 import { NextRequest, NextResponse } from "next/server"
 import { and, desc, eq, getTableColumns, inArray, isNull, notExists, or, sql } from "drizzle-orm"
 import { z } from "zod"
@@ -119,6 +120,16 @@ export async function GET(request: NextRequest, { params }: Context) {
   }
 }
 
+// RFC 9562 UUIDv8. Same author and key use the same primary key even if
+// requests race. The client key and the author's id are never public fields.
+function submissionId(userId: string, key: string) {
+  const bytes = createHash("sha256").update("sinan:review-discussion:v1:" + userId + ":" + key.toLowerCase()).digest()
+  bytes[6] = (bytes[6] & 0x0f) | 0x80
+  bytes[8] = (bytes[8] & 0x3f) | 0x80
+  const hex = bytes.subarray(0, 16).toString("hex")
+  return [hex.slice(0, 8), hex.slice(8, 12), hex.slice(12, 16), hex.slice(16, 20), hex.slice(20)].join("-")
+}
+
 export async function POST(request: NextRequest, { params }: Context) {
   const { reviewId } = await params
   if (!z.uuid().safeParse(reviewId).success) return json({ error: "评价编号无效" }, 400)
@@ -127,6 +138,9 @@ export async function POST(request: NextRequest, { params }: Context) {
     if (user instanceof Response) return user
     if (!user) return json({ error: "请先登录。" }, 401)
 
+    const key = request.headers.get("idempotency-key")
+    if (key !== null && !z.uuid().safeParse(key).success) return json({ error: "评论提交编号无效" }, 400)
+    const id = key ? submissionId(user.userId, key) : undefined
     if (Number(request.headers.get("content-length")) > 32 * 1024) return json({ error: "补充内容请求过大" }, 413)
     const parsed = discussionSubmissionSchema.safeParse(await request.json().catch(() => null))
     if (!parsed.success) return json({ error: "请检查评论类型和内容，正文需为 5 至 300 字。" }, 400)
@@ -135,26 +149,47 @@ export async function POST(request: NextRequest, { params }: Context) {
       return json({ error: "请移除个人信息和攻击性内容。" }, 400)
     }
 
+    const { db } = await import("@/db/client")
+    const review = await readableReview(db, reviewId, user.userId)
+    if (!review) return json({ error: "评价暂不可用" }, 404)
+    if (review.companyId !== companyId) return json({ error: "公司与评价不匹配" }, 400)
+
+    // A conflict may mean an edited request or a removed/hidden comment.
+    // Never resurrect such a row or expose why that private receipt is unavailable.
+    const conflict = () => json({ error: "原提交已变化，请刷新评论核对。" }, 422)
+    const replay = async (target: string) => {
+      const [row] = await db.select().from(replies).where(eq(replies.id, target)).limit(1)
+      if (!row) return
+      const readable = row.visibleToPublic
+        ? row.status === "visible" || (row.status === "limited_visible" && !!row.maskedContent?.trim())
+        : row.status === "pending_review" || row.status === "rejected"
+      if (row.authorUserId !== user.userId || row.deletedAt || !row.visibleToAuthor || !readable ||
+          row.reviewId !== reviewId || row.companyId !== companyId || row.type !== type || row.content !== content ||
+          row.source !== "api" || JSON.stringify(row.tags ?? []) !== JSON.stringify(tags ?? [])) return conflict()
+      return json({ discussion: view(row, user.userId), replayed: true })
+    }
+    if (id) {
+      const existing = await replay(id)
+      if (existing) return existing
+    }
+
     const rateLimit = await checkPersistentRateLimit(
       `review-discussion-submit:user:${user.userId}:${getRateLimitKey(request, "/api/reviews/:reviewId/discussions")}`,
       { maxRequests: 10, windowSeconds: 60 * 60 },
     )
     if (!rateLimit.allowed) return json({ error: "补充内容提交过于频繁，请稍后再试", retryAfter: rateLimit.retryAfter }, 429)
 
-    const { db } = await import("@/db/client")
-    const review = await readableReview(db, reviewId, user.userId)
-    if (!review) return json({ error: "评价暂不可用" }, 404)
-    if (review.companyId !== companyId) return json({ error: "公司与评价不匹配" }, 400)
-
     const profile = await getOrCreateAnonymousProfile({
       userId: user.userId, scope: { scopeType: "company", scopeId: companyId },
     }).catch(() => null)
     const [row] = await db.insert(replies).values({
-      reviewId, companyId, type, authorUserId: user.userId,
+      id, reviewId, companyId, type, authorUserId: user.userId,
       anonymousProfileId: profile?.id ?? null, authorRole: "anonymous", authorLabel: "匿名评价者",
       content, tags, status: "pending_review", source: "api",
       visibleToAuthor: true, visibleToPublic: false, participatesInRanking: false,
-    }).returning()
+    }).onConflictDoNothing({ target: replies.id }).returning()
+    // The concurrent winner may only have committed while INSERT waited.
+    if (!row) return (id && await replay(id)) || conflict()
 
     return json({ discussion: view(row, user.userId), message: "内容已提交，等待审核" }, 201)
   } catch {

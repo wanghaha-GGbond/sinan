@@ -15,6 +15,28 @@ const member = { id: "member", displayName: "测试成员", role: "user", trustL
 const empty = { posts: [], nextCursor: null }
 const period = { label: "本月", leaders: [] }
 
+test("profile haptics preference survives reload and supports a keyboard without vibrating on web", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 })
+  await page.addInitScript(() => {
+    navigator.vibrate = () => { throw new Error("unexpected browser vibration") }
+  })
+  const errors = await phone(page)
+  await page.goto("/me")
+  const toggle = page.getByRole("switch", { name: "触感反馈", exact: true })
+  await expect(toggle).toBeChecked()
+  await toggle.tap()
+  await expect(toggle).not.toBeChecked()
+  await expect.poll(() => page.evaluate(() => localStorage.getItem("sinan.app.haptics"))).toBe("false")
+  await page.reload()
+  await expect(toggle).toBeVisible()
+  await expect(toggle).not.toBeChecked()
+  await toggle.press("Space")
+  await expect(toggle).toBeChecked()
+  await expect.poll(() => page.evaluate(() => localStorage.getItem("sinan.app.haptics"))).toBe("true")
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320)
+  expect(errors).toEqual([])
+})
+
 // Serve the Expo export in memory and intercept every request, including writes.
 // This suite never uses the configured deployment, credentials or a real mailbox.
 async function phone(page, respond = () => undefined) {
@@ -23,7 +45,7 @@ async function phone(page, respond = () => undefined) {
   let user = null
   const headers = {
     "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Methods": "GET, PUT, POST, PATCH, DELETE",
-    "Access-Control-Allow-Headers": "authorization, content-type, x-sinan-client, x-sinan-fingerprint, x-sinan-form-owner",
+    "Access-Control-Allow-Headers": "authorization, content-type, x-sinan-client, x-sinan-fingerprint, x-sinan-form-owner, idempotency-key",
   }
   await page.route("**/*", async route => {
     const request = route.request()
