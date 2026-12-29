@@ -1,0 +1,42 @@
+{
+  "$schema": "https://json.schemastore.org/eas.json",
+  "cli": {
+    "version": ">= 16.0.0",
+    "appVersionSource": "local"
+  },
+  "build": {
+    "simulator": {
+      "environment": "development",
+      "ios": {
+        "simulator": true
+      },
+      "env": {
+        "EXPO_PUBLIC_API_URL": "http://127.0.0.1:3000"
+      }
+    },
+    "preview": {
+      "environment": "preview",
+      "distribution": "internal",
+      "env": {
+        "EXPO_PUBLIC_API_URL": "https://staging.sinanapp.cn",
+        "EXPO_PUBLIC_LAUNCH_SCOPE_ONLY": "true"
+      }
+    },
+    "production": {
+      "environment": "production",
+      "distribution": "store",
+      "autoIncrement": true,
+      "env": {
+        "EXPO_PUBLIC_API_URL": "https://sinanapp.cn",
+        "EXPO_NO_DOTENV": "1",
+        "EXPO_PUBLIC_DEMO_RATINGS": "false",
+        "EXPO_PUBLIC_LAUNCH_SCOPE_ONLY": "true"
+      }
+    }
+  },
+  "submit": {
+    "production": {
+      "ios": {}
+    }
+  }
+}
