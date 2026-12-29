@@ -86,8 +86,7 @@ function Editor({ id, workplace, initialRole, culture }: {
   const jumpToCulture = useRef(culture)
   const workplaceAction = workplace ? <Action label="返回同事圈"
     onPress={() => router.navigate({ pathname: "/company/[id]/colleagues", params: { id } })} /> : undefined
-  const [name, setName] = useState("")
-  const [companyMeta, setCompanyMeta] = useState("")
+  const [{ fullName, name, companyMeta }, setCompany] = useState({ fullName: "", name: "", companyMeta: "" })
   const edited = useRef(false)
   const [view, setView] = useState<Screen>({ state: "loading" })
   const [busy, setBusy] = useState(false)
@@ -132,8 +131,11 @@ function Editor({ id, workplace, initialRole, culture }: {
     try {
       const [company, { user, result }] = await Promise.all([getCompany(id), loadRatingForViewer(id)])
       if (current !== epoch.current) return
-      setName(company.shortName || company.name)
-      setCompanyMeta([company.city, company.industry].filter(Boolean).join(" · "))
+      setCompany({
+        fullName: company.name,
+        name: company.shortName || company.name,
+        companyMeta: [company.city, company.industry].filter(Boolean).join(" · "),
+      })
       edited.current = false
       if (!user && result.mine) return block("changed")
       const previous = draft.current
@@ -344,7 +346,7 @@ function Editor({ id, workplace, initialRole, culture }: {
         }
       }}>
         {stage !== "saved" && <View style={R.company}>
-          <CompanyMark id={id} name={name} size={36} />
+          <CompanyMark id={id} name={fullName} shortName={name} size={36} />
           <View style={R.grow}>
             <CompanyTitle name={name} score={data.summary.stars} heading />
             <Text style={R.metadata} numberOfLines={1}>

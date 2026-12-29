@@ -1,27 +1,130 @@
 import { useLegalReader } from "../components/LegalReader"
 import { useCallback, useId, useRef, useState } from "react"
-import { ActivityIndicator, AppState, Pressable, ScrollView, StyleSheet, Text, View } from "react-native"
+import { ActivityIndicator, AppState, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native"
 import { Link, useFocusEffect, useScrollToTop, router, type Href } from "expo-router"
 import Constants from "expo-constants"
 import {
   Bell, ChevronDown, ChevronRight, CircleHelp, FileText, MessageCircle, Moon, PenLine, Search, ShieldCheck, Sun,
-  Star, UserRound, UserRoundCog, UsersRound, type LucideIcon,
+  UserRound, UserRoundCog, UsersRound, type LucideIcon,
 } from "lucide-react-native"
 
 import { useAppearance, useColors } from "../components/Appearance"
 import { Action, useDirectoryStyles } from "../components/DirectoryUI"
+import { Glass } from "../components/Glass"
 import { PersonaPlanet } from "../components/PersonaPlanet"
 import { MyRatings } from "../components/MyRatings"
 import { SolidInput } from "../components/SolidInput"
-import Svg, { Defs, LinearGradient, Rect, Stop } from "react-native-svg"
+import Svg, { Circle, Defs, Ellipse, LinearGradient, Path, Rect, Stop } from "react-native-svg"
 import { useSafeAreaInsets } from "react-native-safe-area-context"
 import { BrandMark } from "../components/BrandMark"
-import { ApiError, SessionChangedError, SessionVerificationError, deleteAccount, onExternalSessionChange, forumUnreadCount, getSession, logout, type SessionUser } from "../lib/api"
+import { ApiError, SessionChangedError, SessionVerificationError, deleteAccount, onExternalSessionChange, forumUnreadCount, getSession, logout, myWorkplaces, type SessionUser } from "../lib/api"
 import { usePausedReview } from "../lib/reviewDraft"
 import { createHistoryReturn } from "../lib/historyReturn"
 
 type RatingsPosition = { owner: string; pages: number; offset: number }
 const ratingsReturn = createHistoryReturn<RatingsPosition>()
+const chooseCompany = { pathname: "/search", params: { intent: "rate" } } as const
+
+function RatingStar({ size }: { size: number }) {
+  const id = "ratingStar" + useId().replace(/[^a-zA-Z0-9]/g, "")
+  return <Svg accessible={false} aria-hidden width={size} height={size} viewBox="0 0 64 64">
+    <Defs>
+      <LinearGradient id={id} x1="10%" y1="0%" x2="75%" y2="100%">
+        <Stop offset="0%" stopColor="#FFF9D4" />
+        <Stop offset="49%" stopColor="#FFCD58" />
+        <Stop offset="100%" stopColor="#DE8322" />
+      </LinearGradient>
+    </Defs>
+    <Ellipse cx={32} cy={33} rx={31} ry={10} rotation={-23} origin="32,33"
+      fill="none" stroke="#DB9E46" strokeWidth={1.2} strokeOpacity={0.65} />
+    <Path d="M29 12 Q32 6 35 12 L40 22 L51 24 Q57 25 53 30 L45 38 L46.5 49 Q47 55 41.5 52 L32 47 L22.5 52 Q17 55 17.5 49 L19 38 L11 30 Q7 25 13 24 L24 22 Z"
+      fill={"url(#" + id + ")"} stroke="#FFDB88" strokeWidth={1.2} />
+    <Path d="M32 11 L32 33 L13 26 L25 24 Z" fill="#FFF5C5" fillOpacity={0.55} />
+    <Path d="M4 45 C9 53 55 34 60 21" stroke="#FFE7A7" strokeWidth={1.6} strokeLinecap="round" fill="none" />
+    <Circle cx={52} cy={13} r={2} fill="#FFCA54" />
+  </Svg>
+}
+
+function ProfileActions({ owner }: { owner?: string }) {
+  const S = useDirectoryStyles()
+  const colors = useColors()
+  const { width } = useWindowDimensions()
+  const gradient = "persona" + useId().replace(/[^a-zA-Z0-9]/g, "")
+  const size = width < 360 ? 52 : 64
+  const card = [S.card, S.row, { overflow: "hidden" as const, paddingVertical: 8, paddingHorizontal: 12, gap: width < 360 ? 8 : 12 }]
+  const [checking, setChecking] = useState(false)
+  const pending = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  useFocusEffect(useCallback(() => {
+    setChecking(false)
+    return () => {
+      clearTimeout(pending.current)
+      pending.current = undefined
+    }
+  }, [owner]))
+
+  // Only look up private employment on tap. A slow or inconclusive lookup
+  // should still let the member choose a company. Ignore late results on blur.
+  function rate() {
+    if (!owner || pending.current != null) return
+    setChecking(true)
+    const open = (href: Href) => {
+      if (pending.current !== timeout) return
+      clearTimeout(timeout)
+      pending.current = undefined
+      setChecking(false)
+      router.push(href)
+    }
+    const timeout = setTimeout(() => open(chooseCompany), 1800)
+    pending.current = timeout
+    void myWorkplaces(owner).then(({ workplaces }) => {
+      const current = workplaces.filter(pass => pass.status === "verified" && pass.relationship === "current")
+      const id = current.length === 1 && current[0].companyId
+      if (id && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(id)) {
+        open({ pathname: "/company/[id]/ratings", params: { id } })
+      } else open(chooseCompany)
+    }).catch(() => open(chooseCompany))
+  }
+
+  const rating = <Pressable accessibilityRole="link" accessibilityLabel="给我的公司打分" testID="rate-me-link"
+    disabled={checking} accessibilityState={{ busy: checking }} onPress={owner ? rate : undefined}>
+    {({ pressed }) => <View style={[...card, { opacity: pressed ? 0.7 : 1 }]}>
+      <Glass kind="gold" />
+      <View testID="rating-star"><RatingStar size={size} /></View>
+      <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
+        <Text style={[S.name, { fontSize: 16, fontWeight: "600" }]}>给我的公司打分</Text>
+        <Text accessibilityLiveRegion="polite" style={[S.meta, { fontSize: 12, lineHeight: 20, color: colors.textSecondary }]}>
+          {checking ? "正在确认在职公司…" : "6 项星评 · 4 道工作风格选答"}
+        </Text>
+      </View>
+      <View>{checking ? <ActivityIndicator color={colors.gold} /> : <ChevronRight size={19} color={colors.gold} />}</View>
+    </View>}
+  </Pressable>
+  return <View style={{ gap: 12 }}>
+    {owner ? rating : <Link push asChild href={chooseCompany}>{rating}</Link>}
+    <Link push asChild href="/cbti">
+      <Pressable accessibilityRole="link" accessibilityLabel="测测我的工位人设" testID="cbti-me-link">
+        {({ pressed }) => <View style={[...card, { borderColor: "#FFFFFF1A", backgroundColor: "#17181B", opacity: pressed ? 0.7 : 1 }]}>
+          <Svg pointerEvents="none" accessible={false} aria-hidden width="100%" height="100%" style={StyleSheet.absoluteFill}>
+            <Defs>
+              <LinearGradient id={gradient} x1="0%" y1="0%" x2="100%" y2="100%">
+                <Stop offset="0%" stopColor="#303237" />
+                <Stop offset="50%" stopColor="#1C1D21" />
+                <Stop offset="100%" stopColor="#0D0E10" />
+              </LinearGradient>
+            </Defs>
+            <Rect width="100%" height="100%" rx={17} fill={"url(#" + gradient + ")"} />
+          </Svg>
+          <PersonaPlanet code="RPGC" size={size} />
+          <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
+            <Text style={[S.name, { fontSize: 16, fontWeight: "600", color: "#FFF" }]}>测测我的工位人设</Text>
+            <Text style={[S.meta, { fontSize: 12, lineHeight: 20, color: "#FFFFFFBF" }]}>12 道题 · 约 2 分钟 · 16 种人设</Text>
+          </View>
+          <View><ChevronRight size={19} color="#FFF" /></View>
+        </View>}
+      </Pressable>
+    </Link>
+  </View>
+}
 
 type RowProps = { title: string; icon: LucideIcon; unread?: number } & (
   | { href: Href; onPress?: never; expanded?: never }
@@ -64,7 +167,6 @@ export default function MeScreen() {
   const { mode, setMode } = useAppearance()
   const { top } = useSafeAreaInsets()
   const ThemeIcon = mode === "dark" ? Sun : Moon
-  const gradient = "persona" + useId().replace(/[^a-zA-Z0-9]/g, "")
   const filing = process.env.EXPO_PUBLIC_APP_FILING_NUMBER
   const [user, setUser] = useState<SessionUser | null>(null)
   const [loading, setLoading] = useState(true)
@@ -223,31 +325,8 @@ export default function MeScreen() {
             </Pressable>)}
           </View>}
         </View>}
-      <Link push asChild href="/cbti">
-        <Pressable accessibilityRole="link" accessibilityLabel="测测我的工位人设" testID="cbti-me-link">
-          {({ pressed }) => <View style={[S.card, S.row, { overflow: "hidden", paddingVertical: 8, paddingHorizontal: 12, gap: 12,
-            borderColor: "#FFFFFF1A", backgroundColor: "#17181B", opacity: pressed ? 0.65 : 1 }]}>
-            <Svg pointerEvents="none" accessible={false} aria-hidden width="100%" height="100%" style={StyleSheet.absoluteFill}>
-              <Defs>
-                <LinearGradient id={gradient} x1="0%" y1="0%" x2="100%" y2="100%">
-                  <Stop offset="0%" stopColor="#303237" />
-                  <Stop offset="50%" stopColor="#1C1D21" />
-                  <Stop offset="100%" stopColor="#0D0E10" />
-                </LinearGradient>
-              </Defs>
-              <Rect width="100%" height="100%" rx={17} fill={"url(#" + gradient + ")"} />
-            </Svg>
-            <PersonaPlanet code="RPGC" size={64} />
-            <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
-              <Text style={[S.name, { fontSize: 16, fontWeight: "600", color: "#FFF" }]}>测测我的工位人设</Text>
-              <Text style={[S.meta, { fontSize: 12, lineHeight: 20, color: "#FFFFFFBF" }]}>12 道题 · 约 2 分钟 · 16 种人设</Text>
-            </View>
-            <ChevronRight size={19} color="#FFF" />
-          </View>}
-        </Pressable>
-      </Link>
+      <ProfileActions owner={loading ? undefined : user?.id} />
       <View style={group}>
-        <Row icon={Star} title="给我的公司打分" href={{ pathname: "/search", params: { intent: "rate" } }} />
         {!user && <Row icon={MessageCircle} title="发现公司社区" href={{ pathname: "/community", params: { view: "companies" } }} />}
         {user && <MyRatings key={user.id} owner={user.id} onAccountChange={resetAccount} active={!loading} initial={position}
           rememberOffset={pages => {

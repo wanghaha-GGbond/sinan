@@ -20,6 +20,8 @@ on:
       - ".github/workflows/ci-ios.yml"
       - ".github/workflows/release-ios.yml"
       - "apps/web/public/company-logos/**"
+      - "apps/web/src/data/company-logo-sources.json"
+      - "apps/web/src/data/directory-logos.json"
       - "apps/web/src/app/legal/**"
 
 permissions:
@@ -53,6 +55,7 @@ jobs:
       - run: npm run typecheck --workspace=@sinan/shared
       - run: npm run typecheck --workspace=@sinan/ios
       - run: node apps/ios/scripts/sync-legal.mjs --check
+      - run: node apps/ios/scripts/sync-company-logos.mjs --check
       - run: npm run test:release --workspace=@sinan/ios
       - run: npx playwright install --with-deps chromium
       - name: Exercise the Expo Router client and API fixtures

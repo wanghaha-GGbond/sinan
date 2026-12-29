@@ -477,7 +477,7 @@ export async function submitReview(input: {
 
 export type CompanyPreview = Pick<CompanyListItem, "id" | "name" | "shortName" | "industry" | "city" | "employeeStars" | "ratingCount" | "description" | "cbti" | "cbtiProgress">
 export type DirectoryPage = { total: number; companies: CompanyPreview[]; cities: string[]; nextPage: number | null }
-type Leader = Pick<CompanyPreview, "id" | "name" | "industry" | "city" | "cbti" | "cbtiProgress"> & { score: number; reviewCount: number }
+type Leader = Pick<CompanyPreview, "id" | "name" | "industry" | "city" | "cbti" | "cbtiProgress"> & { fullName?: string; score: number; reviewCount: number }
 export type Leaderboard = Record<"year" | "month", { label: string; leaders: Leader[] }>
 export function getLeaderboard() {
   return request<Leaderboard>("/api/companies/leaderboard")

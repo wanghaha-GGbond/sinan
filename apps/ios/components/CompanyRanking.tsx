@@ -158,7 +158,7 @@ export function CompanyRanking({ visible, board, setBoard, beforeOpen, onReady, 
                     accessibilityLabel={`第 ${rank} 名，${item.name}，${item.industry}，${item.city}，${item.score.toFixed(1)} 分，${item.reviewCount} 份评分${compare ? "，" + secondary : ""}`}>
                     {({ pressed }) => <View style={[R.link, pressed && R.pressed]}>
                       <Text style={[R.rank, rank === 1 && R.gold, rank === 2 && R.silver, rank === 3 && R.bronze]}>{rank}</Text>
-                      <CompanyMark id={item.id} name={item.name} size={32} />
+                      <CompanyMark id={item.id} name={item.fullName ?? item.name} shortName={item.name} size={32} />
                       <View style={R.grow}>
                         <CompanyTitle name={item.name} score={item.score} />
                         {compare ? <Text numberOfLines={2} style={[R.note, match && R.accent]}>{secondary}</Text> :

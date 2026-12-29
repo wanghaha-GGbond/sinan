@@ -17,7 +17,7 @@ async function fixture(page) {
     "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Methods": "GET, PUT",
     "Access-Control-Allow-Headers": "authorization, content-type, x-sinan-client, x-sinan-form-owner",
   }
-  const state = { errors: [], reads: 0, writes: [], rated: [] }
+  const state = { errors: [], reads: 0, writes: [], rated: [], filters: [] }
   page.on("pageerror", error => state.errors.push(error.message))
   await page.addInitScript(() => localStorage.setItem("sinan.auth.token", "local-test-only"))
   await page.route("**/*", async route => {
@@ -35,8 +35,11 @@ async function fixture(page) {
       if (pathname === "/api/companies/search") {
         const rated = url.searchParams.get("rated") === "1"
         state.rated.push(rated)
+        state.filters.push(Object.fromEntries(url.searchParams))
         const list = rated ? companies.filter(item => item.ratingCount || item.reviewCount) : companies
-        return send({ companies: list, total: list.length, cities: ["上海", "深圳"], nextPage: null })
+        const city = url.searchParams.get("city")
+        const rows = list.filter(company => !city || company.city === city)
+        return send({ companies: rows, total: rows.length, cities: ["上海", "深圳"], nextPage: null })
       }
       if (url.origin === "https://app.example.test") {
         if (req.isNavigationRequest()) return route.fulfill({ path: path.join(build, "index.html") })
@@ -122,3 +125,58 @@ test("directory confirms each bookmark receipt, then reselecting 公司 returns 
   expect(state.reads).toBe(1)
   expect(state.errors).toEqual([])
 })
+
+test("the default features familiar employers and only sends an explicitly confirmed city", async ({ page }) => {
+  await page.addInitScript(() => {
+    window.located = 0
+    Object.defineProperty(navigator, "geolocation", { value: {
+      getCurrentPosition(success, _, options) {
+        if (options.enableHighAccuracy !== false) throw Error("unexpected precision")
+        window.located++
+        success({ coords: { latitude: 22.545, longitude: 114.09, accuracy: 3100 } })
+      },
+    } })
+  })
+  const state = await fixture(page)
+  await expect(button(page, "排序，综合推荐")).toBeVisible()
+  await button(page, "地区，全部地区").tap()
+  await expect(button(page, "定位当前城市")).toBeEnabled()
+  expect(await page.evaluate(() => window.located)).toBe(0)
+  await button(page, "定位当前城市").tap()
+  await expect(button(page, "查看深圳的公司")).toBeVisible()
+  expect(await page.evaluate(() => window.located)).toBe(1)
+  expect(state.filters).toEqual([{ q: "", sort: "featured", city: "", page: "1" }])
+  await button(page, "查看深圳的公司").tap()
+  await expect(card(page, 2)).toBeVisible()
+  await expect(card(page, 0)).toHaveCount(0)
+  expect(state.filters.at(-1)).toEqual({ q: "", sort: "featured", city: "深圳", page: "1" })
+  await button(page, "清除筛选").tap()
+  await expect(card(page, 0)).toBeVisible()
+  expect(state.filters.at(-1).city).toBe("")
+  expect(state.errors).toEqual([])
+})
+
+for (const reason of ["denied", "distant", "late"]) {
+  test("manual region selection remains available when location is " + reason, async ({ page }) => {
+    await page.addInitScript(reason => {
+      Object.defineProperty(navigator, "geolocation", { value: {
+        getCurrentPosition(success, fail) {
+          if (reason === "denied") return fail({ code: 1 })
+          if (reason === "distant") return success({ coords: { latitude: 0, longitude: 0, accuracy: 200 } })
+          window.finishLocation = () => success({ coords: { latitude: 22.545, longitude: 114.09, accuracy: 10 } })
+        },
+      } })
+    }, reason)
+    const state = await fixture(page)
+    await button(page, "地区，全部地区").tap()
+    await button(page, "定位当前城市").tap()
+    if (reason !== "late") await expect(page.getByText(/请手动选择地区|未开启定位/)).toBeVisible()
+    await button(page, "上海").tap()
+    if (reason === "late") await page.evaluate(() => window.finishLocation())
+    await expect(button(page, "地区，上海")).toBeVisible()
+    await expect(card(page, 0)).toBeVisible()
+    await expect(card(page, 2)).toHaveCount(0)
+    expect(state.filters.map(query => query.city)).toEqual(["", "上海"])
+    expect(state.errors).toEqual([])
+  })
+}

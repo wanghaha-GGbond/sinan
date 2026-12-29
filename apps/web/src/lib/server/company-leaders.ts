@@ -10,6 +10,7 @@ export type CompanyLeader = {
   cbtiProgress?: CBTIProgress
   id: string
   name: string
+  fullName: string
   city: string
   industry: string
   website: string | null
@@ -116,6 +117,7 @@ export async function getCompanyLeaderboard(): Promise<CompanyLeaderboardData> {
       ...styles.get(row.id),
       id: row.id,
       name: row.name ?? row.fullName,
+      fullName: row.fullName,
       city: row.city,
       industry: row.industry,
       website: row.website,
@@ -131,6 +133,7 @@ export async function getCompanyLeaderboard(): Promise<CompanyLeaderboardData> {
         ...styles.get(row.id),
         id: row.id,
         name: row.name ?? row.fullName,
+        fullName: row.fullName,
         city: row.city,
         industry: row.industry,
         website: row.website,

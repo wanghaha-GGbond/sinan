@@ -32,7 +32,7 @@ function checkPrivacy(expo, errors) {
     }
   }
   const data = manifest?.NSPrivacyCollectedDataTypes ?? []
-  for (const category of ["EmailAddress", "PhoneNumber", "UserID", "DeviceID", "ProductInteraction", "PhotosorVideos", "OtherUserContent"]) {
+  for (const category of ["EmailAddress", "PhoneNumber", "UserID", "DeviceID", "ProductInteraction", "PhotosorVideos", "OtherUserContent", "CoarseLocation"]) {
     if (!data.some(item => item.NSPrivacyCollectedDataType === "NSPrivacyCollectedDataType" + category &&
       item.NSPrivacyCollectedDataTypeLinked === true &&
       item.NSPrivacyCollectedDataTypePurposes?.includes("NSPrivacyCollectedDataTypePurposeAppFunctionality"))) {
@@ -41,12 +41,19 @@ function checkPrivacy(expo, errors) {
   }
   if (data.some(item => item.NSPrivacyCollectedDataTypeTracking !== false)) errors.push("app.json: tracking is disabled for every data type")
   const plugin = name => expo.plugins?.find(entry => Array.isArray(entry) && entry[0] === name)?.[1]
+  const location = plugin("expo-location")
+  if (!location?.locationWhenInUsePermission?.trim() || location.locationAlwaysPermission !== false ||
+    location.locationAlwaysAndWhenInUsePermission !== false || location.motionUsagePermission !== false ||
+    location.isIosBackgroundLocationEnabled || !expo.ios?.infoPlist?.NSLocationDefaultAccuracyReduced ||
+    expo.ios.infoPlist.UIBackgroundModes?.includes("location")) {
+    errors.push("app.json: allow only foreground, reduced-accuracy city suggestions")
+  }
   const photos = plugin("expo-image-picker")
   if (!photos?.photosPermission?.trim() || photos.cameraPermission !== false || photos.microphonePermission !== false) {
     errors.push("app.json: provide a photo library purpose and disable camera and microphone permissions")
   }
   if (plugin("expo-secure-store")?.faceIDPermission !== false) errors.push("app.json: disable unused Face ID permission")
-  for (const key of ["NSCameraUsageDescription", "NSMicrophoneUsageDescription", "NSFaceIDUsageDescription", "NSUserTrackingUsageDescription"]) {
+  for (const key of ["NSCameraUsageDescription", "NSMicrophoneUsageDescription", "NSFaceIDUsageDescription", "NSUserTrackingUsageDescription", "NSLocationAlwaysUsageDescription", "NSLocationAlwaysAndWhenInUseUsageDescription", "NSMotionUsageDescription"]) {
     if (expo.ios?.infoPlist?.[key]) errors.push("app.json: unexpected iOS permission " + key)
   }
 }

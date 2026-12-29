@@ -16,6 +16,7 @@
       "deploymentTarget": "16.4",
       "bundleIdentifier": "com.sinan.app",
       "buildNumber": "1",
+      "infoPlist": { "NSLocationDefaultAccuracyReduced": true },
       "config": {
         "usesNonExemptEncryption": false
       },
@@ -49,6 +50,12 @@
           }
         ],
         "NSPrivacyCollectedDataTypes": [
+          {
+            "NSPrivacyCollectedDataType": "NSPrivacyCollectedDataTypeCoarseLocation",
+            "NSPrivacyCollectedDataTypeLinked": true,
+            "NSPrivacyCollectedDataTypeTracking": false,
+            "NSPrivacyCollectedDataTypePurposes": ["NSPrivacyCollectedDataTypePurposeAppFunctionality"]
+          },
           {
             "NSPrivacyCollectedDataType": "NSPrivacyCollectedDataTypeEmailAddress",
             "NSPrivacyCollectedDataTypeLinked": true,
@@ -100,6 +107,13 @@
     ],
     "plugins": [
       "expo-router",
+      ["expo-location", {
+        "locationWhenInUsePermission": "在你选择同城推荐时，用大致位置建议城市。确认后按城市查找公司，也可以手动选择。",
+        "locationAlwaysAndWhenInUsePermission": false,
+        "locationAlwaysPermission": false,
+        "motionUsagePermission": false,
+        "isIosBackgroundLocationEnabled": false
+      }],
       ["expo-image-picker", {
         "photosPermission": "选择一张照片作为帖子配图或任职证明。配图随帖子展示，证明仅供审核人员核验。",
         "cameraPermission": false,

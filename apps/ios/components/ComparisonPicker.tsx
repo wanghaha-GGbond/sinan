@@ -142,7 +142,7 @@ function Choices({ input, left, right, select, reveal, initial, owner, recheck }
               setQuery("")
               select(item.id)
             }}>
-            <CompanyMark id={item.id} name={name} />
+            <CompanyMark id={item.id} name={item.name} shortName={name} />
             <View style={S.grow}>
               <Text style={S.name}>{name}</Text>
               {!!detail && <Text style={S.note}>{detail}</Text>}

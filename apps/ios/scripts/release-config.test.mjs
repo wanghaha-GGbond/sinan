@@ -103,3 +103,15 @@ test("TestFlight requires one finished iOS build for the requested project, vers
     assert.throws(() => verifiedBuildId(result, expo, sha))
   }
 })
+
+test("city suggestions cannot silently enable background or precise location", () => {
+  const config = fixture()
+  const [, options] = config.expo.plugins.find(entry => entry[0] === "expo-location")
+  for (const field of ["locationAlwaysPermission", "locationAlwaysAndWhenInUsePermission", "motionUsagePermission", "isIosBackgroundLocationEnabled"]) {
+    options[field] = true
+    assert.ok(checkRelease(config, production).errors.some(error => error.includes("city suggestions")))
+    options[field] = false
+  }
+  delete config.expo.ios.infoPlist.NSLocationDefaultAccuracyReduced
+  assert.ok(checkRelease(config, production).errors.some(error => error.includes("city suggestions")))
+})

@@ -127,7 +127,7 @@ export function CompanyIntelligencePanel({ company, showCulture, showReviews }: 
       </Link>}
     </View>
     <View style={S.identity}>
-      <CompanyMark id={company.id} name={name} size={44} />
+      <CompanyMark id={company.id} name={company.name} shortName={name} size={44} />
       <View style={S.grow}>
         <View style={[S.row, { gap: 6 }]}>
           <Text accessibilityRole="header" style={S.name}>{name}</Text>

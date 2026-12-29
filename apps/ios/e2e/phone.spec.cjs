@@ -439,7 +439,7 @@ test("browser back restores the ninth company on the second filtered page after 
   await field.fill("样本")
   await button(page, "地区，全部地区").click()
   await button(page, "上海").click()
-  await button(page, "排序，评价最多").click()
+  await button(page, "排序，综合推荐").click()
   await button(page, "评分最高").click()
   await button(page, "下一页").click()
   await expect(page.getByText("第 2 页", { exact: true })).toBeVisible()

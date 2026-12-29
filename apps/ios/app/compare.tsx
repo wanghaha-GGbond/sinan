@@ -76,7 +76,7 @@ function Slot({ side, id, detail, name, edit, retry, active }: {
       {company ? <Link push asChild href={{ pathname: "/company/[id]", params: { id } }}>
         <Pressable accessibilityRole="link" style={S.cardLink}
           accessibilityLabel={`查看${name}详情，${score === null ? label : score.toFixed(1) + " 分，" + label + (demo ? "，含示例评分" : "")}`}>
-          <CompanyMark id={id} name={company.shortName || company.name} size={28} />
+          <CompanyMark id={id} name={company.name} shortName={name} size={28} />
           <View style={S.nameRow}>
             <Text style={S.name} numberOfLines={2}>{name}</Text>
             <ChevronRight color={colors.muted} size={13} accessible={false} />

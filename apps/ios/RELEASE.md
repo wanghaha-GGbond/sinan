@@ -14,6 +14,7 @@
   export EXPO_PUBLIC_API_URL=https://api.example.test
   export EXPO_PUBLIC_LAUNCH_SCOPE_ONLY=true EXPO_PUBLIC_DEMO_RATINGS=false
   export EXPO_PUBLIC_APP_FILING_NUMBER=CI-PENDING
+  node scripts/sync-company-logos.mjs --check
   npm run test:release
   npm run verify
   npm run test:expo-web
@@ -28,6 +29,8 @@
 2. 在 EAS production 环境、GitHub production 环境变量和本地发布 shell 中配置相同的 `EXPO_PUBLIC_APP_FILING_NUMBER`（含应用后缀的真实 APP 备案号）及 `EXPO_PUBLIC_SUPPORT_EMAIL`（默认 `support@sinanapp.cn`）。GitHub production 的 `EXPO_TOKEN` 单独存为 Secret。本地发布还要导出 `EXPO_PUBLIC_API_URL=https://sinanapp.cn`、`EXPO_PUBLIC_LAUNCH_SCOPE_ONLY=true`、`EXPO_PUBLIC_DEMO_RATINGS=false` 和 `EXPO_NO_DOTENV=1`。检查脚本只读进程环境，正式构建禁用本地 `.env`。
 3. 确认 `staging.sinanapp.cn` 和 `sinanapp.cn` 的 DNS、HTTPS、数据库及鉴权隔离，两端 `/api/health/ready` 返回 200。在 staging 按 `apps/web/src/db/migrations/` 执行当前迁移并验证举报队列。核实生产库无演示账号、示例打分或虚构帖子。`EXPO_PUBLIC_DEMO_RATINGS` 只控制示例标签，无法清理后端数据。
 4. 对照实际数据流核对隐私政策、App Store Connect 隐私问卷和构建出的 Privacy Manifest。账号联系方式、用户 ID、帖子和证明图片、交互数据、游客举报去重用的随机标识用于应用功能，不用于跨应用追踪。真机确认用户主动选择照片时的用途说明，以及配图公开、证明仅限审核的边界。应用不申请相机、麦克风或 Face ID 权限。
+   - 公司库的定位操作仅请求使用期间的大致位置。坐标留在设备上，用户确认城市后才传递城市筛选条件。应核对 App Store Connect 中粗略位置与应用功能的披露。真机覆盖拒绝、仅本次授权、手选、清除筛选和退出页面后定位才返回。
+   - 核对新版公司查询接口支持 `sort=featured`，排行榜接口包含 `fullName`。首选名单只参与公司目录的排序，不改变榜单和评分。公司库有新增图标时按 `apps/web/public/company-logos/README.md` 同步图标。
 5. 检查 App Store Connect 已有构建号。EAS 在本地版本源上递增，临时 CI 机器的改动不会写回仓库。再次构建同一营销版本前，先在源码中核对并更新构建号基数，避免复用已上传的号码。
 
 ## 构建和上传

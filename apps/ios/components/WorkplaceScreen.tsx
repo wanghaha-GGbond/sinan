@@ -91,7 +91,7 @@ function History({ owner }: { owner: string }) {
         <View style={{ flex: 1 }}><Text style={S.name}>{p.name}</Text><Text style={S.meta}>{employmentLabel[p.relationship]} · {passLabel[p.status]}</Text></View>
         <Text style={{ color: colors.orbit }}>{p.joined ? "进入同事圈" : p.status === "verified" ? "去加入" : "查看"}</Text><ChevronRight color={colors.muted} size={16} />
       </Pressable>)}
-    <Action label="找公司认证" active onPress={() => router.push("/search")} />
+    <Action label="找公司认证" active onPress={() => router.push("/search?intent=verify")} />
   </View>
 }
 

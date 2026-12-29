@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react"
 import { ActivityIndicator, FlatList, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from "react-native"
 import { Link, router, useFocusEffect, useLocalSearchParams, useScrollToTop } from "expo-router"
-import { ArrowLeftRight, Check, ChevronDown, PenLine, Search, X } from "lucide-react-native"
+import { ArrowLeftRight, Check, ChevronDown, MapPin, PenLine, Search, X } from "lucide-react-native"
 import { themed, useColors } from "../components/Appearance"
 import { SolidTopbar } from "../components/SinanPrimitives"
 import { AppTopbar } from "../components/AppTopbar"
@@ -11,17 +11,19 @@ import { DirectoryBookmark, useDirectoryBookmarks, type Bookmarks } from "../com
 import { CompanyRanking, type BoardView } from "../components/CompanyRanking"
 import { CultureBadge } from "../components/CompanyCulture"
 import { CompanyTitle, isCompanyScore } from "../components/CompanyTitle"
+import { CitySuggestion } from "../components/CitySuggestion"
 import { CompanyMark } from "../components/CompanyMark"
 import { Action, useDirectoryStyles } from "../components/DirectoryUI"
 import { getDirectory, type CompanyPreview, type DirectoryPage } from "../lib/api"
 import { createHistoryReturn } from "../lib/historyReturn"
 import { darkPalette } from "../theme"
 
-const sorts = { reviews: "评价最多", score: "评分最高", recommendation: "推荐率最高", recent: "最近收录" }
+const sorts = { featured: "综合推荐", reviews: "评价最多", score: "评分最高", recommendation: "推荐率最高", recent: "最近收录" }
 const demo = process.env.EXPO_PUBLIC_DEMO_RATINGS === "true"
+const popularCities = ["北京", "上海", "深圳", "广州", "杭州", "成都", "武汉", "南京", "苏州", "西安", "重庆", "长沙"]
 const categories = ["大型国企", "央企", "上市公司", "在华外企", "独角兽", "国际学校"]
 type Filter = { term: string; rated: boolean; city: string; sort: keyof typeof sorts; page: number }
-const defaults: Filter = { term: "", rated: false, city: "", sort: "reviews", page: 1 }
+const defaults: Filter = { term: "", rated: false, city: "", sort: "featured", page: 1 }
 const directoryReturn = createHistoryReturn<{ filter: Filter; offset: number; board: BoardView }>()
 type Sheet = "city" | "sort"
 
@@ -50,6 +52,8 @@ function CompanyCard({ company, intent, beforeOpen, bookmarks, filter }: {
     typeof recommendation === "number" && recommendation >= 0 && recommendation <= 100
   const posting = intent === "post"
   const rating = intent === "rate"
+  const verifying = intent === "verify"
+  const workplace = `/company/${company.id}/colleagues` as const
   const community = { pathname: "/community", params: { companyId: company.id, name, compose: posting ? "1" : "0" } } as const
   const rate = `/company/${company.id}/ratings` as const
   const subtitle = [company.city, company.industry].filter(Boolean).join(" · ")
@@ -57,10 +61,10 @@ function CompanyCard({ company, intent, beforeOpen, bookmarks, filter }: {
   const summary = (filter.term || code) && [fullName !== name && fullName, code].filter(Boolean).join(" · ")
   return <View testID={`company-card-${company.id}`} style={styles.company}>
     <Glass kind="card" radius={18} />
-    <Link push asChild href={posting ? community : rating ? rate : `/company/${company.id}`}>
+    <Link push asChild href={verifying ? workplace : posting ? community : rating ? rate : `/company/${company.id}`}>
       <Pressable accessibilityRole="link" onPress={beforeOpen}>
         {({ pressed }) => <View style={[styles.identity, pressed && styles.pressed]}>
-          <View style={{ marginTop: 2 }}><CompanyMark id={company.id} name={name} size={36} /></View>
+          <View style={{ marginTop: 2 }}><CompanyMark id={company.id} name={company.name} shortName={name} size={36} /></View>
           <View style={styles.grow}>
             <CompanyTitle name={name} score={score} />
             <View style={styles.metadata}>
@@ -82,12 +86,17 @@ function CompanyCard({ company, intent, beforeOpen, bookmarks, filter }: {
         {((demo && count > 0) || company.cbti?.generatedBy === "mock") && <Text style={styles.note}>含示例</Text>}
       </View>
       <View style={styles.links}>
-        {!rating && <Pressable accessibilityRole="button" accessibilityLabel={name + (posting ? "发帖" : "社区")}
+        {verifying && <Pressable accessibilityRole="button" accessibilityLabel={name + "任职认证"}
+          style={({ pressed }) => [styles.action, pressed && styles.pressed]}
+          onPress={() => { beforeOpen(); router.push(workplace) }}>
+          <Text style={[styles.actionText, styles.emphasis]}>任职认证</Text>
+        </Pressable>}
+        {!verifying && !rating && <Pressable accessibilityRole="button" accessibilityLabel={name + (posting ? "发帖" : "社区")}
           style={({ pressed }) => [styles.action, pressed && styles.pressed]}
           onPress={() => { beforeOpen(); router.push(community) }}>
           <Text style={[styles.actionText, posting && styles.emphasis]}>{posting ? "在这里发帖" : "公司社区"}</Text>
         </Pressable>}
-        {!posting && <Pressable accessibilityRole="button" accessibilityLabel={`给${name}打分`}
+        {!verifying && !posting && <Pressable accessibilityRole="button" accessibilityLabel={`给${name}打分`}
           style={({ pressed }) => [styles.action, pressed && styles.pressed]}
           onPress={() => { beforeOpen(); router.push(rate) }}>
           <Text style={[styles.actionText, styles.emphasis]}>给公司打分</Text>
@@ -105,14 +114,26 @@ function FilterSheet({ sheet, filter, cities, close, apply }: {
   const colors = useColors()
   const [keyword, setKeyword] = useState("")
   const byCity = sheet === "city"
-  const options = byCity ? ["", ...cities].map(value => ({ value, label: value || "全部地区" }))
+  const quick = byCity && cities.length > 10 && !keyword.trim() ? popularCities.filter(city => cities.includes(city)) : []
+  const choose = (city: string) => { apply({ city }); close() }
+  const options = byCity ? ["", ...cities.filter(city => !quick.includes(city))].map(value => ({ value, label: value || "全部地区" }))
     : Object.entries(sorts).map(([value, label]) => ({ value, label }))
   return <Modal visible animationType="slide" presentationStyle="pageSheet" onRequestClose={close}>
     <SolidTopbar title={byCity ? "选择地区" : "排序方式"} right={<Action label="关闭" onPress={close} />} />
     <FlatList style={S.screen} contentContainerStyle={[S.body, { gap: 0 }]} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag"
-      ListHeaderComponent={byCity && cities.length > 10 ? <TextInput style={[S.input, { marginBottom: 8 }]}
-        accessibilityLabel="搜索地区" placeholder="搜索地区" placeholderTextColor={colors.muted}
-        value={keyword} onChangeText={setKeyword} clearButtonMode="while-editing" /> : null}
+      ListHeaderComponent={byCity ? <View>
+        {cities.length > 10 && <TextInput style={[S.input, { marginBottom: 10 }]}
+          accessibilityLabel="搜索地区" placeholder="搜索地区" placeholderTextColor={colors.muted}
+          value={keyword} onChangeText={setKeyword} clearButtonMode="while-editing" />}
+        {!keyword.trim() && <CitySuggestion choices={cities} select={choose} />}
+        {quick.length > 0 && <View style={styles.quickCities}>
+          {quick.map(city => <Pressable key={city} accessibilityRole="button" accessibilityState={{ selected: filter.city === city }}
+            style={({ pressed }) => [styles.quickCity, filter.city === city && styles.quickCurrent, pressed && styles.pressed]}
+            onPress={() => choose(city)}>
+            <Text style={filter.city === city ? S.emphasis : S.text}>{city}</Text>
+          </Pressable>)}
+        </View>}
+      </View> : <Text style={[S.meta, { marginBottom: 10 }]}>综合推荐优先展示知名公司，并参考评价和评分人数。不会影响评分榜名次。</Text>}
       data={options.filter(item => item.label.includes(keyword.trim()))} keyExtractor={item => item.value || "all"}
       ListEmptyComponent={<Text style={S.meta}>没有匹配的地区，请换个关键词。</Text>}
       renderItem={({ item }) => {
@@ -135,7 +156,8 @@ export default function DirectoryScreen() {
   const narrow = width / fontScale < 366
   const bookmarks = useDirectoryBookmarks()
   const [categoriesOpen, setCategoriesOpen] = useState(false)
-  const picking = intent === "rate" || intent === "post"
+  const verifying = intent === "verify"
+  const picking = verifying || intent === "rate" || intent === "post"
   const posting = intent === "post"
   const [previous] = useState(directoryReturn.read)
   const [query, setQuery] = useState(previous?.filter.term ?? "")
@@ -223,7 +245,7 @@ export default function DirectoryScreen() {
     <ScrollView ref={scroll} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag"
       onScroll={Platform.OS === "web" ? event => { offset.current = event.nativeEvent.contentOffset.y } : undefined}
       scrollEventThrottle={16} automaticallyAdjustKeyboardInsets contentContainerStyle={[S.body, styles.body]}>
-      {picking ? <Text style={[S.meta, styles.help]}>{posting ? "选好公司后，在它的社区里发帖。" : "选择你工作过的公司。每家公司只计一票，可以修改。"}</Text> :
+      {picking ? <Text style={[S.meta, styles.help]}>{verifying ? "选择现在或曾经任职的公司，申请加入同事圈。" : posting ? "选好公司后，在它的社区里发帖。" : "选择你工作过的公司。每家公司只计一票，可以修改。"}</Text> :
         <View style={styles.heading}>
           <Text accessibilityRole="header" style={styles.headingText}>公司库</Text>
           <Link push asChild href="/compare">
@@ -273,6 +295,7 @@ export default function DirectoryScreen() {
               accessibilityLabel={(key === "city" ? "地区，" : "排序，") + label}
               style={[styles.action, styles.filter, key === "sort" && styles.sort]}
               onPress={() => { input.current?.blur(); setSheet(key) }}>
+              {key === "city" && !narrow && <MapPin size={14} color={active ? colors.orbit : colors.muted} />}
               <Text numberOfLines={1} style={[styles.filterText, narrow && styles.smallText, active && styles.emphasis]}>{label}</Text>
               <ChevronDown size={14} color={active ? colors.orbit : colors.muted} />
             </Pressable>
@@ -297,7 +320,7 @@ export default function DirectoryScreen() {
         onReady={onBoardReady} onCollapse={y => scroll.current?.scrollTo({ y, animated: false })} />
       <View style={[S.row, styles.wrap, styles.section]}>
         <View style={styles.total} accessibilityLiveRegion="polite">
-          <Text style={styles.sectionText} accessibilityRole="header">{query.trim() || changed ? "搜索结果" : "全部公司"}</Text>
+          <Text style={styles.sectionText} accessibilityRole="header">{city && !query.trim() ? city + "公司" : query.trim() || changed ? "搜索结果" : "全部公司"}</Text>
           {result && <Text style={styles.totalText}>{result.total.toLocaleString("zh-CN")}{page > 1 ? ` · 第 ${page} 页` : ""}</Text>}
         </View>
         {changed || query.trim() ? <Pressable accessibilityRole="button"
@@ -362,6 +385,10 @@ const useStyles = themed(colors => StyleSheet.create({
   smallText: { fontSize: 12 },
   check: { width: 16, height: 16, borderRadius: 3, borderWidth: 1, borderColor: colors.mutedLight, alignItems: "center", justifyContent: "center" },
   checked: { backgroundColor: colors.primary, borderColor: colors.primary },
+  quickCities: { flexDirection: "row", flexWrap: "wrap", gap: 8, marginBottom: 8 },
+  quickCity: { flexBasis: "21%", flexGrow: 1, minHeight: 44, justifyContent: "center", alignItems: "center",
+    borderRadius: 13, borderWidth: 1, borderColor: colors.borderSoft, backgroundColor: colors.surface },
+  quickCurrent: { borderColor: colors.orbit, backgroundColor: colors.primarySoft },
   option: { minHeight: 48, paddingVertical: 10, borderBottomWidth: 1, borderBottomColor: colors.borderSoft },
   section: { minHeight: 54, paddingTop: 8, paddingBottom: 2, alignContent: "center" },
   sectionText: { fontSize: 16, lineHeight: 24, color: colors.ink, fontWeight: "600" },

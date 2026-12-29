@@ -53,7 +53,7 @@ export function CommunityDirectory() {
         return <Link push asChild href={{ pathname: "/company/[id]/community", params: { id: item.id, name } }}>
           <TouchableOpacity activeOpacity={0.65} accessibilityRole="link" accessibilityLabel={name + "社区"} onPress={() => searchReturn.save(query)}
             style={{ ...S.row, gap: 12, paddingVertical: 11, borderBottomWidth: 1, borderColor: colors.borderSoft }}>
-            <CompanyMark id={item.id} name={name} size={34} />
+            <CompanyMark id={item.id} name={item.name} shortName={name} size={34} />
             <View style={{ flex: 1 }}>
               <Text style={S.emphasis} numberOfLines={2}>{name}</Text>
               <Text style={S.meta} numberOfLines={1}>{[item.city, item.industry].filter(Boolean).join(" · ")}</Text>

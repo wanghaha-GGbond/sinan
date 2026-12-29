@@ -201,5 +201,15 @@
     "sha256": "b3c739e433b12bc1587cd4caf23b1b4c485bd37f1ee684f1a8d5c6fd8084de3c",
     "bytes": 2837,
     "collectedOn": "2026-11-03"
+  },
+  {
+    "id": "10000000-0000-4000-8000-000000000021",
+    "name": "大疆创新",
+    "sourcePage": "https://www.dji.com/",
+    "source": "https://www-cdn.djiits.com/dps/5622076973f439e11ffdac3c57b73558.png",
+    "asset": "/company-logos/21-bd8883184087.png",
+    "sha256": "bd888318408794287b4d42e4dec13cb3b0321beb24f5edf060224d14738969b9",
+    "bytes": 1364,
+    "collectedOn": "2026-12-29"
   }
 ]

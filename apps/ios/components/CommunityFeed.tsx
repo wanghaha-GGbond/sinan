@@ -11,6 +11,7 @@ import { useColors } from "./Appearance"
 import { Bell, LayoutGrid, Menu, RefreshCw, Search, X } from "lucide-react-native"
 import { ForumExplore, NewDiscussions, type ExploreHandle } from "./ForumExplore"
 import { CompanyOrbit, CommunityShortcuts } from "./CompanyOrbit"
+import { CommunityWorkplace } from "./CommunityWorkplace"
 import { FollowingCompanies, type FollowFilter } from "./FollowingCompanies"
 import { ForumComposer, ForumReceipt, type ForumDrafts, type ForumOutcome } from "./ForumComposer"
 import type { ForumChange } from "./ForumSafety"
@@ -67,6 +68,7 @@ function FollowButton({ id, owner, login, denied }: {
 
 type FeedReturn = {
   view: ForumView; pages: number; offset: number; writing: boolean
+  workplaceExpanded: boolean
   editor?: string; orbitId?: string
   expanded: Map<string, boolean>; anchor?: { id: string; top: number }
 }
@@ -147,6 +149,7 @@ export function CommunityFeed({ category, companyId, name, initialView, compose,
   const home = !companyId && !filtered
   const compact = useWindowDimensions().height < 610
   const [menu, setMenu] = useState(false)
+  const [workplaceExpanded, setWorkplaceExpanded] = useState(true)
   const following = view === "following" && !companyId && !replyTo
   const [followFilter, setFollowFilter] = useState<FollowFilter>()
   const [initialCompany, setInitialCompany] = useState<string>()
@@ -305,7 +308,7 @@ export function CommunityFeed({ category, companyId, name, initialView, compose,
     const anchor = id && y !== undefined && listTop.current !== undefined
       ? { id, top: listTop.current + y - offset.current } : undefined
     const position = {
-      view, writing, anchor, editor, orbitId, offset: offset.current, pages: Math.min(4, pages.current),
+      view, writing, workplaceExpanded, anchor, editor, orbitId, offset: offset.current, pages: Math.min(4, pages.current),
       expanded: new Map([...expanded.current].slice(-12)),
     }
     returningDrafts.set(position, { owner: user, filter: following ? followFilter : undefined,
@@ -313,7 +316,7 @@ export function CommunityFeed({ category, companyId, name, initialView, compose,
     leftViaLink.current = true
     if (Platform.OS === "web") history.save(position)
     else localReturn.current = position
-  }, [checking, view, writing, user, history, drafts, following, followFilter])
+  }, [checking, view, writing, workplaceExpanded, user, history, drafts, following, followFilter])
 
   // Browser Back may recreate the tab. Reuse the existing account-checked
   // memory handoff; never pass text or identity in navigation parameters.
@@ -381,6 +384,7 @@ export function CommunityFeed({ category, companyId, name, initialView, compose,
         saved = candidate
         requestedView.current = saved.view
         setView(saved.view)
+        setWorkplaceExpanded(saved.workplaceExpanded)
         setDrafts(prior.drafts)
         setWriting(saved.writing)
         if (saved.editor && prior.drafts.has(saved.editor)) {
@@ -801,7 +805,11 @@ export function CommunityFeed({ category, companyId, name, initialView, compose,
         </View> : cursor && <Action label={moreFailed ? "加载失败，重试" : "更多讨论"} onPress={more} />}
       {!filtered && !checking && !busy && !failed && !cursor && !personal &&
         (companyId ? !!posts.length && <Action label="接着逛社区 →" onPress={() => router.navigate("/")} />
-          : <ForumExplore ref={explore} beforeOpen={beforeOpen} refresh={refreshFeed} />)}
+          : <>
+            <CommunityWorkplace member={!!user} expanded={workplaceExpanded} toggle={() => setWorkplaceExpanded(value => !value)}
+              beforeOpen={() => beforeOpen()} />
+            <ForumExplore ref={explore} beforeOpen={beforeOpen} refresh={refreshFeed} />
+          </>)}
     </ScrollView>
     {!filtered && !checking && !failed && !writing && view === "latest" && <NewDiscussions key={refresh}
       first={posts[0]?.id} companyId={companyId} refresh={refreshFeed} />}
