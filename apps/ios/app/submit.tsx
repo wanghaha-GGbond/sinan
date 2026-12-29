@@ -491,7 +491,7 @@ function Dimensions({ scores, onChange }: { scores: Scores; onChange: (scores: S
           accessibilityState={{ expanded: open }} onPress={() => setExpanded(open ? undefined : key)} style={[S.row, styles.option]}>
           <Text style={[S.text, { flex: 1 }]}>{label}</Text>
           <Text style={S.meta}>{scores[key] === undefined ? "未评" : scores[key] + " 分"}</Text>
-          <ChevronDown color={colors.muted} size={16} style={{ transform: [{ rotate: open ? "180deg" : "0deg" }] }} />
+          <View style={{ transform: [{ rotate: open ? "180deg" : "0deg" }] }}><ChevronDown color={colors.muted} size={16} /></View>
         </Pressable>
         {open && <Numbers label={label} value={scores[key]} prefix={`submit-dim-${key}`}
           onChange={value => { onChange({ ...scores, [key]: value }); setExpanded(undefined) }} />}

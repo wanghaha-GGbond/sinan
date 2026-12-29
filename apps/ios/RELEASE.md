@@ -1,11 +1,16 @@
 # iOS 灰度发布清单
 
-首版只发布 iPhone，使用 `0.2.0 (1)`，并保持 `EXPO_PUBLIC_LAUNCH_SCOPE_ONLY=true`。版本来源已固定为 `app.json`（EAS 使用 `appVersionSource: local`）。当前 Expo 57 原生模块的最低 iOS 版本是 **16.4**，因此 Release 配置使用 16.4；如果必须支持 iOS 15.1，需要先把 Expo/RN 整体降级并重新验证，不在本次灰度范围内。原生 App 继续使用 Solid 视觉；Web 端的网页组件不会迁移到这里。
+本开发分支从测试版标签 `v1.6`（`40eb41e`）创建。iPhone 开发版本为 `1.6.0 (1)`，版本来源为 `app.json`，EAS 使用 `appVersionSource: local`。保持 `EXPO_PUBLIC_LAUNCH_SCOPE_ONLY=true`。当前 Expo 57 原生模块最低支持 **iOS 16.4**。提交 App Store Connect 前，需核对已使用的版本号和构建号。
+
+验收公司首页时，对照测试版 V1.6 的深色玻璃榜单和独立圆角卡片。390 点宽、默认字号下，卡片宽 358 点、高 106 点，相邻卡片间隔 12 点。公司名称后显示星级，MBTI 在卡片第二行。榜单只展示排名和评分相关信息。大字号下优先确保文字可读、操作可达。
 
 ## 本地验证
 
+在仓库根目录执行 `npm ci`，进入 `apps/ios` 后按 `.env.example` 配置测试环境。开发机安装 Xcode 和 CocoaPods 后，可用 `npx expo run:ios` 在模拟器上运行。网页回归测试使用隔离的模拟接口，首次运行前执行 `npx playwright install chromium`。
+
 ```sh
 npm run typecheck
+EXPO_PUBLIC_API_URL=https://api.example.test EXPO_PUBLIC_LAUNCH_SCOPE_ONLY=true npm run test:expo-web
 npm run export:ios
 npm run release:check-config:ci
 ```

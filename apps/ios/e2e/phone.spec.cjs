@@ -466,7 +466,13 @@ test("browser back restores the ninth company in the expanded monthly leaderboar
   await button(page, "查看前 20 名").click()
   const ninth = page.getByRole("link", { name: /^第 9 名，样本公司9，/ })
   const eighth = page.getByRole("link", { name: /^第 8 名，样本公司8，/ })
-  const y = await openScrolledItem(ninth, keyboard ? eighth : undefined)
+  const compareEighth = button(page, "样本公司8年度与月度评分对照")
+  if (keyboard) {
+    await eighth.focus()
+    await page.keyboard.press("Tab")
+    await expect(compareEighth).toBeFocused()
+  }
+  const y = await openScrolledItem(ninth, keyboard ? compareEighth : undefined)
   await expect(page).toHaveURL(/\/company\/sample-9$/)
   await expect(button(page, "公司社区")).toBeVisible()
   await page.goBack({ waitUntil: "domcontentloaded" })
@@ -1352,9 +1358,13 @@ for (const path of ["browser back", "rating back button", "account change", "rea
       expect(cursors).toEqual([null, "next", null])
     } else {
       if (manual) {
+        // Hero, profile and discussion heights depend on the actual company.
+        // Keep a real wheel gesture so the reader cancels automatic restoration.
         await expect(title(1)).toBeVisible()
+        await expect(title(2)).toBeVisible()
+        const destination = (await title(2).boundingBox()).y
         await page.mouse.move(150, 390)
-        await page.mouse.wheel(0, 360)
+        await page.mouse.wheel(0, destination - page.viewportSize().height / 2)
         await expect(title(2)).toBeInViewport()
         release()
       }
@@ -2322,5 +2332,44 @@ test("CBTI company entry compares only a complete derived profile and hides a ti
   await expect(comparison).toHaveCount(0)
   await button(page, "返回公司").click()
   await expect(page).toHaveURL(new RegExp("/company/" + id + "$"))
+  expect(errors).toEqual([])
+})
+
+test("company submission resumes after login, validates its fields and requires a matching moderation receipt", async ({ page }) => {
+  const writes = []
+  let signedIn = false
+  const errors = await phone(page, (url, request) => {
+    if (url.pathname === "/api/auth/me" && request.headers().authorization) signedIn = true
+    if (url.pathname !== "/api/companies/community-submissions") return
+    const body = request.postDataJSON()
+    writes.push({ body, method: request.method(), auth: request.headers().authorization })
+    return { status: 201, json: { company: {
+      id: "submitted", registeredName: writes.length === 1 ? "另一家公司" : body.registeredName, reviewStatus: "pending_review",
+    } } }
+  })
+  await page.goto("/search")
+  await page.getByRole("textbox", { name: "搜索公司" }).fill("新公司科技")
+  await button(page, "添加公司").click()
+  await button(page, "登录后添加公司").click()
+  await expect(page.getByText("登录后继续添加公司")).toBeVisible()
+  await signIn(page)
+  const field = name => page.getByRole("textbox", { name, exact: true })
+  await expect(field("公司全称")).toHaveValue("新公司科技")
+  expect(signedIn).toBe(true)
+  await button(page, "提交审核").click()
+  await expect(page.getByRole("alert")).toContainText("主要城市")
+  expect(writes).toHaveLength(0)
+  await field("主要城市").fill("深圳")
+  await field("所属行业").fill("软件")
+  await button(page, "提交审核").click()
+  await expect(page.getByRole("alert")).toBeVisible()
+  await expect(page.getByText("已提交审核")).toHaveCount(0)
+  expect(writes).toEqual([{ method: "POST", auth: "Bearer test-only",
+    body: { registeredName: "新公司科技", city: "深圳", industry: "软件" } }])
+  await button(page, "提交审核").click()
+  await expect(page.getByText("已提交审核")).toBeVisible()
+  await button(page, "返回公司库").click()
+  await expect(page.getByTestId("company-card-" + id)).toBeVisible()
+  expect(writes).toHaveLength(2)
   expect(errors).toEqual([])
 })

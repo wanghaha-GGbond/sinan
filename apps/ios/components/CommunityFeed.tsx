@@ -1,6 +1,6 @@
 import { useCallback, useContext, useEffect, useRef, useState } from "react"
-import { ActivityIndicator, Platform, Pressable, RefreshControl, ScrollView, Text, View } from "react-native"
-import { router, useFocusEffect } from "expo-router"
+import { ActivityIndicator, Platform, Pressable, RefreshControl, ScrollView, Text, View, useWindowDimensions } from "react-native"
+import { router, useFocusEffect, useScrollToTop, type Href } from "expo-router"
 import { comparisonStarter, type ComparisonKey } from "@sinan/shared/company-comparison"
 import { createHistoryReturn } from "../lib/historyReturn"
 import { authReturnParams } from "../lib/navigation"
@@ -8,9 +8,9 @@ import { TabNavigationGuard, type TabGuard } from "../lib/tabNavigation"
 import { SolidTopbar } from "./SinanPrimitives"
 import { Action, useDirectoryStyles } from "./DirectoryUI"
 import { useColors } from "./Appearance"
-import { RefreshCw } from "lucide-react-native"
+import { Bell, LayoutGrid, Menu, RefreshCw, Search, X } from "lucide-react-native"
 import { ForumExplore, NewDiscussions, type ExploreHandle } from "./ForumExplore"
-import { CompanyOrbit } from "./CompanyOrbit"
+import { CompanyOrbit, CommunityShortcuts } from "./CompanyOrbit"
 import { FollowingCompanies, type FollowFilter } from "./FollowingCompanies"
 import { ForumComposer, ForumReceipt, type ForumDrafts, type ForumOutcome } from "./ForumComposer"
 import { ForumDiscussion, type Discussion } from "./ForumDiscussion"
@@ -18,7 +18,7 @@ import {
   draftKey, forgetForumDraft, pauseForumDraft, recoveryFor, takeForumDraft,
   type ForumInterruption, type ForumTarget, type RecoveryTarget,
 } from "../lib/forumRecovery"
-import { ApiError, SessionChangedError, onAccountChange, onExternalSessionChange, followedCompanies, followCompany, forumFeed, forumThread, getSession, type ForumPost, type ForumView } from "../lib/api"
+import { ApiError, categories, SessionChangedError, onAccountChange, onExternalSessionChange, followedCompanies, followCompany, forumFeed, forumThread, getSession, type ForumPost, type ForumView } from "../lib/api"
 
 const labels = { latest: "最新", useful: "最多赞同", following: "关注", mine: "我的帖子" }
 const views: ForumView[] = ["latest", "useful", "following"]
@@ -73,6 +73,7 @@ type FeedReturn = {
 // Keep their return positions independent. Never keep server results here.
 const homeReturn = createHistoryReturn<FeedReturn>()
 const companyReturn = createHistoryReturn<FeedReturn>()
+const categoryReturn = createHistoryReturn<FeedReturn>()
 const personalReturn = createHistoryReturn<FeedReturn>()
 // The navigation record carries no text or identity. Its ephemeral lifetime
 // also bounds the draft reference, including when logout clears the records.
@@ -107,11 +108,11 @@ function currentMember() {
 }
 
 type Props = {
-  companyId?: string; name?: string; initialView?: "mine" | "following"; compose?: boolean; topic?: number; ask?: ComparisonKey
+  category?: ForumPost["category"]; companyId?: string; name?: string; initialView?: "mine" | "following"; compose?: boolean; topic?: number; ask?: ComparisonKey
   replyTo?: string; replyId?: string; previewCompanyId?: string
 }
 
-export function CommunityFeed({ companyId, name, initialView, compose, topic, ask, replyTo, replyId, previewCompanyId }: Props) {
+export function CommunityFeed({ category, companyId, name, initialView, compose, topic, ask, replyTo, replyId, previewCompanyId }: Props) {
   const S = useDirectoryStyles()
   const colors = useColors()
   const [view, setView] = useState<ForumView>(initialView ?? "latest")
@@ -136,12 +137,15 @@ export function CommunityFeed({ companyId, name, initialView, compose, topic, as
   const [checking, setChecking] = useState(true)
   const [discussion, setDiscussion] = useState<Discussion>()
   const personal = view === "following" || view === "mine"
-  const filtered = !!initialView || !!replyTo
+  const filtered = !!initialView || !!replyTo || !!category
+  const home = !companyId && !filtered
+  const compact = useWindowDimensions().height < 610
+  const [menu, setMenu] = useState(false)
   const following = view === "following" && !companyId && !replyTo
   const [followFilter, setFollowFilter] = useState<FollowFilter>()
   const [initialCompany, setInitialCompany] = useState<string>()
 
-  const source = JSON.stringify([companyId, initialView, replyTo, replyId, previewCompanyId])
+  const source = JSON.stringify([companyId, initialView, replyTo, replyId, previewCompanyId, category])
   const [gate, setGate] = useState<Gate>()
   const [recovering, setRecovering] = useState(false)
   const [verificationError, setVerificationError] = useState(false)
@@ -149,11 +153,12 @@ export function CommunityFeed({ companyId, name, initialView, compose, topic, as
   const external = useRef(false)
   const confirming = useRef(false)
 
-  const history = companyId ? companyReturn : filtered ? personalReturn : homeReturn
+  const history = category ? categoryReturn : companyId ? companyReturn : filtered ? personalReturn : homeReturn
   const localReturn = useRef<FeedReturn | undefined>(undefined)
   const leftViaLink = useRef(false)
   const requestedView = useRef<ForumView>(initialView ?? "latest")
   const scroll = useRef<ScrollView>(null)
+  useScrollToTop(scroll)
   const guard = useContext(TabNavigationGuard)
   const lastEditor = useRef<string | undefined>(undefined)
   const [returnEditor, setReturnEditor] = useState<string>()
@@ -195,6 +200,7 @@ export function CommunityFeed({ companyId, name, initialView, compose, topic, as
     localReturn.current = undefined
     leftViaLink.current = false
     homeReturn.clear()
+    categoryReturn.clear()
     personalReturn.clear()
     companyReturn.clear()
   }, [])
@@ -418,7 +424,7 @@ export function CommunityFeed({ companyId, name, initialView, compose, topic, as
         if (current !== request.current || (!viewer && requestedView.current !== "latest" && requestedView.current !== "useful")) return null
       }
       const sort = requestedView.current
-      const first = await forumFeed(companyId, undefined, sort, owner.current)
+      const first = await forumFeed(companyId, undefined, sort, owner.current, category)
       if (current !== request.current) return null
       if (!Array.isArray(first.posts)) throw new Error("社区加载失败")
       const entries = new Map(first.posts.map(item => [item.id, item]))
@@ -426,7 +432,7 @@ export function CommunityFeed({ companyId, name, initialView, compose, topic, as
       pages.current = 1
       while (cursor && saved && pages.current < saved.pages) {
         try {
-          const next = await forumFeed(companyId, cursor, sort, owner.current)
+          const next = await forumFeed(companyId, cursor, sort, owner.current, category)
           if (current !== request.current) return null
           if (!Array.isArray(next.posts) || (next.nextCursor && (cursor === next.nextCursor || seenPages.current.has(next.nextCursor)))) throw new Error("分页加载失败")
           next.posts.forEach(post => entries.set(post.id, post))
@@ -483,7 +489,7 @@ export function CommunityFeed({ companyId, name, initialView, compose, topic, as
       setPosts([])
       setDiscussion(undefined)
     }
-  }, [companyId, compose, refresh, history, initialView, replyTo, replyId, previewCompanyId, source, denyPrivate]))
+  }, [category, companyId, compose, refresh, history, initialView, replyTo, replyId, previewCompanyId, source, denyPrivate]))
 
   async function more() {
     if (!cursor || busy || paging.current) return
@@ -492,7 +498,7 @@ export function CommunityFeed({ companyId, name, initialView, compose, topic, as
     setBusy(true)
     setMoreFailed(false)
     try {
-      const data = await forumFeed(companyId, cursor, view, owner.current)
+      const data = await forumFeed(companyId, cursor, view, owner.current, category)
       if (current !== request.current) return
       if (!Array.isArray(data.posts) || (data.nextCursor && (cursor === data.nextCursor || seenPages.current.has(data.nextCursor)))) throw new Error("分页加载失败")
       seenPages.current.add(cursor)
@@ -554,7 +560,7 @@ export function CommunityFeed({ companyId, name, initialView, compose, topic, as
 
   const guestQuestion = !checking && !user && compose && companyId && !filtered && topic === undefined ? comparisonStarter(ask) : undefined
   const signIn = user ? undefined : (postId?: string) => login(false, postId)
-  const title = replyTo ? "帖子讨论" : view === "mine" ? labels.mine : filtered ? "关注的公司动态" : companyId ? name || "公司社区" : "在场"
+  const title = category ? categories[category] : replyTo ? "帖子讨论" : view === "mine" ? labels.mine : filtered ? "关注的公司动态" : companyId ? name || "公司社区" : "在场"
   if (gate) {
     const action = gate.kind === "expired" || gate.kind === "signIn" ? "重新登录" : gate.kind === "changed" ? "刷新当前账号" :
       gate.kind === "verify" ? "重新核验账号" : gate.kind === "confirm" ? "恢复草稿" : "返回讨论"
@@ -592,10 +598,65 @@ export function CommunityFeed({ companyId, name, initialView, compose, topic, as
       </ScrollView>
     </View>
   }
+  const tabs = <View accessibilityRole="tablist" style={[S.row, { justifyContent: "flex-start", gap: compact ? 6 : 14 }]}>
+    {views.filter(key => !companyId || key !== "following").map(key => {
+      const active = view === key
+      return <Pressable key={key} accessibilityRole="tab" aria-selected={active} accessibilityState={{ selected: active }}
+        style={{ minHeight: 48, minWidth: 44, justifyContent: "center", alignItems: "center", borderBottomWidth: 2, borderBottomColor: active ? colors.orbit : "transparent" }}
+        onPress={() => {
+          if (active) return
+          request.current++
+          setBusy(true)
+          setPosts([])
+          setCursor(null)
+          requestedView.current = key
+          setView(key)
+          refreshFeed()
+        }}>
+        <Text style={{ fontSize: 14, color: active ? colors.orbit : colors.muted, fontWeight: active ? "600" : "500" }}>{labels[key]}</Text>
+      </Pressable>
+    })}
+  </View>
+  function go(href: Href) {
+    setMenu(false)
+    beforeOpen()
+    router.push(href)
+  }
+  const directory = { pathname: "/community", params: { view: "companies" } } as const
+  const icon = { minWidth: 44, minHeight: 44, alignItems: "center", justifyContent: "center" } as const
+  const tools = <View style={[S.row, { gap: 0, marginLeft: "auto" }]}>
+    <Pressable accessibilityRole="button" accessibilityLabel="刷新讨论" disabled={busy || checking}
+      style={({ pressed }) => [icon, { opacity: pressed || busy ? 0.5 : 1 }]} onPress={refreshFeed}>
+      <RefreshCw size={16} color={colors.muted} />
+    </Pressable>
+    {home && <Pressable accessibilityRole="link" accessibilityLabel="发现公司社区"
+      style={({ pressed }) => [icon, { borderLeftWidth: 1, borderColor: colors.borderSoft, opacity: pressed ? 0.5 : 1 }]}
+      onPress={() => go(directory)}><LayoutGrid size={17} color={colors.muted} /></Pressable>}
+  </View>
+  const sortBar = <View style={[S.row, { gap: 0, paddingLeft: compact ? 12 : 0 }]}>{tabs}{tools}</View>
+  const headerActions = home ? <View style={[S.row, { gap: 0, marginRight: -6 }]}>
+    <Pressable accessibilityRole="link" accessibilityLabel="搜索公司社区" onPress={() => go(directory)}
+      style={({ pressed }) => [icon, pressed && { opacity: 0.5 }]}><Search size={19} color={colors.ink} /></Pressable>
+    {user ? <Pressable accessibilityRole="link" accessibilityLabel="消息" style={icon} onPress={() => go("/notifications")}>
+      <Bell size={18} color={colors.ink} />
+    </Pressable> : <Pressable accessibilityRole="link" accessibilityLabel="登录在场" onPress={() => login()} style={icon}>
+      <Text style={{ fontSize: 14, color: colors.ink }}>登录</Text>
+    </Pressable>}
+    <Action accent label="＋ 发帖" accessibilityLabel="发帖" onPress={composePost} />
+    <Pressable accessibilityRole="button" accessibilityLabel="社区菜单" aria-expanded={menu} accessibilityState={{ expanded: menu }}
+      onPress={() => setMenu(value => !value)} style={icon}>
+      {menu ? <X size={19} color={colors.ink} /> : <Menu size={19} color={colors.ink} />}
+    </Pressable>
+  </View> : undefined
   return <View style={S.screen}>
-    <SolidTopbar title={title} back={!!companyId || filtered} right={replyTo ? undefined : companyId
+    <SolidTopbar title={title} back={!!companyId || filtered} right={home ? headerActions : replyTo ? undefined : companyId
       ? <Action label="给公司打分" onPress={() => { beforeOpen(); router.push(`/company/${companyId}/ratings`) }} />
       : <Action accent label="＋ 发帖" accessibilityLabel="发帖" onPress={composePost} />} />
+    {home && menu && <View style={[S.row, { flexWrap: "wrap", padding: 12, backgroundColor: colors.surface }]}>
+      <Action label="我的帖子" onPress={() => go({ pathname: "/community", params: { feed: "mine" } })} />
+      <Action label="任职认证" onPress={() => go("/me/workplaces")} />
+      <Action label="工位人设" onPress={() => go("/cbti")} />
+    </View>}
     <ScrollView ref={scroll} scrollEventThrottle={16} onScrollBeginDrag={() => { movement.current++ }} onScroll={event => {
       const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent
       const down = contentOffset.y > offset.current
@@ -612,7 +673,7 @@ export function CommunityFeed({ companyId, name, initialView, compose, topic, as
         if (Math.abs(offset.current - Math.min(end, retryPosition.current.offset)) > 12) retryPosition.current = undefined
       }
     }}
-      contentContainerStyle={[S.body, { gap: 10 }]} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets
+      contentContainerStyle={[S.body, { gap: 10 }, home && !following && { gap: 0, paddingTop: 0 }]} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets
       refreshControl={<RefreshControl refreshing={busy && !posts.length} tintColor={colors.muted} onRefresh={refreshFeed} />}>
       {companyId ? <>
         <View style={S.row}>
@@ -634,32 +695,14 @@ export function CommunityFeed({ companyId, name, initialView, compose, topic, as
               setOutcome(status)
             }} />
         </View>}
-      </> : !filtered && !following && !checking && <CompanyOrbit posts={posts} initialCompany={initialCompany}
-        beforeOpen={company => beforeOpen(undefined, undefined, company)} />}
+      </> : !filtered && !following && !checking && <CompanyOrbit posts={posts} beforeOpen={() => beforeOpen()} />}
       {!checking && outcome && <ForumReceipt status={outcome} reveal={reveal} />}
-      {!filtered && <View accessibilityRole="tablist" style={[S.row, { justifyContent: "flex-start", flexWrap: "wrap", gap: 16 }]}>
-        {views.filter(key => !companyId || key !== "following").map(key => {
-          const active = view === key
-          return <Pressable key={key} accessibilityRole="tab" aria-selected={active} accessibilityState={{ selected: active }}
-            style={{ minHeight: 44, minWidth: 44, justifyContent: "center", alignItems: "center", borderBottomWidth: 2, borderBottomColor: active ? colors.orbit : "transparent" }}
-            onPress={() => {
-              if (active) return
-              request.current++
-              setBusy(true)
-              setPosts([])
-              setCursor(null)
-              requestedView.current = key
-              setView(key)
-              refreshFeed()
-            }}>
-            <Text style={{ fontSize: 15, color: active ? colors.orbit : colors.muted, fontWeight: active ? "600" : "500" }}>{labels[key]}</Text>
-          </Pressable>
-        })}
-        <Pressable accessibilityRole="button" accessibilityLabel="刷新讨论" disabled={busy || checking}
-          style={{ marginLeft: "auto", minHeight: 44, minWidth: 44, alignItems: "center", justifyContent: "center" }} onPress={refreshFeed}>
-          <RefreshCw size={17} color={colors.muted} />
-        </Pressable>
-      </View>}
+      {home && !following ? <View style={[S.row, { marginHorizontal: -16, gap: 0, backgroundColor: colors.surface, borderBottomWidth: 1, borderColor: colors.borderSoft }]}>
+        <CommunityShortcuts key={checking ? "loading" : "ready"} posts={checking ? [] : posts} initialCompany={initialCompany} beforeOpen={company => beforeOpen(undefined, undefined, company)}>
+          {compact ? sortBar : tabs}
+        </CommunityShortcuts>
+        {!compact && tools}
+      </View> : !filtered ? sortBar : null}
       {following && !checking && user && <FollowingCompanies key={user} owner={user} fromPersonal={filtered} filter={followFilter} reveal={reveal}
         change={setFollowFilter} beforeOpen={() => beforeOpen()} denied={denyPrivate} emptyFeed={!busy && !failed && !posts.length} />}
       {!checking && (!following || !busy || !!posts.length) && <View onLayout={event => { listTop.current = event.nativeEvent.layout.y; restoreOffset() }}>
@@ -683,7 +726,7 @@ export function CommunityFeed({ companyId, name, initialView, compose, topic, as
           <Text style={S.text}>{view === "following" ? "登录后，在公司社区点「关注」，有新讨论时就能在这里看到。" : "登录后可以查看自己的发帖和审核状态。"}</Text>
           <Action active label="登录" onPress={() => login()} />
         </View> : !posts.length ? !following && outcome !== "visible" && <View style={S.panel}>
-          <Text style={S.text}>{companyId ? "还没有公开讨论，来分享你的工作体验吧。" : "还没有帖子，去公司社区聊聊吧。"}</Text>
+          <Text style={S.text}>{companyId ? "还没有公开讨论，来分享你的工作体验吧。" : category ? "这个话题还没有公开讨论。" : "还没有帖子，去公司社区聊聊吧。"}</Text>
           {!companyId && <Action label="找公司讨论" onPress={() => router.navigate("/search")} />}
         </View> : cursor && <Action label={moreFailed ? "加载失败，重试" : "更多讨论"} onPress={more} />}
       {!filtered && !checking && !busy && !failed && !cursor && !personal &&

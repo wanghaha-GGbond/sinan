@@ -1,9 +1,9 @@
-import { useCallback, useRef, useState } from "react"
-import { ActivityIndicator, Linking, Platform, Pressable, ScrollView, Switch, Text, View } from "react-native"
-import { Link, useFocusEffect, router, type Href } from "expo-router"
+import { useCallback, useId, useRef, useState } from "react"
+import { ActivityIndicator, Linking, Pressable, ScrollView, StyleSheet, Text, View } from "react-native"
+import { Link, useFocusEffect, useScrollToTop, router, type Href } from "expo-router"
 import Constants from "expo-constants"
 import {
-  Bell, ChevronDown, ChevronRight, CircleHelp, FileText, MessageCircle, Moon, PenLine, ShieldCheck,
+  Bell, ChevronDown, ChevronRight, CircleHelp, FileText, MessageCircle, Moon, PenLine, Search, ShieldCheck, Sun,
   Star, UserRound, UserRoundCog, UsersRound, type LucideIcon,
 } from "lucide-react-native"
 
@@ -12,7 +12,9 @@ import { Action, useDirectoryStyles } from "../components/DirectoryUI"
 import { PersonaPlanet } from "../components/PersonaPlanet"
 import { MyRatings } from "../components/MyRatings"
 import { SolidInput } from "../components/SolidInput"
-import { SolidTopbar } from "../components/SinanPrimitives"
+import Svg, { Defs, LinearGradient, Rect, Stop } from "react-native-svg"
+import { useSafeAreaInsets } from "react-native-safe-area-context"
+import { BrandMark } from "../components/BrandMark"
 import { SessionChangedError, SessionVerificationError, deleteAccount, onExternalSessionChange, forumUnreadCount, getSession, getWebUrl, logout, type SessionUser } from "../lib/api"
 import { usePausedReview } from "../lib/reviewDraft"
 import { createHistoryReturn } from "../lib/historyReturn"
@@ -31,9 +33,9 @@ function Row({ title, icon: Icon, href, onPress, expanded, unread }: RowProps) {
   const Arrow = expanded ? ChevronDown : ChevronRight
   const row = <Pressable onPress={onPress} accessibilityRole={href ? "link" : "button"}
     aria-expanded={expanded} accessibilityState={{ expanded }}>
-    {({ pressed }) => <View style={[S.row, { minHeight: 50, gap: 12, opacity: pressed ? 0.55 : 1 }]}>
-      <Icon size={19} color={colors.inkSoft} />
-      <Text style={[S.text, { flex: 1, color: colors.ink }]}>{title}</Text>
+    {({ pressed }) => <View style={[S.row, { minHeight: 56, gap: 12, opacity: pressed ? 0.55 : 1 }]}>
+      <Icon size={18} strokeWidth={1.75} color={colors.inkSoft} />
+      <Text style={[S.text, { flex: 1, fontSize: 14, color: colors.ink }]}>{title}</Text>
       {!!unread && <View style={{ minWidth: 23, paddingHorizontal: 6, minHeight: 23, borderRadius: 14, alignItems: "center", justifyContent: "center", backgroundColor: colors.primary }}>
         <Text style={{ fontSize: 12, fontWeight: "700", color: colors.onPrimary }} accessibilityLabel={unread + " 条未读"}>{unread > 99 ? "99+" : unread}</Text>
       </View>}
@@ -58,6 +60,9 @@ export default function MeScreen() {
   const S = useDirectoryStyles()
   const colors = useColors()
   const { mode, setMode } = useAppearance()
+  const { top } = useSafeAreaInsets()
+  const ThemeIcon = mode === "dark" ? Sun : Moon
+  const gradient = "persona" + useId().replace(/[^a-zA-Z0-9]/g, "")
   const filing = process.env.EXPO_PUBLIC_APP_FILING_NUMBER
   const [user, setUser] = useState<SessionUser | null>(null)
   const [loading, setLoading] = useState(true)
@@ -70,6 +75,7 @@ export default function MeScreen() {
   const [expanded, setExpanded] = useState(false)
   const [busy, setBusy] = useState<"delete" | "logout">()
   const scroll = useRef<ScrollView>(null)
+  useScrollToTop(scroll)
   const scrollY = useRef(0)
   const [position, setPosition] = useState<RatingsPosition>()
 
@@ -148,42 +154,73 @@ export default function MeScreen() {
     void Linking.openURL(getWebUrl(path)).catch(() => setError("打开页面失败，请稍后再试。"))
   }
 
-  const group = [S.card, { gap: 0, paddingVertical: 4 }]
+  const group = [S.card, { gap: 0, paddingVertical: 4, paddingHorizontal: 16, backgroundColor: colors.surface }]
+  const icon = { minHeight: 44, minWidth: 44, alignItems: "center", justifyContent: "center" } as const
   return <View style={S.screen}>
-    <SolidTopbar title="我的" />
+    <View style={[S.row, { paddingTop: top + 6, paddingBottom: 6, paddingHorizontal: 14, borderBottomWidth: 1, borderColor: colors.borderSoft }]}>
+      <Pressable accessibilityRole="link" accessibilityLabel="在场社区首页" style={[S.row, { minHeight: 44 }]} onPress={() => router.navigate("/")}>
+        <BrandMark size={31} />
+        <Text style={S.name}>在场</Text>
+      </Pressable>
+      <Pressable accessibilityRole="link" accessibilityLabel="找公司" style={icon} onPress={() => router.navigate("/search")}>
+        <Search size={15} color={colors.muted} />
+      </Pressable>
+      <View style={{ flex: 1 }} />
+      <Pressable accessibilityRole="switch" accessibilityLabel="深色模式" accessibilityState={{ checked: mode === "dark" }}
+        aria-checked={mode === "dark"} onPress={() => setMode(mode === "dark" ? "light" : "dark")} style={icon}>
+        <ThemeIcon size={16} color={colors.muted} strokeWidth={1.7} />
+      </Pressable>
+    </View>
     <ScrollView ref={scroll} scrollEventThrottle={16} onScroll={event => { scrollY.current = event.nativeEvent.contentOffset.y }}
-      contentContainerStyle={S.body} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets>
+      contentContainerStyle={[S.body, { paddingTop: 24, gap: 24 }]} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets>
+      <Text accessibilityRole="header" style={[S.title, { fontSize: 26, lineHeight: 36 }]}>我的</Text>
       {loading ? <ActivityIndicator /> : failed ?
         <Action label="无法读取账号，点此重试" onPress={() => setRetry(n => n + 1)} /> :
-        <View style={{ gap: 18, paddingVertical: 8 }}>
-          <View style={[S.row, { gap: 13 }]}>
-            <View style={{ width: 56, height: 56, borderRadius: 28, alignItems: "center", justifyContent: "center", backgroundColor: colors.surfaceHover }}>
-              <UserRound size={28} color={colors.inkSoft} />
+        <View style={{ gap: 24 }}>
+          <View style={[S.row, { gap: 16 }]}>
+            <View style={{ width: 56, height: 56, borderRadius: 28, alignItems: "center", justifyContent: "center", backgroundColor: colors.surfaceMuted }}>
+              <UserRound size={28} strokeWidth={1.65} color={colors.inkSoft} />
             </View>
             <View style={{ flex: 1, gap: 4 }}>
-              <Text style={S.title}>{user ? user.displayName || "匿名指路人" : "登录在场"}</Text>
-              <Text style={S.meta}>{user ? (user.trustLevel ?? 0) > 0 ? "身份已核验" : "身份待核验" : "关注公司，参与讨论，管理你的打分。"}</Text>
+              <Text style={[S.title, { fontSize: 23, lineHeight: 32 }]}>{user ? user.displayName || "匿名指路人" : "登录在场"}</Text>
+              <Text style={[S.meta, { fontSize: 14, lineHeight: 24 }]}>{user ? (user.trustLevel ?? 0) > 0 ? "身份已核验" : "身份待核验" : "关注公司，参与讨论，管理你的打分。"}</Text>
             </View>
           </View>
-          {!user && <View style={S.row}>
-            <Action wide active label="登录" onPress={() => router.push({ pathname: "/login", params: { next: "/me" } })} />
-            <Action wide label="注册" onPress={() => router.push({ pathname: "/register", params: { next: "/me" } })} />
+          {!user && <View style={[S.row, { gap: 12 }]}>
+            {(["/login", "/register"] as const).map(path => <Pressable key={path} accessibilityRole="button"
+              style={({ pressed }) => [icon, { flex: 1, borderRadius: 24, backgroundColor: path === "/login" ? mode === "dark" ? "#DEDEDE" : colors.primaryDark : colors.surface,
+                borderColor: colors.border, borderWidth: path === "/login" ? 0 : 1, opacity: pressed ? 0.65 : 1 }]}
+              onPress={() => router.push({ pathname: path, params: { next: "/me" } })}>
+              <Text style={[S.action, { color: path === "/login" ? colors.onPrimary : colors.ink }]}>{path === "/login" ? "登录" : "注册"}</Text>
+            </Pressable>)}
           </View>}
         </View>}
       <Link push asChild href="/cbti">
-        <Pressable accessibilityRole="link" accessibilityLabel="工位人设" testID="cbti-me-link">
-          {({ pressed }) => <View style={[S.card, S.row, { paddingVertical: 6, paddingLeft: 6, opacity: pressed ? 0.65 : 1 }]}>
+        <Pressable accessibilityRole="link" accessibilityLabel="测测我的工位人设" testID="cbti-me-link">
+          {({ pressed }) => <View style={[S.card, S.row, { overflow: "hidden", paddingVertical: 8, paddingHorizontal: 12, gap: 12,
+            borderColor: "#FFFFFF1A", backgroundColor: "#17181B", opacity: pressed ? 0.65 : 1 }]}>
+            <Svg pointerEvents="none" accessible={false} aria-hidden width="100%" height="100%" style={StyleSheet.absoluteFill}>
+              <Defs>
+                <LinearGradient id={gradient} x1="0%" y1="0%" x2="100%" y2="100%">
+                  <Stop offset="0%" stopColor="#303237" />
+                  <Stop offset="50%" stopColor="#1C1D21" />
+                  <Stop offset="100%" stopColor="#0D0E10" />
+                </LinearGradient>
+              </Defs>
+              <Rect width="100%" height="100%" rx={17} fill={"url(#" + gradient + ")"} />
+            </Svg>
             <PersonaPlanet code="RPGC" size={64} />
-            <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
-              <Text style={S.name}>工位人设</Text>
-              <Text style={S.meta}>12 道题，领一张你的工牌</Text>
+            <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
+              <Text style={[S.name, { fontSize: 16, fontWeight: "600", color: "#FFF" }]}>测测我的工位人设</Text>
+              <Text style={[S.meta, { fontSize: 12, lineHeight: 20, color: "#FFFFFFBF" }]}>12 道题 · 约 2 分钟 · 16 种人设</Text>
             </View>
-            <ChevronRight size={17} color={colors.muted} />
+            <ChevronRight size={19} color="#FFF" />
           </View>}
         </Pressable>
       </Link>
       <View style={group}>
         <Row icon={Star} title="给我的公司打分" href={{ pathname: "/search", params: { intent: "rate" } }} />
+        {!user && <Row icon={MessageCircle} title="发现公司社区" href={{ pathname: "/community", params: { view: "companies" } }} />}
         {user && <MyRatings key={user.id} owner={user.id} onAccountChange={resetAccount} active={!loading} initial={position}
           rememberOffset={pages => {
             const offset = scrollY.current
@@ -201,15 +238,8 @@ export default function MeScreen() {
         </>}
       </View>
       <View style={group}>
-        <View style={[S.row, { minHeight: 52, gap: 12 }]}>
-          <Moon size={19} color={colors.inkSoft} />
-          <Text style={[S.text, { flex: 1, color: colors.ink }]}>深色模式</Text>
-          <Switch {...(Platform.OS === "web" ? { activeThumbColor: colors.bg } : {})} accessibilityLabel="深色模式" value={mode === "dark"} trackColor={{ true: colors.primary, false: colors.border }}
-            thumbColor={mode === "dark" ? colors.bg : colors.surface} onValueChange={enabled => setMode(enabled ? "dark" : "light")} />
-        </View>
         <Row icon={CircleHelp} title="帮助与内容安全" href="/support" />
-        <Row icon={ShieldCheck} title="隐私政策" onPress={() => legal("/legal/privacy")} />
-        <Row icon={FileText} title="用户协议" onPress={() => legal("/legal/terms")} />
+        <Row icon={ShieldCheck} title="了解匿名与隐私" onPress={() => legal("/legal/privacy")} />
         {user && !loading && <Row icon={UserRoundCog} title="账号与数据" expanded={expanded} onPress={() => {
           setConfirmation("")
           setError("")
@@ -228,7 +258,14 @@ export default function MeScreen() {
         <Action label={busy === "logout" ? "正在退出…" : "退出登录"} disabled={!!busy} onPress={() => void leave("logout")} />
       </>}
       {!!error && <Text accessibilityRole="alert" style={S.error}>{error}</Text>}
-      <Text style={[S.meta, { textAlign: "center" }]}>在场 {Constants.expoConfig?.version}{filing ? " · " + filing : ""}</Text>
+      <View style={{ borderTopWidth: 1, borderColor: colors.borderSoft, marginHorizontal: -16, paddingHorizontal: 16, paddingTop: 20, gap: 8 }}>
+        <Text style={S.meta}>在场 {Constants.expoConfig?.version}{filing ? " · " + filing : ""}</Text>
+        <View style={[S.row, { justifyContent: "flex-start", flexWrap: "wrap", gap: 16 }]}>
+          <Pressable accessibilityRole="link" style={icon} onPress={() => router.push("/support")}><Text style={S.meta}>帮助与反馈</Text></Pressable>
+          <Pressable accessibilityRole="button" style={icon} onPress={() => legal("/legal/privacy")}><Text style={S.meta}>隐私政策</Text></Pressable>
+          <Pressable accessibilityRole="button" style={icon} onPress={() => legal("/legal/terms")}><Text style={S.meta}>用户协议</Text></Pressable>
+        </View>
+      </View>
     </ScrollView>
   </View>
 }

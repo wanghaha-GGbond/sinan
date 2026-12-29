@@ -1,14 +1,60 @@
 import { ForumPhoto } from "./PhotoPicker"
 import { useCallback, useEffect, useRef, useState } from "react"
-import { ActivityIndicator, Pressable, Text, type TextInput, View } from "react-native"
+import { ActivityIndicator, Platform, Pressable, Share, Text, type TextInput, View } from "react-native"
 import { Link } from "expo-router"
-import { ChevronDown, MessageCircle, ThumbsUp } from "lucide-react-native"
+import { ArrowBigUp, ChevronDown, MessageSquareText, Share2 } from "lucide-react-native"
 import { useColors } from "./Appearance"
 import { CompanyMark } from "./CompanyMark"
 import { Action, useDirectoryStyles } from "./DirectoryUI"
 import { ForumComposer, ForumReceipt, type ForumDrafts, type ForumOutcome, type RevealForumField } from "./ForumComposer"
 import { draftKey, type ForumInterruption } from "../lib/forumRecovery"
-import { categories, forumThread, votePost, type ForumPost, type ForumReply } from "../lib/api"
+import { categories, forumThread, publicPostLink, votePost, type ForumPost, type ForumReply } from "../lib/api"
+
+function elapsed(iso: string) {
+  const minutes = Math.floor((Date.now() - Date.parse(iso)) / 60000)
+  if (!Number.isFinite(minutes)) return ""
+  if (minutes < 1) return "刚刚"
+  if (minutes < 60) return minutes + " 分钟前"
+  if (minutes < 1440) return Math.floor(minutes / 60) + " 小时前"
+  if (minutes < 43200) return Math.floor(minutes / 1440) + " 天前"
+  return new Date(iso).toLocaleDateString("zh-CN")
+}
+
+function ShareDiscussion({ id }: { id: string }) {
+  const S = useDirectoryStyles(), colors = useColors()
+  const [busy, setBusy] = useState(false)
+  const [status, setStatus] = useState("")
+  const [link, setLink] = useState("")
+  const active = useRef(false)
+  useEffect(() => { active.current = true; return () => { active.current = false } }, [])
+  async function share() {
+    if (busy) return
+    setBusy(true)
+    setLink("")
+    setStatus("")
+    try {
+      const url = await publicPostLink(id)
+      if (!active.current) return
+      if (Platform.OS !== "web") await Share.share({ message: url })
+      else if (navigator.share) await navigator.share({ url })
+      else {
+        try { await navigator.clipboard.writeText(url); setStatus("链接已复制") }
+        catch { setLink(url); setStatus("长按复制讨论链接") }
+      }
+    } catch (error) {
+      if (error instanceof Error && error.name === "AbortError") return
+      setStatus("暂时无法分享，请稍后再试")
+    } finally { setBusy(false) }
+  }
+  return <View style={{ alignItems: "flex-end", flexShrink: 1 }}>
+    <Pressable accessibilityRole="button" accessibilityLabel="分享" onPress={share} disabled={busy}
+      style={({ pressed }) => [S.row, { minHeight: 44, minWidth: 44, gap: 6, opacity: pressed || busy ? 0.6 : 1 }]}>
+      <Share2 size={16} color={colors.muted} /><Text style={S.meta}>{busy ? "确认中" : "分享"}</Text>
+    </Pressable>
+    {!!status && <Text accessibilityLiveRegion="polite" style={S.meta}>{status}</Text>}
+    {!!link && <Text selectable style={S.meta}>{link}</Text>}
+  </View>
+}
 
 function statusLabel(status: string) {
   if (status === "pending_review") return "审核中"
@@ -150,7 +196,8 @@ export function ForumDiscussion({ owner, item, login, interrupted, recovered, up
       }} />
 
   return <View onLayout={event => measure(event.nativeEvent.layout.y)}
-    style={{ gap: 6, paddingTop: 12, paddingBottom: 6, borderBottomColor: colors.borderSoft, borderBottomWidth: 1 }}>
+    style={{ gap: 5, paddingTop: 12, paddingBottom: 5, paddingHorizontal: 16, marginHorizontal: -16,
+      backgroundColor: colors.surface, borderBottomColor: colors.borderSoft, borderBottomWidth: 1 }}>
     <View style={S.row}>
       {/* Keep the source thread or personal feed in its own tab for Back. */}
       <Link push asChild href={inCompany ? `/company/${item.companyId}` :
@@ -159,14 +206,19 @@ export function ForumDiscussion({ owner, item, login, interrupted, recovered, up
           accessibilityHint={inCompany ? "查看公司档案" : "打开公司社区"}
           style={{ flex: 1, minWidth: 44, minHeight: 44, justifyContent: "center" }} onPress={() => beforeOpen()}>
           {({ pressed }) => <View style={[S.row, { justifyContent: "flex-start", opacity: pressed ? 0.65 : 1 }]}>
-            {!inCompany && <CompanyMark id={item.companyId} name={item.companyName} size={32} />}
-            <Text numberOfLines={2} style={[S.emphasis, { flexShrink: 1 }]}>{inCompany ? "公司档案" : item.companyName} ›</Text>
+            <View style={{ overflow: "hidden", borderRadius: 18, borderWidth: 1, borderColor: colors.border }}>
+              <CompanyMark id={item.companyId} name={item.companyName} size={34} />
+            </View>
+            <View style={{ flex: 1, gap: 2 }}>
+              <Text numberOfLines={2} style={[S.emphasis, { fontSize: 15, lineHeight: 22, fontWeight: "600" }]}>{inCompany ? "公司档案 ›" : item.companyName}</Text>
+              <Text numberOfLines={1} style={S.meta}>{item.isMine ? "我" : item.authorLabel} · {elapsed(item.createdAt)}</Text>
+            </View>
           </View>}
         </Pressable>
       </Link>
-      <Text style={[S.meta, { maxWidth: "52%", textAlign: "right" }]}><Text style={{ color: colors.orbit }}># {categories[item.category]}</Text> · {new Date(item.createdAt).toLocaleDateString("zh-CN")}</Text>
+      <Text style={[S.meta, { maxWidth: "40%", textAlign: "right", color: colors.orbit }]}># {categories[item.category]}</Text>
     </View>
-    <Pressable accessibilityRole="button" aria-expanded={canFold ? fullPost : open} accessibilityState={{ expanded: canFold ? fullPost : open }} style={{ gap: 7 }}
+    <Pressable accessibilityRole="button" aria-expanded={canFold ? fullPost : open} accessibilityState={{ expanded: canFold ? fullPost : open }} style={{ gap: 3 }}
       onPress={canFold ? () => setFullPost(full => !full) : toggle}>
       <Text style={[S.name, { fontSize: 17, lineHeight: 25, fontWeight: "600" }]} numberOfLines={canFold && !fullPost ? 3 : undefined}>
         {item.title.startsWith("【示例】") ? <><Text style={S.meta}>【示例】</Text>{item.title.slice(4)}</> : item.title}
@@ -181,20 +233,20 @@ export function ForumDiscussion({ owner, item, login, interrupted, recovered, up
         <Text style={{ color: colors.orbit, fontWeight: "500" }}>最新回复  </Text>{item.latestReply}
       </Text>
     </Pressable>}
-    <View style={S.row}>
-      <Text numberOfLines={1} style={[S.meta, { flex: 1 }]}>{item.isMine ? "我" : item.authorLabel}</Text>
+    <View style={[S.row, { flexWrap: "wrap", gap: 4 }]}>
       {visible ? <>
-        <Pressable accessibilityRole="button" accessibilityLabel={(item.isUseful ? "取消赞同" : "赞同") + "，" + item.usefulCount + " 人"}
-          aria-pressed={item.isUseful} accessibilityState={{ selected: item.isUseful }} disabled={voting} onPress={vote}
-          style={[S.row, { minHeight: 44, minWidth: 52, justifyContent: "center", gap: 5 }]}>
-          <ThumbsUp size={17} fill={item.isUseful ? colors.orbit : "none"} color={item.isUseful ? colors.orbit : colors.muted} />
-          <Text style={item.isUseful ? [S.emphasis, { color: colors.orbit }] : S.meta}>{item.usefulCount}</Text>
-        </Pressable>
         <Pressable accessibilityRole="button" aria-expanded={open} accessibilityState={{ expanded: open }} onPress={toggle}
-          style={[S.row, { minHeight: 44, gap: 5 }]}>
-          {open ? <ChevronDown size={17} color={colors.orbit} /> : <MessageCircle size={17} color={colors.muted} />}
+          style={({ pressed }) => [S.row, { minHeight: 44, gap: 6, opacity: pressed ? 0.6 : 1 }]}>
+          {open ? <ChevronDown size={16} color={colors.orbit} /> : <MessageSquareText size={16} color={colors.muted} />}
           <Text style={S.meta}>{open ? "收起讨论" : item.replyCount + " 条回复"}</Text>
         </Pressable>
+        <Pressable accessibilityRole="button" accessibilityLabel={(item.isUseful ? "取消赞同" : "赞同") + "，" + item.usefulCount + " 人"}
+          aria-pressed={item.isUseful} accessibilityState={{ selected: item.isUseful }} disabled={voting} onPress={vote}
+          style={({ pressed }) => [S.row, { minHeight: 44, minWidth: 52, gap: 5, opacity: pressed || voting ? 0.6 : 1 }]}>
+          <ArrowBigUp size={16} fill={item.isUseful ? colors.orbit : "none"} color={item.isUseful ? colors.orbit : colors.muted} />
+          <Text style={item.isUseful ? [S.emphasis, { color: colors.orbit }] : S.meta}>{item.isUseful ? "已赞" : "赞同"} · {item.usefulCount}</Text>
+        </Pressable>
+        <ShareDiscussion id={item.id} />
       </> : <Text style={S.emphasis}>{statusLabel(item.status)}</Text>}
     </View>
     {!!voteError && <Text accessibilityRole="alert" style={S.error}>{voteError}</Text>}

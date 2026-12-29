@@ -1,23 +1,33 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react"
-import { ActivityIndicator, Platform, Pressable, ScrollView, StyleSheet, Text, View } from "react-native"
-import { Link, useFocusEffect, useLocalSearchParams, router } from "expo-router"
+import { ActivityIndicator, Platform, ScrollView, StyleSheet, Text, View } from "react-native"
+import { useFocusEffect, useLocalSearchParams, router } from "expo-router"
 
 import { AppFooter } from "../../../components/AppShellBits"
 import { CompanyDiscussionPreview } from "../../../components/CompanyDiscussionPreview"
-import { CompanyIntelligencePanel } from "../../../components/CompanyIntelligencePanel"
+import { CompanyIntelligencePanel, CompanyProfile, RatingBreakdown } from "../../../components/CompanyIntelligencePanel"
 import { MobileReviewCard } from "../../../components/MobileReviewCard"
 import { SolidButton } from "../../../components/SolidButton"
 import { SolidCard } from "../../../components/SolidCard"
-import { SolidTopbar } from "../../../components/SinanPrimitives"
+import { AppTopbar } from "../../../components/AppTopbar"
+import { CompanyCulture } from "../../../components/CompanyCulture"
+import { CompanySections } from "../../../components/CompanySections"
+import { Glass } from "../../../components/Glass"
 import { getCompany, getCompanyReviews, getSession, onAccountChange, onExternalSessionChange, type CompanyListItem, type CompanyReviewsPage } from "../../../lib/api"
 import { companyReviewReading } from "../../../lib/companyReviewReading"
 import { companyRecommendation, companyScore } from "../../../lib/company-metrics"
 import { themed, useColors } from "../../../components/Appearance"
 
 export default function CompanyScreen() {
+  const { id, section } = useLocalSearchParams<{ id: string; section?: string }>()
+  return <Overview key={id + section} id={id} startAtReviews={section === "reviews"} />
+}
+
+function Overview({ id, startAtReviews }: { id: string; startAtReviews: boolean }) {
   const S = useStyles()
   const colors = useColors()
-  const { id } = useLocalSearchParams<{ id: string }>()
+  const culture = useRef<View>(null)
+  const navHeight = useRef(50)
+  const jumpToReviews = useRef(startAtReviews)
   const scroll = useRef<ScrollView>(null)
   const list = useRef<View>(null)
   const reading = useMemo(() => companyReviewReading(id, scroll), [id])
@@ -36,78 +46,77 @@ export default function CompanyScreen() {
     return () => { active = false }
   }, [id, retry]))
 
-  function showSection(reviews: boolean) {
+  function cancelJump() {
+    jumpToReviews.current = false
     reading.stop()
+  }
+
+  function showSection(reviews: boolean) {
+    cancelJump()
     const position = reviews ? reviewsTop.current : 0
     if (position === undefined) return
-    scroll.current?.scrollTo({ y: Math.max(0, position - 12), animated: false })
+    scroll.current?.scrollTo({ y: Math.max(0, position - navHeight.current - 12), animated: true })
     setReviewsInView(reviews)
+  }
+
+  function showCulture() {
+    cancelJump()
+    const inner = scroll.current?.getInnerViewNode()
+    if (inner) culture.current?.measureLayout(inner, (_, y) => {
+      scroll.current?.scrollTo({ y: Math.max(0, y - navHeight.current - 12), animated: true })
+    })
   }
 
   const active = !failed && company?.id === id ? company : undefined
   return <View style={S.container}>
-    <SolidTopbar title="公司详情" back right={
-      <View style={S.tools}>
-        {active?.reviewStatus === "reviewable" && <Link push asChild href={{ pathname: "/compare", params: { left: id } }}>
-          <Pressable accessibilityRole="link" style={S.compare}><Text style={S.compareText}>对比公司</Text></Pressable>
-        </Link>}
-        <SolidButton title="公司库" size="sm" variant="secondary" onPress={() => router.navigate("/search")} />
-      </View>
-    } />
-    {active && <View style={S.navigation}>
-      <Pressable accessibilityRole="button" accessibilityState={{ selected: !reviewsInView }}
-        onPress={() => showSection(false)} style={[S.navItem, !reviewsInView && S.selected]}>
-        <Text style={[S.navText, !reviewsInView && S.highlight]}>概览</Text>
-      </Pressable>
-      <Link push asChild href={`/company/${id}/ratings`}>
-        <Pressable accessibilityRole="link" style={S.navItem}><Text style={S.navText}>评分</Text></Pressable>
-      </Link>
-      <Pressable accessibilityRole="button" accessibilityState={{ selected: reviewsInView }}
-        onPress={() => showSection(true)} style={[S.navItem, reviewsInView && S.selected]}>
-        <Text style={[S.navText, reviewsInView && S.highlight]}>评价</Text>
-      </Pressable>
-      <Link push asChild href={{ pathname: "/company/[id]/community", params: { id, name: active.shortName || active.name } }}>
-        <Pressable accessibilityRole="link" style={S.navItem}><Text style={S.navText}>社区</Text></Pressable>
-      </Link>
-      <Link push asChild href={{ pathname: "/company/[id]/colleagues", params: { id } }}>
-        <Pressable accessibilityRole="link" style={S.navItem}>
-          <Text style={S.navText}>同事圈</Text>
-        </Pressable>
-      </Link>
-    </View>}
-    <ScrollView ref={scroll} contentContainerStyle={S.content} scrollEventThrottle={16}
+    <AppTopbar back />
+    <ScrollView ref={scroll} contentContainerStyle={S.content} scrollEventThrottle={16} stickyHeaderIndices={active ? [1] : undefined}
       onContentSizeChange={() => {
         // RN Web's onLayout can miss a pure position change when a sibling grows.
         const inner = scroll.current?.getInnerViewNode()
         if (inner) list.current?.measureLayout(inner, (_, y) => {
           reviewsTop.current = y
           reading.list(y)
+          // The public discussion preview can resize as it arrives. Keep an
+          // explicit reviews destination aligned only until the first gesture.
+          if (jumpToReviews.current) {
+            reading.stop()
+            scroll.current?.scrollTo({ y: Math.max(0, y - navHeight.current - 12), animated: false })
+          }
         })
       }}
       onScroll={event => {
         const { contentOffset, layoutMeasurement, contentSize } = event.nativeEvent
         reading.scroll(event.nativeEvent)
         if (reviewsTop.current !== undefined) {
-          const threshold = Math.min(reviewsTop.current, contentSize.height - layoutMeasurement.height)
+          const threshold = Math.min(reviewsTop.current - navHeight.current, contentSize.height - layoutMeasurement.height)
           const inView = contentOffset.y > 0 && contentOffset.y >= threshold - 16
           if (inView !== reviewsInView) setReviewsInView(inView)
         }
-      }} onScrollBeginDrag={reading.stop} onTouchMove={reading.stop}
-      {...Platform.OS === "web" && { onWheel: reading.stop, onKeyDown: (event: { key: string }) => {
-        if (["PageUp", "PageDown", "Home", "End", "ArrowUp", "ArrowDown", " "].includes(event.key)) reading.stop()
+      }} onScrollBeginDrag={cancelJump} onTouchMove={cancelJump}
+      {...Platform.OS === "web" && { onWheel: cancelJump, onKeyDown: (event: { key: string }) => {
+        if (["PageUp", "PageDown", "Home", "End", "ArrowUp", "ArrowDown", " "].includes(event.key)) cancelJump()
       } }}>
-      {failed ? <SolidCard variant="subtle" style={S.card}>
-        <Text accessibilityRole="alert" style={S.error}>公司信息暂时无法加载。</Text>
-        <SolidButton title="重新加载" variant="secondary" size="sm" onPress={() => setRetry(n => n + 1)} />
-      </SolidCard> : !company || company.id !== id ? (
-        <ActivityIndicator accessibilityLabel="正在加载公司" style={S.loader} color={colors.muted} />
-      ) : <>
-        <CompanyIntelligencePanel company={company} />
-        <CompanyDiscussionPreview key={"talk:" + company.id} companyId={company.id}
-          name={company.shortName || company.name} beforeOpen={reading.openDiscussion} ready={reading.preview} />
-        <CompanyReviews key={company.id} company={company} reading={reading} list={list} reviewsTop={reviewsTop} />
-        <AppFooter />
-      </>}
+      {active ? <CompanyIntelligencePanel company={active} showCulture={showCulture} showReviews={() => showSection(true)} />
+        : failed ? <SolidCard variant="subtle" style={S.card}>
+          <Text accessibilityRole="alert" style={S.error}>公司信息暂时无法加载。</Text>
+          <SolidButton title="重新加载" variant="secondary" size="sm" onPress={() => setRetry(n => n + 1)} />
+        </SolidCard> : <ActivityIndicator accessibilityLabel="正在加载公司" style={S.loader} color={colors.muted} />}
+      {active && <View onLayout={event => { navHeight.current = event.nativeEvent.layout.height }}>
+        <CompanySections id={id} name={active.shortName || active.name} active={reviewsInView ? "评价" : "概览"}
+          overview={() => showSection(false)} reviews={() => showSection(true)} />
+      </View>}
+      {active && <View style={S.glass}>
+        <Glass kind="card" radius={14} />
+        <CompanyProfile company={active} />
+        <CompanyDiscussionPreview companyId={id} name={active.shortName || active.name} beforeOpen={reading.openDiscussion} ready={reading.preview} />
+        {!!active.ratingCount && <RatingBreakdown id={id} summary={active.ratingBreakdown} />}
+        <View ref={culture} collapsable={false}>
+          <CompanyCulture company={active} />
+        </View>
+      </View>}
+      {active && <CompanyReviews company={active} reading={reading} list={list} reviewsTop={reviewsTop} />}
+      {active && <AppFooter />}
     </ScrollView>
   </View>
 }
@@ -224,21 +233,13 @@ function CompanyReviews({ company, reading, list, reviewsTop }: {
 
 const useStyles = themed(colors => StyleSheet.create({
   container: { flex: 1, backgroundColor: colors.bg },
-  tools: { flexDirection: "row", alignItems: "center", gap: 12 },
-  compare: { minHeight: 44, justifyContent: "center" },
-  compareText: { color: colors.orbit, fontSize: 13, fontWeight: "600" },
-  navigation: { width: "100%", maxWidth: 760, alignSelf: "center", flexDirection: "row", paddingHorizontal: 10,
-    borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border },
-  navItem: { minHeight: 46, flex: 1, minWidth: 44, alignItems: "center", justifyContent: "center",
-    borderBottomWidth: 2, borderBottomColor: "transparent" },
-  navText: { fontSize: 14, lineHeight: 21, fontWeight: "500", color: colors.muted },
-  selected: { borderBottomColor: colors.orbit },
-  highlight: { color: colors.orbit, fontWeight: "600" },
-  content: { width: "100%", maxWidth: 760, alignSelf: "center", padding: 16, gap: 13, paddingBottom: 40 },
+  content: { width: "100%", maxWidth: 760, alignSelf: "center", paddingHorizontal: 16, paddingBottom: 40 },
+  glass: { borderRadius: 14, borderWidth: 1, borderColor: colors.border, overflow: "hidden",
+    paddingVertical: 12, paddingHorizontal: 16, gap: 8, marginTop: 16, backgroundColor: colors.surface },
   loader: { marginTop: 64 },
   card: { padding: 16, gap: 8 },
   error: { color: colors.danger, fontWeight: "700", lineHeight: 21 },
-  reviews: { gap: 12 },
+  reviews: { gap: 12, marginVertical: 16 },
   sectionHeader: { flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between", alignItems: "center", gap: 8 },
   heading: { flexDirection: "row", gap: 8, alignItems: "baseline", flexWrap: "wrap" },
   sectionTitle: { fontSize: 17, fontWeight: "700", color: colors.ink },

@@ -459,9 +459,24 @@ export type Leaderboard = Record<"year" | "month", { label: string; leaders: Lea
 export function getLeaderboard() {
   return request<Leaderboard>("/api/companies/leaderboard")
 }
-export function getDirectory(q: string, page: number, sort: string, city: string) {
+export function getDirectory(q: string, page: number, sort: string, city: string, rated = false) {
   const params = new URLSearchParams({ q, page: String(page), sort, city })
+  if (rated) params.set("rated", "1")
   return request<DirectoryPage>("/api/companies/search?" + params)
+}
+
+export type CompanySubmission = { registeredName: string; city: string; industry: string }
+
+export async function submitCompany(input: CompanySubmission, owner: string) {
+  const token = await verifiedToken(owner)
+  type Receipt = { company: { id: string; registeredName: string; reviewStatus: "pending_review" } }
+  const confirmsSubmission = (data: unknown, status: number): data is Receipt => {
+    const company = (data as Partial<Receipt> | null)?.company
+    return status === 201 && typeof company?.id === "string" && !!company.id &&
+      company.registeredName === input.registeredName && company.reviewStatus === "pending_review"
+  }
+  return inSession(token, () => request("/api/companies/community-submissions",
+    { method: "POST", body: JSON.stringify(input) }, confirmsSubmission, token))
 }
 
 export type { EmployeeRating, RatingResult }
@@ -542,10 +557,20 @@ export function forumHead(companyId: string | undefined, signal: AbortSignal) {
   if (companyId) params.set("companyId", companyId)
   return request<{ id: string | null }>("/api/forum/posts?" + params, { signal })
 }
-export function forumFeed(companyId?: string, cursor?: string, view: ForumView = "latest", owner?: string) {
+// Share only the public permalink after an anonymous visibility check. Never
+// include the current route (it can hold private filters or a reply target).
+export async function publicPostLink(id: string) {
+  const path = encodeURIComponent(id)
+  const card = await request<{ title: string; company: string }>("/api/forum/posts/" + path + "/share", {}, undefined, null)
+  if (!card?.title?.trim() || !card.company?.trim()) throw new ApiError("帖子暂不可分享", 404)
+  return getWebUrl("/community/" + path)
+}
+
+export function forumFeed(companyId?: string, cursor?: string, view: ForumView = "latest", owner?: string, category?: ForumPost["category"]) {
   const params = new URLSearchParams()
   if (companyId) params.set("companyId", companyId)
   if (cursor) params.set("cursor", cursor)
+  if (category) params.set("category", category)
   const personal = view === "following" || view === "mine"
   params.set(personal ? "feed" : "sort", view)
   const path = "/api/forum/posts?" + params
@@ -645,4 +670,30 @@ export async function savedComparisonRequest(owner: string, desired?: Comparison
     headers: { "X-Sinan-Form-Owner": encodeURIComponent(owner) },
     body: desired === null ? undefined : JSON.stringify(desired),
   }, isComparisonResponse, token))
+}
+
+type CompanyPromise = {
+  id: string
+  promiseCategory: string
+  promiseDate: string
+  promiseText: string
+  outcomeStatus: "kept" | "partial" | "broken"
+  outcomeText: string
+}
+
+// The public endpoint returns moderated text only. Never use the viewer's
+// bearer token for this read, or carry through evidence or author metadata.
+export async function getCompanyPromises(companyId: string, signal: AbortSignal): Promise<CompanyPromise[]> {
+  const result = await request<{ records?: unknown }>(
+    "/api/promise-records?companyId=" + encodeURIComponent(companyId), { signal }, undefined, null,
+  )
+  if (!Array.isArray(result.records)) throw new ApiError("承诺记录暂时无法加载", 502)
+  return result.records.map(item => {
+    if (!item || item.companyId !== companyId || typeof item.id !== "string" ||
+      typeof item.promiseCategory !== "string" || typeof item.promiseText !== "string" ||
+      typeof item.promiseDate !== "string" || typeof item.outcomeText !== "string" ||
+      !["kept", "partial", "broken"].includes(item.outcomeStatus)) throw new ApiError("承诺记录格式错误", 502)
+    const { id, promiseCategory, promiseDate, promiseText, outcomeStatus, outcomeText } = item
+    return { id, promiseCategory, promiseDate, promiseText, outcomeStatus, outcomeText }
+  })
 }

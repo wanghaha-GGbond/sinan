@@ -14,13 +14,13 @@ const destinations = [
   { href: "/me", title: "我的", Icon: UserRound },
 ] as const
 
-function MainTabs() {
+function MainTabs({ reselect }: { reselect: () => void }) {
   const guard = useContext(TabNavigationGuard)
   const styles = useStyles()
   const COLORS = useColors()
   const { bottom } = useSafeAreaInsets()
-  const [root, , child] = useSegments() as string[]
-  const { company } = useGlobalSearchParams<{ company?: string }>()
+  const [root, sub, child] = useSegments() as string[]
+  const { company, intent } = useGlobalSearchParams<{ company?: string; intent?: string }>()
   if (root === "login" || root === "register") return null
   const selected = !root || root === "community" || root === "index" || (root === "company" && (child === "community" || child === "colleagues")) ? "/"
     : root === "cbti" ? company ? "/search" : "/me"
@@ -31,12 +31,16 @@ function MainTabs() {
         const active = selected === href
         const color = active ? COLORS.orbit : COLORS.muted
         return <Pressable key={href} accessibilityRole="tab" accessibilityLabel={title}
-          aria-selected={active} accessibilityState={{ selected: active }} style={styles.item} onPress={() => {
+          aria-selected={active} accessibilityState={{ selected: active }} style={({ pressed }) => [styles.item, pressed && styles.pressed]} onPress={() => {
+            if (active && (!root || root === "index" || (root === "me" && !sub) || (root === "search" && !intent))) {
+              reselect()
+              return
+            }
             const navigate = () => router.navigate(href === "/search" ? { pathname: href, params: { intent: "" } } : href)
             if (guard?.current) guard.current(navigate)
             else navigate()
           }}>
-          <View style={[styles.icon, active && styles.active]}><Icon size={21} color={color} /></View>
+          <View style={[styles.icon, active && styles.active]}><Icon size={19} strokeWidth={1.9} color={color} /></View>
           <Text style={{ color, fontSize: 12, fontWeight: active ? "700" : "500" }}>{title}</Text>
         </Pressable>
       })}
@@ -61,7 +65,9 @@ function Navigation() {
 
   return <TabNavigationGuard.Provider value={guard}>
     <StatusBar style={mode === "dark" ? "light" : "dark"} />
-    <Tabs backBehavior="history" screenOptions={{ headerShown: false, tabBarHideOnKeyboard: true, sceneStyle: { backgroundColor: colors.bg } }} tabBar={() => <MainTabs />}>
+    <Tabs backBehavior="history" screenOptions={{ headerShown: false, tabBarHideOnKeyboard: true, sceneStyle: { backgroundColor: colors.bg } }} tabBar={({ navigation, state }) =>
+      <MainTabs reselect={() => navigation.emit({ type: "tabPress", target: state.routes[state.index].key, canPreventDefault: true })} />
+    }>
       <Tabs.Screen name="index" options={{ title: "社区" }} />
       <Tabs.Screen name="search" options={{ title: "公司" }} />
       <Tabs.Screen name="me" options={{ title: "我的" }} />
@@ -72,8 +78,9 @@ function Navigation() {
 }
 
 const useStyles = themed(COLORS => StyleSheet.create({
-  bar: { flexDirection: "row", backgroundColor: COLORS.surface, borderTopColor: COLORS.border, borderTopWidth: StyleSheet.hairlineWidth, paddingTop: 5 },
+  bar: { flexDirection: "row", backgroundColor: COLORS.surface, borderTopColor: COLORS.borderSoft, borderTopWidth: 1, paddingTop: 6 },
   item: { flex: 1, minHeight: 52, alignItems: "center", justifyContent: "center", gap: 3 },
+  pressed: { opacity: 0.65 },
   icon: { width: 48, height: 28, borderRadius: 16, justifyContent: "center", alignItems: "center" },
-  active: { backgroundColor: COLORS.orbitSoft },
+  active: { backgroundColor: COLORS.orbitSoft, borderWidth: 1, borderColor: COLORS.orbit + "33" },
 }))
