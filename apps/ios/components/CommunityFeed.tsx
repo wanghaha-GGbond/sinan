@@ -1,4 +1,4 @@
-import { useCallback, useContext, useEffect, useRef, useState } from "react"
+import { Fragment, useCallback, useContext, useEffect, useRef, useState } from "react"
 import { ActivityIndicator, Keyboard, Platform, Pressable, RefreshControl, ScrollView, Text, View, useWindowDimensions } from "react-native"
 import { router, useFocusEffect, useScrollToTop, type Href } from "expo-router"
 import { comparisonStarter, type ComparisonKey } from "@sinan/shared/company-comparison"
@@ -11,6 +11,7 @@ import { useColors } from "./Appearance"
 import { Bell, LayoutGrid, Menu, RefreshCw, Search, X } from "lucide-react-native"
 import { ForumExplore, NewDiscussions, type ExploreHandle } from "./ForumExplore"
 import { CompanyOrbit, CommunityShortcuts } from "./CompanyOrbit"
+import { FeedRating } from "./FeedRating"
 import { CommunityWorkplace } from "./CommunityWorkplace"
 import { FollowingCompanies, type FollowFilter } from "./FollowingCompanies"
 import { ForumComposer, ForumReceipt, type ForumDrafts, type ForumOutcome } from "./ForumComposer"
@@ -68,7 +69,7 @@ function FollowButton({ id, owner, login, denied }: {
 
 type FeedReturn = {
   view: ForumView; pages: number; offset: number; writing: boolean
-  workplaceExpanded: boolean
+  workplaceExpanded: boolean; ratingDismissed: boolean
   editor?: string; orbitId?: string
   expanded: Map<string, boolean>; anchor?: { id: string; top: number }
 }
@@ -136,6 +137,8 @@ export function CommunityFeed({ category, companyId, name, initialView, compose,
   const request = useRef(0)
   const paging = useRef(false)
   const seenPages = useRef(new Set<string>())
+  const validNext = useCallback((next: string | null, after?: string) =>
+    next === null || (typeof next === "string" && !!next.trim() && next !== after && !seenPages.current.has(next)), [])
   const explore = useRef<ExploreHandle>(null)
   // An in-flight submission must never erase the next user's work.
   const [drafts, setDrafts] = useState<ForumDrafts>(() => new Map())
@@ -150,6 +153,14 @@ export function CommunityFeed({ category, companyId, name, initialView, compose,
   const compact = useWindowDimensions().height < 610
   const [menu, setMenu] = useState(false)
   const [workplaceExpanded, setWorkplaceExpanded] = useState(true)
+  const [ratingDismissed, setRatingDismissed] = useState(false)
+  const inlineRating = home && view === "latest" && posts.length > 0
+  // Leave a post between the invitation and the footer on short feeds.
+  // Never place it early while the next page can still extend this list.
+  const ratingAfter = posts.length >= 4 ? 4 : cursor ? 0 : Math.max(1, posts.length - 1)
+  const viewportHeight = useRef(0)
+  const contentHeight = useRef(0)
+  const pauseFill = useRef(false)
   const following = view === "following" && !companyId && !replyTo
   const [followFilter, setFollowFilter] = useState<FollowFilter>()
   const [initialCompany, setInitialCompany] = useState<string>()
@@ -195,6 +206,8 @@ export function CommunityFeed({ category, companyId, name, initialView, compose,
     owner.current = undefined
     currentDrafts.current.clear()
     setChange(undefined)
+    setRatingDismissed(false)
+    setWorkplaceExpanded(true)
     setUndoError("")
     reopen.current = undefined
     setDrafts(new Map())
@@ -308,7 +321,7 @@ export function CommunityFeed({ category, companyId, name, initialView, compose,
     const anchor = id && y !== undefined && listTop.current !== undefined
       ? { id, top: listTop.current + y - offset.current } : undefined
     const position = {
-      view, writing, workplaceExpanded, anchor, editor, orbitId, offset: offset.current, pages: Math.min(4, pages.current),
+      view, writing, workplaceExpanded, ratingDismissed, anchor, editor, orbitId, offset: offset.current, pages: Math.min(4, pages.current),
       expanded: new Map([...expanded.current].slice(-12)),
     }
     returningDrafts.set(position, { owner: user, filter: following ? followFilter : undefined,
@@ -316,7 +329,7 @@ export function CommunityFeed({ category, companyId, name, initialView, compose,
     leftViaLink.current = true
     if (Platform.OS === "web") history.save(position)
     else localReturn.current = position
-  }, [checking, view, writing, workplaceExpanded, user, history, drafts, following, followFilter])
+  }, [checking, view, writing, workplaceExpanded, ratingDismissed, user, history, drafts, following, followFilter])
 
   // Browser Back may recreate the tab. Reuse the existing account-checked
   // memory handoff; never pass text or identity in navigation parameters.
@@ -347,6 +360,7 @@ export function CommunityFeed({ category, companyId, name, initialView, compose,
     const current = ++request.current
     paging.current = false
     seenPages.current = new Set()
+    pauseFill.current = false
     setGate(undefined)
     setVerificationError(false)
     setResumed(undefined)
@@ -385,6 +399,7 @@ export function CommunityFeed({ category, companyId, name, initialView, compose,
         requestedView.current = saved.view
         setView(saved.view)
         setWorkplaceExpanded(saved.workplaceExpanded)
+        setRatingDismissed(saved.ratingDismissed)
         setDrafts(prior.drafts)
         setWriting(saved.writing)
         if (saved.editor && prior.drafts.has(saved.editor)) {
@@ -393,6 +408,8 @@ export function CommunityFeed({ category, companyId, name, initialView, compose,
         }
       } else if (owner.current !== viewer?.id || returning) {
         if (owner.current !== viewer?.id) {
+          setRatingDismissed(false)
+          setWorkplaceExpanded(true)
           setChange(undefined)
           setUndoError("")
           reopen.current = undefined
@@ -449,16 +466,16 @@ export function CommunityFeed({ category, companyId, name, initialView, compose,
       const sort = requestedView.current
       const first = await forumFeed(companyId, undefined, sort, owner.current, category)
       if (current !== request.current) return null
-      if (!Array.isArray(first.posts)) throw new Error("社区加载失败")
+      if (!Array.isArray(first.posts) || !validNext(first.nextCursor)) throw new Error("社区加载失败")
       const entries = new Map(first.posts.map(item => [item.id, item]))
       let cursor = first.nextCursor
       pages.current = 1
-      while (cursor && saved && pages.current < saved.pages) {
+      while (cursor && ((saved && pages.current < saved.pages) || (!entries.size && pages.current < 4))) {
         try {
           const next = await forumFeed(companyId, cursor, sort, owner.current, category)
           if (current !== request.current) return null
-          if (!Array.isArray(next.posts) || (next.nextCursor && (cursor === next.nextCursor || seenPages.current.has(next.nextCursor)))) throw new Error("分页加载失败")
-          next.posts.forEach(post => entries.set(post.id, post))
+          if (!Array.isArray(next.posts) || !validNext(next.nextCursor, cursor)) throw new Error("分页加载失败")
+          next.posts.forEach(post => { if (!entries.has(post.id)) entries.set(post.id, post) })
           seenPages.current.add(cursor)
           cursor = next.nextCursor
           pages.current++
@@ -470,6 +487,7 @@ export function CommunityFeed({ category, companyId, name, initialView, compose,
           break
         }
       }
+      pauseFill.current = !entries.size && !!cursor
       return { posts: Array.from(entries.values()), nextCursor: cursor, detail: undefined }
     }
     Promise.all([session, loadFeed()]).then(([viewer, result]) => {
@@ -512,27 +530,53 @@ export function CommunityFeed({ category, companyId, name, initialView, compose,
       setPosts([])
       setDiscussion(undefined)
     }
-  }, [category, companyId, compose, refresh, history, initialView, replyTo, replyId, previewCompanyId, source, denyPrivate]))
+  }, [category, companyId, compose, refresh, history, initialView, replyTo, replyId, previewCompanyId, source, denyPrivate, validNext]))
+
+  function fillViewport() {
+    // Short responses can leave no scrollable distance for the next onScroll.
+    if (!checking && !busy && !failed && !moreFailed && !restore.current && !pauseFill.current &&
+        viewportHeight.current > 0 && contentHeight.current > 0 && contentHeight.current <= viewportHeight.current + 1) {
+      void more()
+    }
+  }
 
   async function more() {
-    if (!cursor || busy || paging.current) return
+    if (!cursor || busy || paging.current || seenPages.current.has(cursor)) return
     const current = request.current
     paging.current = true
     setBusy(true)
     setMoreFailed(false)
     try {
-      const data = await forumFeed(companyId, cursor, view, owner.current, category)
-      if (current !== request.current) return
-      if (!Array.isArray(data.posts) || (data.nextCursor && (cursor === data.nextCursor || seenPages.current.has(data.nextCursor)))) throw new Error("分页加载失败")
-      seenPages.current.add(cursor)
-      const pending = retryPosition.current
-      if (pending && data.posts.some(item => item.id === pending.anchor?.id)) {
-        restore.current = pending
-        retryPosition.current = undefined
-      } else if (!data.nextCursor) retryPosition.current = undefined
-      pages.current++
-      setPosts(list => Array.from(new Map([...list, ...data.posts].map(item => [item.id, item])).values()))
-      setCursor(data.nextCursor)
+      const known = new Set(posts.map(item => item.id))
+      let after: string | null = cursor
+      pauseFill.current = false
+      // Blocked posts, overlapping pages and live reordering can leave no
+      // new items. Advance a bounded number of times, preserving the first
+      // uncommitted cursor for a manual retry on slow or broken connections.
+      for (let tries = 0; tries < 3 && after; tries++) {
+        const data: Awaited<ReturnType<typeof forumFeed>> = await forumFeed(companyId, after, view, owner.current, category)
+        if (current !== request.current) return
+        if (!Array.isArray(data.posts) || !validNext(data.nextCursor, after)) throw new Error("分页加载失败")
+        const added = data.posts.filter(item => {
+          if (known.has(item.id)) return false
+          known.add(item.id)
+          return true
+        })
+        seenPages.current.add(after)
+        pages.current++
+        after = data.nextCursor
+        setCursor(after)
+        const pending = retryPosition.current
+        if (pending && added.some(item => item.id === pending.anchor?.id)) {
+          restore.current = pending
+          retryPosition.current = undefined
+        } else if (!after) retryPosition.current = undefined
+        if (added.length) {
+          setPosts(list => [...list, ...added])
+          break
+        }
+        if (tries === 2 && after) pauseFill.current = true
+      }
     } catch (cause) {
       if (current === request.current && !(personal && denyPrivate(cause))) setMoreFailed(true)
     }
@@ -720,7 +764,10 @@ export function CommunityFeed({ category, companyId, name, initialView, compose,
       <Action label="任职认证" onPress={() => go("/me/workplaces")} />
       <Action label="工位人设" onPress={() => go("/cbti")} />
     </View>}
-    <ScrollView ref={scroll} scrollEventThrottle={16} onScrollBeginDrag={() => { movement.current++ }} onScroll={event => {
+    <ScrollView ref={scroll} scrollEventThrottle={16}
+      onLayout={event => { viewportHeight.current = event.nativeEvent.layout.height; fillViewport() }}
+      onContentSizeChange={(_, height) => { contentHeight.current = height; fillViewport() }}
+      onScrollBeginDrag={() => { movement.current++ }} onScroll={event => {
       const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent
       const down = contentOffset.y > offset.current
       offset.current = Math.max(0, contentOffset.y)
@@ -785,16 +832,20 @@ export function CommunityFeed({ category, companyId, name, initialView, compose,
       {following && !checking && user && <FollowingCompanies key={user} owner={user} fromPersonal={filtered} filter={followFilter} reveal={reveal}
         change={setFollowFilter} beforeOpen={() => beforeOpen()} denied={denyPrivate} emptyFeed={!busy && !failed && !posts.length} />}
       {!checking && (!following || !busy || !!posts.length) && <View onLayout={event => { listTop.current = event.nativeEvent.layout.y; restoreOffset() }}>
-        {posts.map(item => <ForumDiscussion owner={user} interrupted={interrupted} recovered={resumed === item.id}
+        {posts.map((item, index) => <Fragment key={[item.companyId, item.id, user].join("/")}>
+          <ForumDiscussion owner={user} interrupted={interrupted} recovered={resumed === item.id}
           reveal={reveal} returnEditor={returnEditor}
-          key={[item.companyId, item.id, user].join("/")} item={item} inCompany={!!companyId}
+          item={item} inCompany={!!companyId}
           expanded={expanded.current.get(item.id)} onToggle={open => expanded.current.set(item.id, open)}
           beforeOpen={() => beforeOpen(item.id)} measure={y => { rows.current.set(item.id, y); restoreOffset() }}
           changed={contentChanged} denied={cause => owner.current === user && !external.current && denyPrivate(cause)}
           drafts={drafts} initial={discussion} replyId={replyId} quoting={quoting} login={signIn} update={result => {
             if (external.current || owner.current !== user) return
             setPosts(list => list.map(post => post.id === item.id ? { ...post, ...result } : post))
-          }} />)}
+          }} />
+          {inlineRating && !ratingDismissed && index + 1 === ratingAfter &&
+            <FeedRating dismiss={() => setRatingDismissed(true)} beforeOpen={() => beforeOpen(item.id)} />}
+        </Fragment>)}
       </View>}
       {busy ? <ActivityIndicator accessibilityLabel={replyTo ? "正在加载帖子" : "正在加载讨论"} color={colors.muted} /> : failed === "missing" &&
         notice && notice.kind !== "unblocked" && replyTo === notice.postId ? <Action label="返回社区" onPress={() => router.navigate("/")} />
@@ -807,14 +858,15 @@ export function CommunityFeed({ category, companyId, name, initialView, compose,
           <Text style={S.name}>{view === "following" ? "关注你感兴趣的公司" : "查看自己发布的帖子"}</Text>
           <Text style={S.text}>{view === "following" ? "登录后，在公司社区点「关注」，有新讨论时就能在这里看到。" : "登录后可以查看自己的发帖和审核状态。"}</Text>
           <Action active label="登录" onPress={() => login()} />
-        </View> : !posts.length ? !following && !outcome && <View style={S.panel}>
+        </View> : cursor ? <Action label={moreFailed ? "加载失败，重试" : "更多讨论"} onPress={more} />
+        : !posts.length && !following && !outcome && <View style={S.panel}>
           <Text style={S.text}>{companyId ? "还没有公开讨论，来分享你的工作体验吧。" : category ? "这个话题还没有公开讨论。" : "还没有帖子，去公司社区聊聊吧。"}</Text>
           {!companyId && <Action label="找公司讨论" onPress={() => router.navigate("/search")} />}
-        </View> : cursor && <Action label={moreFailed ? "加载失败，重试" : "更多讨论"} onPress={more} />}
+        </View>}
       {!filtered && !checking && !busy && !failed && !cursor && !personal &&
         (companyId ? !!posts.length && <Action label="接着逛社区 →" onPress={() => router.navigate("/")} />
           : <>
-            <CommunityWorkplace member={!!user} expanded={workplaceExpanded} toggle={() => setWorkplaceExpanded(value => !value)}
+            <CommunityWorkplace includeRating={!posts.length} member={!!user} expanded={workplaceExpanded} toggle={() => setWorkplaceExpanded(value => !value)}
               beforeOpen={() => beforeOpen()} />
             <ForumExplore ref={explore} beforeOpen={beforeOpen} refresh={refreshFeed} />
           </>)}

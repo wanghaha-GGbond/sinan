@@ -59,8 +59,16 @@ export function CompanyOrbit({ posts, beforeOpen }: Pick<ShortcutProps, "posts" 
       if (Math.abs(dx) > 48 && Math.abs(dy) < 38) move(dx < 0 ? 1 : -1)
     },
   })
-  const nearby = posts.filter(item => item.status === "visible" &&
-    (room.companyId ? item.companyId === room.companyId : item.category === room.category)).slice(0, 2)
+  // Each satellite should lead to a distinct company (or topic in a company room).
+  const nearby: ForumPost[] = []
+  const labelFor = (item: ForumPost) => room.companyId ? categories[item.category] : item.companyName
+  for (const item of posts) {
+    if (item.status !== "visible") continue
+    if (room.companyId ? item.companyId !== room.companyId : item.category !== room.category) continue
+    if (nearby.some(other => labelFor(other) === labelFor(item))) continue
+    nearby.push(item)
+    if (nearby.length === 2) break
+  }
   return <View style={S.orbit}>
     <View {...swipe.panHandlers} style={{ width: size, height: size * 440 / 512 }}>
       <OrbitTrace />
@@ -71,7 +79,7 @@ export function CompanyOrbit({ posts, beforeOpen }: Pick<ShortcutProps, "posts" 
         </TouchableOpacity>
       </Link>
       {!compact && nearby.map((post, index) => {
-        const label = room.companyId ? categories[post.category] : post.companyName
+        const label = labelFor(post)
         return <Link key={post.id} push asChild href={{ pathname: "/community", params: { replyTo: post.id, companyId: post.companyId } }}>
           <TouchableOpacity activeOpacity={0.65} accessibilityRole="link" accessibilityLabel={label + " · " + post.title}
             onPress={() => beforeOpen()} style={StyleSheet.flatten([S.satellite, index === 0 ? S.first : S.second])}>

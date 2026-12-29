@@ -2544,7 +2544,7 @@ test("an anonymous department review requires all five scores and submits only t
   expect(writes).toEqual([{ owner: member.id, auth: "Bearer signal-test-only", body: {
     companyId: id, departmentId: signalDepartment.id, authorRole: "intern", employmentStatus: "实习生",
     title, content, jobTitle: "", city: company.city, directionScore: 7, recommendToJoin: true,
-    ratingDimensions: { pay_worth: 1, overtime_truth: 2, leader: 3, growth: 4, promise_delivery: 5 },
+    ratingDimensions: { pay_worth: 0.5, overtime_truth: 2, leader: 2.5, growth: 4, promise_delivery: 4.5 },
     questionnaire: { tags: [], salaryRange: null, collaborationScore: 9, salaryScore: 0,
       workLifeBalanceScore: 4, managementClarityScore: 5, growthScore: 8, integrityScore: 9 },
   } }])

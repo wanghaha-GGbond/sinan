@@ -11,6 +11,13 @@ export async function verifyReadinessSchema(execute: (query: SQL) => Promise<{ r
   const result = await execute(sql`
     select id from drizzle.__drizzle_migrations
     where created_at = ${latest.when}
+    and exists (
+      select 1 from pg_attribute a join pg_constraint c
+        on c.conrelid = a.attrelid and a.attnum = any(c.conkey)
+      where a.attrelid = 'company_ratings'::regclass and a.attname = 'stars'
+        and a.atttypid = 'numeric'::regtype and a.atttypmod = -1 and a.attnotnull
+        and c.conname = 'company_ratings_half_stars' and c.contype = 'c' and c.convalidated
+    )
     and not exists (
       select u.session_version, u.email_verified_at, t.token_hash, t.session_version, t.expires_at,
       r.count, r.reset_at, c.code_hash, c.attempts, c.delivered_at, c.expires_at,
@@ -18,7 +25,7 @@ export async function verifyReadinessSchema(execute: (query: SQL) => Promise<{ r
       from users u, password_reset_tokens t, security_rate_limits r, registration_codes c, pulse_checkins p where false
     )
     and not exists (
-      select r.user_id, s.score, s.submitted_at, c.user_id, c.left_id, c.right_id, c.focus
+      select r.user_id, r.stars, r.dimensions, r.work_style, s.score, s.dimensions, s.submitted_at, c.user_id, c.left_id, c.right_id, c.focus
       from company_ratings r, company_rating_samples s, saved_company_comparisons c where false
     )
     and not exists (

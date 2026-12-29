@@ -7,6 +7,7 @@ import { Glass } from "./Glass"
 
 type Props = {
   member: boolean
+  includeRating: boolean
   expanded: boolean
   toggle: () => void
   beforeOpen: () => void
@@ -14,28 +15,29 @@ type Props = {
 
 // Workplace names, proof and membership belong on the private screen. The
 // public feed never requests them or assumes the reader works at a nearby post.
-export function CommunityWorkplace({ member, expanded, toggle, beforeOpen }: Props) {
+export function CommunityWorkplace({ member, expanded, toggle, beforeOpen, includeRating }: Props) {
   const S = useDirectoryStyles(), colors = useColors()
+  const heading = includeRating ? "你的公司怎么样？" : "加入同事圈"
   const Chevron = expanded ? ChevronUp : ChevronDown
   const tap = { minHeight: 44, flexDirection: "row", alignItems: "center", gap: 4 } as const
   const choice = { ...tap, flexGrow: 1, justifyContent: "center", paddingHorizontal: 10, borderRadius: 22 } as const
   return <View testID="community-workplace" style={[S.card, { marginTop: 16, paddingVertical: 5, gap: 0 }]}>
     <Glass kind="board" />
-    <Pressable accessibilityRole="button" accessibilityLabel="你的公司怎么样？" accessibilityState={{ expanded }}
+    <Pressable accessibilityRole="button" accessibilityLabel={heading} accessibilityState={{ expanded }}
       aria-expanded={expanded} onPress={toggle} style={({ pressed }) => [S.row, tap, pressed && { opacity: 0.6 }]}>
-      <Text style={[S.name, { flex: 1 }]}>你的公司怎么样？</Text>
+      <Text style={[S.name, { flex: 1 }]}>{heading}</Text>
       <Chevron size={18} color={colors.muted} accessible={false} />
     </Pressable>
     {expanded && <>
-      <Text style={[S.meta, { marginBottom: 12 }]}>在职、离职都能打分。认证后可加入同事圈。</Text>
+      <Text style={[S.meta, { marginBottom: 12 }]}>{includeRating ? "在职、离职都能打分。认证后可加入同事圈。" : "认证现在或曾经的任职经历，和同事一起聊聊。"}</Text>
       <View style={[S.row, { flexWrap: "wrap" }]}>
-        <Link push asChild href={{ pathname: "/search", params: { intent: "rate" } }}>
+        {includeRating && <Link push asChild href={{ pathname: "/search", params: { intent: "rate" } }}>
           <TouchableOpacity activeOpacity={0.65} accessibilityRole="link" accessibilityLabel="给我的公司打分" onPress={beforeOpen}
             style={{ ...choice, backgroundColor: colors.primary }}>
             <Star size={16} fill={colors.onPrimary} color={colors.onPrimary} accessible={false} />
             <Text style={[S.action, S.selectedText]}>给公司打分</Text>
           </TouchableOpacity>
-        </Link>
+        </Link>}
         <Link push asChild href={{ pathname: "/search", params: { intent: "verify" } }}>
           <TouchableOpacity activeOpacity={0.65} accessibilityRole="link" accessibilityLabel="申请任职认证" onPress={beforeOpen}
             style={{ ...choice, backgroundColor: colors.surface }}>

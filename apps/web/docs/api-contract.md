@@ -20,7 +20,9 @@ Phase 7 已完成认证与授权，全量 API 均已实现并可支持真实登�
 | `DELETE /api/review-discussions/:discussionId` | 已实现 | Phase 6 |
 | `PATCH /api/moderation/review-discussions/:discussionId` | 已实现 | Phase 6 |
 | `GET /api/companies/:id` | 契约已定义 | 后续 |
-| `GET /api/companies/:id/ratings` | 契约已定义 | 后续 |
+| `GET /api/companies/:id/ratings` | 已实现 | V1.6 |
+| `PUT /api/companies/:id/ratings` | 已实现 | V1.6 |
+| `GET /api/me/ratings` | 已实现 | V1.6 |
 
 ---
 
@@ -218,17 +220,13 @@ type CreateCompanyResponse = {
 
 ## GET /api/companies/:id/ratings
 
-方向评分页数据。
+返回 `@sinan/shared` 的 `CompanyRatingResult`。只有当前账号能读取自己的 `mine`。未登录或该账号没有独立打分时，`mine` 为 `null`。
 
-Response:
+`summary.count` 为独立账号数。每个账号优先计入独立打分，否则取其最近一篇公开长评的 `directionScore / 2`。总体均分 `summary.stars` 可为 0，无样本时为 `null`。各分项按有效答案分别统计人数和均分，跳过的分项不计入分母。均分保留一位小数。
 
-```ts
-type CompanyRatings = {
-  company: CompanyDetail
-  sampleSize: number
-  lastUpdatedAt: string
-}
-```
+## GET /api/me/ratings
+
+返回当前账号的 `MyRatingsPage`。每条记录的 `stars` 为原始星数，含半星。按更新时间倒序分页，下一页传入响应的 `nextCursor` 作为 `cursor`。
 
 ## GET /api/companies/:id/reviews
 
@@ -275,7 +273,7 @@ type CreateReviewRequest = {
   title: string
   content: string
   directionScore: number
-  dimensions?: Record<string, number>
+  ratingDimensions?: Partial<EmployeeRating["dimensions"]>
   interviewDifficulty?: number
   salaryRange?: string
 }
@@ -291,28 +289,15 @@ type CreateReviewResponse = {
 }
 ```
 
-## POST /api/companies/:id/ratings
+## PUT /api/companies/:id/ratings
 
-提交匿名方向评分。
+登录后提交 `@sinan/shared` 的 `EmployeeRating`，更新当前账号在该公司的唯一一条打分。请求包含 `role`、`stars` 和 `dimensions`。五项 `pay_worth`、`growth`、`leader`、`overtime_truth`、`promise_delivery` 均必填。省略 `workStyle` 会保留原回答，传 `null` 会清除原回答。
 
-Request:
+总体和分项均接受 0.5 至 5 的数字，步长 0.5。字符串、0、越界值和其他小数返回 400。长评的 `ratingDimensions` 同样支持半星，选择部门后须答完五项。长评原有的方向分和十分制问卷仍使用 0 至 10。
 
-```ts
-type CreateRatingRequest = {
-  directionScore: number
-  dimensions: Record<string, number>
-  note?: string
-}
-```
+服务端返回 `CompanyRatingResult`。只有 `mine` 与请求中的身份、星数、全部分项和显式提交的工作方式一致时，客户端才确认保存成功。
 
-Response:
-
-```ts
-type CreateRatingResponse = {
-  status: "anonymous_preview" | "pending_review"
-  previewScore: number
-}
-```
+部署前执行数据库迁移 `0035_half_star_ratings`。迁移会在事务内以原值将 `company_ratings.stars` 转为 `numeric` 并更新约束。表在修改期间会被独占锁定。
 
 ## POST /api/ai/cbti/analyze
 

@@ -2,10 +2,14 @@
 
 ## 构建配置
 
-- Bundle ID 为 `com.sinan.app`。V1.6 的开发版本为 `1.6.0 (3)`，版本源为 `apps/ios/app.json`。EAS 在本地版本源上递增生产构建号，临时 CI 环境的修改不会回写仓库。再次构建前先核对 App Store Connect 已使用的号码。
+- Bundle ID 为 `com.sinan.app`。V1.6 的开发版本为 `1.6.0 (4)`，版本源为 `apps/ios/app.json`。EAS 在本地版本源上递增生产构建号，临时 CI 环境的修改不会回写仓库。再次构建前先核对 App Store Connect 已使用的号码。
 - 生产会话使用 Web API JWT，存放在 iOS Keychain。Web 预览使用 AsyncStorage。
 - preview 使用 `https://staging.sinanapp.cn`，production 使用 `https://sinanapp.cn`。两者都启用 `EXPO_PUBLIC_LAUNCH_SCOPE_ONLY=true`，旧演示页面的入口会返回首页。
 - Expo app config 声明了 Privacy Manifest 中的访问原因和采集类型，EAS CNG 构建时生成原生清单。
+
+## 构建 4 服务升级
+
+先在恢复演练库运行 `0035_half_star_ratings`。变更列类型会锁定评分表，按数据规模安排维护窗口并核对样本数与总分。服务更新后运行 `npm run release:check-service`，确认健康检查声明 `features.halfStarRatings`。上线后不要直接改回整数列，以免丢失半星。构建 3 只接受整星，读取半星时可能拒绝本人记录或低于 1 的分项均值。内测时让旧构建继续使用隔离库，启用半星前升级所有测试端。回退界面时保留构建 4 的评分读取与校验逻辑。
 
 ## 首次关联
 

@@ -26,7 +26,7 @@ export async function inspectService(send = fetch, support = process.env.EXPO_PU
       && r.schema === "compatible" && r.authContract >= 2 && r.features?.forumAuthorBlocks === true
       && r.features.workplacePosition === true && r.features.companyInsights === true && r.features.reviewComments === true
       && r.features.reviewCommentIdempotency === true && r.features.privateSalaryRange === true
-      && r.features.workplaceAuthorBlocks === true && typeof r.release === "string" && r.release.trim().length > 0),
+      && r.features.workplaceAuthorBlocks === true && r.features.halfStarRatings === true && typeof r.release === "string" && r.release.trim().length > 0),
     check("/api/config/register", r => r?.emailDeliveryAvailable === true && r.emailVerificationRequired === true
       && typeof r.inviteRequired === "boolean"),
     check("/api/auth/me", r => r?.user === null && !("token" in r)),

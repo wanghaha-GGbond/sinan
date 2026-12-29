@@ -66,8 +66,10 @@ export async function getDepartmentInsights(
       .as("department_ratings")
     const first = sql`${ranked.ratingRank} = 1`
     const authorCount = sql<number>`count(*) filter (where ${first})`
-    const average = (dimension: string) =>
-      sql<number>`avg((${ranked.ratings}->>${dimension})::numeric) filter (where ${first})`
+    // Match the company summary. Round the exact decimal before converting to
+    // floating point, so a mean of 4.35 is displayed as 4.4 on both screens.
+    const average = (dimension: keyof DepartmentInsight["ratings"]) =>
+      sql<number>`round(avg((${ranked.ratings}->>${dimension}::text)::numeric) filter (where ${first}), 1)::float`
     const rows = await db.select({
       id: ranked.id,
       name: ranked.name,
@@ -88,11 +90,11 @@ export async function getDepartmentInsights(
       verifiedAuthorCount: Number(row.verifiedAuthorCount),
       reviewCount: Number(row.reviewCount),
       ratings: {
-        pay_worth: Number(Number(row.payWorth ?? 0).toFixed(1)),
-        growth: Number(Number(row.growth ?? 0).toFixed(1)),
-        leader: Number(Number(row.leader ?? 0).toFixed(1)),
-        overtime_truth: Number(Number(row.overtimeTruth ?? 0).toFixed(1)),
-        promise_delivery: Number(Number(row.promiseDelivery ?? 0).toFixed(1)),
+        pay_worth: row.payWorth,
+        growth: row.growth,
+        leader: row.leader,
+        overtime_truth: row.overtimeTruth,
+        promise_delivery: row.promiseDelivery,
       },
     }))
   } catch (error) {

@@ -4,7 +4,7 @@ import { inspectService } from "./check-release-service.mjs"
 
 const support = "service@example.test"
 const fixture = {
-  "/api/health/ready": { status: "ready", database: "reachable", configuration: "valid", schema: "compatible", release: "release", authContract: 2, features: { forumAuthorBlocks: true, workplacePosition: true, companyInsights: true, reviewComments: true, reviewCommentIdempotency: true, privateSalaryRange: true, workplaceAuthorBlocks: true } },
+  "/api/health/ready": { status: "ready", database: "reachable", configuration: "valid", schema: "compatible", release: "release", authContract: 2, features: { forumAuthorBlocks: true, workplacePosition: true, companyInsights: true, reviewComments: true, reviewCommentIdempotency: true, privateSalaryRange: true, workplaceAuthorBlocks: true, halfStarRatings: true } },
   "/api/config/register": { emailVerificationRequired: true, emailDeliveryAvailable: true, inviteRequired: true },
   "/api/auth/me": { user: null },
   "/api/forum/posts": { posts: [] },
@@ -53,7 +53,7 @@ test("the deployed backend must include company insights and workplace position 
 
 test("an older service or policy cannot pass as ready for the current iPhone app", async () => {
   const ready = fixture["/api/health/ready"]
-  for (const key of ["privateSalaryRange", "reviewCommentIdempotency", "workplaceAuthorBlocks"]) {
+  for (const key of ["privateSalaryRange", "reviewCommentIdempotency", "workplaceAuthorBlocks", "halfStarRatings"]) {
     const results = await check({ "/api/health/ready": { ...ready, features: { ...ready.features, [key]: undefined } } })
     assert.deepEqual(results.filter(r => r.error).map(r => r.path), ["/api/health/ready"])
   }

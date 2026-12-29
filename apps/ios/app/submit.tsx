@@ -25,6 +25,9 @@ const checks = [
   "没有出现真实姓名", "没有出现手机号、邮箱或住址", "没有出现直属领导姓名",
   "没有上传公司内部文件或截图", "没有泄露商业秘密或客户信息", "内容基于我的真实经历或合理主观感受",
 ]
+// Keep the original 0–10 answers alongside the half-star aggregates.
+const metricStars = (value: number) => Math.max(0.5, value / 2)
+
 const steps = ["公司与身份", "工作评分", "真实体验", "发布前确认"]
 function messageFor(error: unknown) {
   if (error instanceof ApiError) {
@@ -293,7 +296,7 @@ function ReviewForm({ owner, companyId, initialQuery, active, recheck, leaveRece
     const ratingDimensions: Parameters<typeof submitReview>[0]["ratingDimensions"] = {}
     for (const [key, , metric] of dimensions) {
       const value = scores[key]
-      if (metric && value !== undefined) ratingDimensions[metric] = Math.max(1, Math.round(value / 2))
+      if (metric && value !== undefined) ratingDimensions[metric] = metricStars(value)
     }
     try {
       const { review } = await submitReview({
@@ -422,11 +425,12 @@ function ReviewForm({ owner, companyId, initialQuery, active, recheck, leaveRece
         </View>
         {draft.department ? <>
           <Text style={S.name}>{draft.department.name} · 分项评价</Text>
-          <Text style={S.meta} accessibilityLiveRegion="polite">已评 {5 - missing.length} / 5 个必填项。汇总时换算为 5 分制。不了解部门情况，可以回上一步移除部门。</Text>
+          <Text style={S.meta} accessibilityLiveRegion="polite">已评 {5 - missing.length} / 5 个必填项。不了解部门情况，可以回上一步移除部门。</Text>
         </> : <>
           <Text style={S.name}>分项评价（选填）</Text>
           <Text style={S.meta}>只评你了解的方面，未评分的项目不会计入统计。</Text>
         </>}
+        <Text style={S.meta}>分项按半星汇总，7 分对应 3.5 星，0 和 1 分均按 0.5 星计。</Text>
         <Dimensions scores={scores} department={!!draft.department} onChange={values => update({ scores: values })} />
       </>}
       {step === 2 && <>
@@ -459,7 +463,10 @@ function ReviewForm({ owner, companyId, initialQuery, active, recheck, leaveRece
           <Text style={S.name}>{title.trim()}</Text>
           <Text style={S.text}>{content.trim()}</Text>
           {!!draft.tags.length && <Text style={S.meta}>{draft.tags.join(" · ")}</Text>}
-          {dimensions.map(([key, name]) => scores[key] !== undefined && <Text style={S.meta} key={key}>{name} {scores[key]} / 10</Text>)}
+          {dimensions.map(([key, name, metric]) => {
+            const value = scores[key]
+            return value !== undefined && <Text style={S.meta} key={key}>{name} {value} / 10{metric && ` · ${metricStars(value)} 星`}</Text>
+          })}
         </View>
         <View style={[S.row, { justifyContent: "flex-start" }]}>
           <ShieldCheck size={19} color={colors.primaryForeground} />
@@ -517,11 +524,12 @@ function Dimensions({ scores, department, onChange }: { scores: Scores; departme
   return <View style={S.card}>
     {dimensions.map(([key, label, metric]) => {
       const open = expanded === key
+      const value = scores[key]
       return <View key={key}>
         <Pressable accessibilityRole="button" accessibilityLabel={department && metric ? label + "，必填" : label} aria-expanded={open}
           accessibilityState={{ expanded: open }} onPress={() => setExpanded(open ? undefined : key)} style={[S.row, styles.option]}>
           <Text style={[S.text, { flex: 1 }]}>{label}</Text>
-          <Text style={S.meta}>{scores[key] === undefined ? department && metric ? "必填" : "未评" : scores[key] + " 分"}</Text>
+          <Text style={S.meta}>{value === undefined ? department && metric ? "必填" : "未评" : metric ? `${value} 分 · ${metricStars(value)} 星` : value + " 分"}</Text>
           <View style={{ transform: [{ rotate: open ? "180deg" : "0deg" }] }}><ChevronDown color={colors.muted} size={16} /></View>
         </Pressable>
         {open && <Numbers label={label} value={scores[key]} prefix={`submit-dim-${key}`}

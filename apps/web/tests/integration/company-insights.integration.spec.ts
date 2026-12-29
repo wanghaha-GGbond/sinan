@@ -19,6 +19,7 @@ import { signToken } from "../../src/lib/server/auth"
 import { GET as departmentPage } from "../../src/app/api/companies/[id]/departments/route"
 import { GET as companyReviews } from "../../src/app/api/companies/[id]/reviews/route"
 import { GET as sentiment } from "../../src/app/api/companies/[id]/sentiment/route"
+import { POST as submitReview } from "../../src/app/api/reviews/route"
 import { GET as reviewDetail } from "../../src/app/api/reviews/[reviewId]/route"
 import { reviewDiscussions } from "../../src/db/schema/review-discussions"
 import { DELETE as closeAccount } from "../../src/app/api/me/account/route"
@@ -35,7 +36,7 @@ const now = Date.now()
 const date = (offset: number) => new Date(now + offset * 86_400_000).toISOString().slice(0, 10)
 const companyId = randomUUID(), otherId = randomUUID(), departmentId = randomUUID(), otherDepartment = randomUUID()
 const ids = [companyId, otherId]
-const authors = Array.from({ length: 6 }, () => randomUUID())
+const authors = Array.from({ length: 10 }, () => randomUUID())
 const insights = () => departmentPage(request(`companies/${companyId}/departments?insights=1`), context(companyId))
 const trend = () => sentiment(request(`companies/${companyId}/sentiment`), context(companyId))
 const promises = () => publicPromises(request("promise-records?companyId=" + companyId))
@@ -64,14 +65,43 @@ test.afterEach(async () => {
   await db.delete(companies).where(inArray(companies.id, ids))
   await db.delete(anonymousProfiles).where(inArray(anonymousProfiles.userId, authors))
   await db.delete(securityRateLimits).where(inArray(securityRateLimits.key, authors.map(id => hash("promise-submit:" + id))))
+  await db.delete(securityRateLimits).where(inArray(securityRateLimits.key, [
+    hash("review-submit:user:" + authors[0]), hash("review-submit:ip:" + companyId),
+  ]))
   await db.delete(users).where(inArray(users.id, authors))
+})
+
+test("long reviews preserve half stars independently of the ten-point questionnaire", async () => {
+  const userId = authors[0]
+  await db.insert(users).values({ id: userId, trustLevel: 1 })
+  const token = await signToken({ userId, role: "user", sessionVersion: 0 })
+  const ratings = { pay_worth: 0.5, growth: 1.5, leader: 2.5, overtime_truth: 3.5, promise_delivery: 4.5 }
+  const questionnaire = { growthScore: 9, salaryScore: 0, stabilityScore: 10 }
+  const submit = (ratingDimensions: object) => submitReview(new NextRequest(api + "reviews", {
+    method: "POST",
+    headers: { ...ios, ...formHeaders(userId), Authorization: "Bearer " + token, "x-forwarded-for": companyId },
+    body: JSON.stringify({
+      companyId, departmentId, authorRole: "intern", title: "第一次参加团队周会",
+      content: "团队每周会留出时间，一起回顾任务进展和下一阶段的安排，也会给新人提供交流机会。",
+      ratingDimensions, directionScore: 7.5, questionnaire,
+    }),
+  }))
+  expect((await submit({ growth: 1.5 })).status).toBe(400)
+  expect((await submit({ ...ratings, growth: 1.25 })).status).toBe(400)
+  const response = await submit(ratings)
+  expect(response.status).toBe(201)
+  expect((await response.json()).review).toMatchObject({
+    ratingDimensions: ratings, questionnaire, directionScore: "7.5", status: "pending_review",
+  })
+  const rows = await db.select().from(reviews).where(eq(reviews.companyId, companyId))
+  expect(rows).toMatchObject([{ ratingDimensions: ratings, questionnaire, directionScore: "7.5" }])
 })
 
 test("only five independent complete department ratings unlock scores, never per-review department labels", async () => {
   const directory = await departmentPage(request(`companies/${companyId}/departments`), context(companyId))
   expect(directory.status).toBe(200)
   expect(await directory.json()).toEqual({ companyId, departments: [{ id: departmentId, name: "独立试验组" }] })
-  await db.insert(users).values(authors.map((id, index) => ({ id, trustLevel: index === 5 ? 0 : 1 })))
+  await db.insert(users).values(authors.slice(0, 6).map((id, index) => ({ id, trustLevel: index === 5 ? 0 : 1 })))
   const ratings = { pay_worth: 4, growth: 4, leader: 3, overtime_truth: 5, promise_delivery: 2 }
   const entry = (authorUserId: string) => ({
     companyId, departmentId, authorUserId, departmentHint: "小组内部代号", authorLabel: "匿名同事",
@@ -84,7 +114,7 @@ test("only five independent complete department ratings unlock scores, never per
     { ...entry(authors[0]), createdAt: new Date("2020-01-01"), ratingDimensions: { ...ratings, growth: 1 } },
     { ...entry(authors[4]), ratingDimensions: { growth: 1 } },
     // Older JSON with all five keys is still incomplete if one score isn't a valid number.
-    ...[null, "4", 6].map(growth => ({
+    ...[null, "4", "4.5", 4.25, 6].map(growth => ({
       ...entry(authors[4]), ratingDimensions: sql`${JSON.stringify({ ...ratings, growth })}::jsonb`,
     })),
     { ...entry(authors[4]), status: "hidden" },
@@ -112,15 +142,31 @@ test("only five independent complete department ratings unlock scores, never per
     }
   }
   await assertPrivate()
-  await db.insert(reviews).values(entry(authors[4]))
+  await db.insert(reviews).values({ ...entry(authors[4]), ratingDimensions: { ...ratings, growth: 0.5 } })
   expect(await (await insights()).json()).toEqual({ companyId, insights: [{
-    id: departmentId, name: "独立试验组", verifiedAuthorCount: 5, reviewCount: 6, ratings,
+    id: departmentId, name: "独立试验组", verifiedAuthorCount: 5, reviewCount: 6, ratings: { ...ratings, growth: 3.3 },
   }] })
   await assertPrivate()
   await db.update(users).set({ deletedAt: new Date() }).where(eq(users.id, authors[4]))
   expect(await (await insights()).json()).toEqual({ companyId, insights: [] })
   await db.update(users).set({ deletedAt: null, status: "suspended" }).where(eq(users.id, authors[4]))
   expect(await (await insights()).json()).toEqual({ companyId, insights: [] })
+})
+
+test("department averages round 4.35 to 4.4 before converting to floating point", async () => {
+  await db.insert(users).values(authors.map(id => ({ id, trustLevel: 1 })))
+  const ratings = { pay_worth: 0.5, leader: 5, overtime_truth: 2.5, promise_delivery: 1 }
+  await db.insert(reviews).values(authors.map((authorUserId, index) => ({
+    companyId, departmentId, authorUserId, authorLabel: "匿名同事", status: "visible" as const,
+    title: "分项评分", content: "部门均分隔离测试", directionScore: "8",
+    ratingDimensions: { ...ratings, growth: index < 7 ? 4.5 : 4 },
+  })))
+  const response = await insights()
+  expect(response.status).toBe(200)
+  expect(await response.json()).toEqual({ companyId, insights: [{
+    id: departmentId, name: "独立试验组", verifiedAuthorCount: 10, reviewCount: 10,
+    ratings: { ...ratings, growth: 4.4 },
+  }] })
 })
 
 test("sentiment returns only observed daily samples and scoped events in chronological order", async () => {

@@ -1,12 +1,13 @@
 import { eq, sql } from "drizzle-orm"
 import { ratingSamples as samples } from "@/db/schema/company-ratings"
 import type { ReviewRatingDimensions } from "@/lib/review-ratings"
+import { validStarVote } from "./complete-rating"
 
 export function ratingSummaryFields() {
   // An older review may omit a dimension. Use exactly the same set of
   // valid numeric votes for the mean and the corresponding sample count.
   const vote = (key: keyof ReviewRatingDimensions) => sql`case
-    when (${samples.dimensions} -> ${key}::text) in ('1'::jsonb, '2'::jsonb, '3'::jsonb, '4'::jsonb, '5'::jsonb)
+    when ${validStarVote(sql`${samples.dimensions} -> ${key}::text`)}
     then (${samples.dimensions} ->> ${key}::text)::numeric end`
   const avg = (key: keyof ReviewRatingDimensions) => sql<number | null>`round(avg(${vote(key)}), 1)::float`
   const count = (key: keyof ReviewRatingDimensions) => sql<number>`count(${vote(key)})::int`

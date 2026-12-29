@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test"
 import { directoryPageSize, directorySort, filterAndSortCompanies } from "../src/lib/company-directory"
+import companyDetails from "../src/lib/server/directory/existing.json"
 import directory from "../src/data/directory-logos.json"
 import sources from "../src/data/company-logo-sources.json"
 
@@ -121,5 +122,17 @@ test("featured breaks sequential stock-code ties consistently across pages witho
     const page = sorted.slice(offset, offset + directoryPageSize)
     expect(page.some(row => row.name.startsWith("*ST"))).toBe(true)
     expect(page.some(row => row.name.startsWith("中铁"))).toBe(true)
+  }
+})
+
+test("group headcounts keep their date and published source separate from rating samples", () => {
+  const entries = Object.values(companyDetails).filter(row => "countAsOf" in row && "countQualifier" in row && row.countQualifier.startsWith("集团 · "))
+  expect(entries.length).toBeGreaterThanOrEqual(18)
+  for (const row of entries) {
+    if (!("countAsOf" in row)) throw Error("missing headcount date")
+    expect(row.countSource).toMatch(/^https:\/\//)
+    expect(row.countAsOf).toMatch(/^\d{4}-\d{2}-\d{2}$/)
+    expect(row.countQualifier).toContain(row.countAsOf.slice(0, 7).replace("-", "."))
+    expect(Number.isSafeInteger(row.employeeCount)).toBe(true)
   }
 })

@@ -75,7 +75,11 @@ test("one collapsible workplace card follows the final post, above the company p
   await expect(topic).toBeVisible()
   await expect(card).toHaveCount(1)
   expect((await card.boundingBox()).y).toBeLessThan((await topic.boundingBox()).y)
-  const toggle = button(card, "你的公司怎么样？")
+  const rating = page.getByTestId("feed-rating")
+  await expect(rating).toHaveCount(1)
+  await expect(link(page, "给我的公司打分")).toHaveCount(1)
+  await expect(link(card, "给我的公司打分")).toHaveCount(0)
+  const toggle = button(card, "加入同事圈")
   await toggle.tap()
   await expect(toggle).toHaveAttribute("aria-expanded", "false")
   await expect(card.getByRole("link")).toHaveCount(0)
@@ -83,13 +87,13 @@ test("one collapsible workplace card follows the final post, above the company p
   await toggle.tap()
   await expect(link(card, "我的认证记录")).toHaveCount(0)
   for (const [name, href] of [["补充公司资料", "/add-company"], ["给我的公司打分", "/search?intent=rate"], ["申请任职认证", "/search?intent=verify"]]) {
-    const cta = link(card, name)
+    const cta = link(name === "给我的公司打分" ? rating : card, name)
     await expect(cta).toHaveAttribute("href", href)
     const box = await cta.boundingBox()
     expect(box.height).toBeGreaterThanOrEqual(44)
     expect(box.x + box.width).toBeLessThanOrEqual(page.viewportSize().width)
   }
-  await link(card, "给我的公司打分").tap()
+  await link(rating, "给我的公司打分").tap()
   await expect(button(page, "给示例科技打分")).toBeVisible()
   expect(privateReads).toEqual([])
   expect(errors).toEqual([])
@@ -97,6 +101,8 @@ test("one collapsible workplace card follows the final post, above the company p
 
 test("guests can choose a company from the empty feed and return to its verification screen after login", async ({ page }) => {
   const { card, errors, privateReads } = await home(page)
+  await expect(page.getByTestId("feed-rating")).toHaveCount(0)
+  await expect(link(card, "给我的公司打分")).toHaveAttribute("href", "/search?intent=rate")
   await link(card, "申请任职认证").tap()
   await expect(page).toHaveURL(/\/search\?intent=verify$/)
   await page.getByTestId("company-card-" + id).getByRole("link").first().tap()

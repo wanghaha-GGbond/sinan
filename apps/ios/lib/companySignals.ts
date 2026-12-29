@@ -78,7 +78,7 @@ function insights({ insights }: Record<string, unknown>): Insight[] {
     const values = {} as Record<Metric, number>
     for (const key of metricKeys) {
       const score = record(ratings)[key]
-      valid(typeof score === "number" && score >= 1 && score <= 5)
+      valid(typeof score === "number" && score >= 0.5 && score <= 5)
       values[key] = score
     }
     return { ...department(item), authors, ratings: values }

@@ -6,6 +6,7 @@ import type { MyRatingsPage } from "@sinan/shared"
 import { ApiError, getMyRatings } from "../lib/api"
 import { useColors } from "./Appearance"
 import { Action, useDirectoryStyles } from "./DirectoryUI"
+import { RatingStarIcon } from "./RatingStars"
 
 type Viewer = { owner: string; onAccountChange: () => void }
 
@@ -85,8 +86,8 @@ function RatingPages({ requested, onMore, onOpen, onLoaded, owner, onAccountChan
               <View style={{ flexDirection: "row", alignItems: "center", gap: 7 }}>
                 <Text style={[S.emphasis, { flexShrink: 1 }]} numberOfLines={1}>{item.companyName}</Text>
                 <View style={{ flexDirection: "row", alignItems: "center", gap: 3 }}>
-                  <Star size={13} fill={colors.gold} color={colors.gold} accessible={false} />
-                  <Text style={S.action}>{item.stars} 星</Text>
+                  <RatingStarIcon size={14} fill={Number.isInteger(item.stars) ? 1 : 0.5} />
+                  <Text style={[S.action, { fontVariant: ["tabular-nums"] }]}>{item.stars} 星</Text>
                 </View>
               </View>
               <Text style={S.meta}>{new Date(item.updatedAt).toLocaleDateString("zh-CN")} 更新</Text>

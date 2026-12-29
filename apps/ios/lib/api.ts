@@ -19,6 +19,8 @@ import {
   isMyReviewPage,
   isCompanyRatingResult,
   confirmsRating,
+  isStar,
+  ratingDimensionKeys,
   type EmployeeRating,
   type CompanyRatingResult as RatingResult,
   type MyRatingsPage,
@@ -488,7 +490,7 @@ export async function submitReview(input: {
 
 export type CompanyPreview = Pick<CompanyListItem, "id" | "name" | "shortName" | "industry" | "city" | "employeeStars" | "ratingCount" | "description" | "cbti" | "cbtiProgress">
 export type DirectoryPage = { total: number; companies: CompanyPreview[]; cities: string[]; nextPage: number | null }
-type Leader = Pick<CompanyPreview, "id" | "name" | "industry" | "city" | "cbti" | "cbtiProgress"> & { fullName?: string; score: number; reviewCount: number }
+type Leader = Pick<CompanyPreview, "id" | "name" | "industry" | "city" | "cbti" | "cbtiProgress"> & { fullName?: string; score: number; displayScore?: number; reviewCount: number }
 export type Leaderboard = Record<"year" | "month", { label: string; leaders: Leader[] }>
 export function getLeaderboard() {
   return request<Leaderboard>("/api/companies/leaderboard")
@@ -529,6 +531,9 @@ export async function loadRatingForViewer(id: string) {
 }
 
 export async function saveCompanyRating(id: string, rating: EmployeeRating, owner: string) {
+  if (!isStar(rating.stars) || ratingDimensionKeys.some(key => !isStar(rating.dimensions?.[key]))) {
+    throw new ApiError("请为每项选择 0.5 到 5 星，可选半星。", 400)
+  }
   const token = await verifiedToken(owner)
   const result = await inSession(token, () => request<unknown>("/api/companies/" + encodeURIComponent(id) + "/ratings",
     { method: "PUT", headers: { "X-Sinan-Form-Owner": encodeURIComponent(owner) }, body: JSON.stringify(rating) }, undefined, token))

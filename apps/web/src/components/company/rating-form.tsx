@@ -1,8 +1,8 @@
 "use client"
 
-import { confirmsRating, isWorkStyle, workStyleQuestions, type CompanyRatingResult } from "@sinan/shared"
+import { confirmsRating, isWorkStyle, starValues, workStyleQuestions, type CompanyRatingResult } from "@sinan/shared"
 import { formHeaders } from "@/lib/form-owner"
-import { useEffect, useRef, useState } from "react"
+import { useEffect, useId, useRef, useState } from "react"
 import Link from "next/link"
 import { useRouter, useSearchParams } from "next/navigation"
 import { createDraftHandoff } from "@/components/forum/draft-handoff"
@@ -26,7 +26,8 @@ export function RatingPicker() {
 }
 
 const roles = [["current_employee", "在职员工"], ["former_employee", "前员工"], ["intern", "实习生"]]
-const feelings = ["点亮星星，分享整体感受", "很不满意", "不太满意", "一般", "满意", "非常满意"]
+const wholeStars = starValues.filter(Number.isInteger)
+const feelings = ["点亮星星，分享整体感受", "很不满意", "很不满意", "不太满意", "不太满意", "略有不满", "一般", "比较满意", "满意", "很满意", "非常满意"]
 const hints = {
   pay_worth: "想想最近一次发薪，你的努力得到了相应回报吗？",
   growth: "和刚入职时相比，你能独立解决更多问题了吗？",
@@ -37,32 +38,55 @@ const hints = {
 
 function Stars({ label, value, change, large }: { label: string; value: number; change: (n: number) => void; large?: boolean }) {
   const [hover, setHover] = useState(0)
+  const hintId = useId()
+  const preview = hover || value
+  const size = large ? 28 : 21
   return <div role="group" aria-label={label} className="flex shrink-0 select-none" onMouseLeave={() => setHover(0)} onBlur={() => setHover(0)}>
-    {[1,2,3,4,5].map(n => <button type="button" key={n} aria-label={label + " " + n + " 星"} aria-pressed={value === n}
-      tabIndex={n === (value || 1) ? 0 : -1}
-      data-lit={n <= (hover || value)}
-      className={styles.starButton + " grid scroll-my-24 place-items-center rounded-lg focus-visible:outline-2 focus-visible:outline-ring " + (large ? "h-11 w-12 max-[360px]:w-11" : "size-11")}
-      onMouseEnter={() => setHover(n)} onClick={() => { change(n); setHover(0) }}
-      onKeyDown={event => {
-        if (event.altKey || event.ctrlKey || event.metaKey || event.nativeEvent.isComposing) return
-        let next: number
-        switch (event.key) {
-          case "ArrowRight": case "ArrowUp": next = Math.min(n + 1, 5); break
-          case "ArrowLeft": case "ArrowDown": next = Math.max(n - 1, 1); break
-          case "Home": next = 1; break
-          case "End": next = 5; break
-          default:
-            if (!/^[1-5]$/.test(event.key)) return
-            next = Number(event.key)
-        }
-        event.preventDefault()
-        const target = event.currentTarget.parentElement?.querySelectorAll("button")[next - 1]
-        if (target instanceof HTMLButtonElement) target.focus()
-        if (value !== next) change(next)
-        setHover(0)
-      }}>
-      <Star aria-hidden strokeWidth={1.6} size={large ? 28 : 21} />
-    </button>)}
+    <span id={hintId} className="sr-only">上下键调整半星，左右键调整整星。再次按回车可切换半星与整星。</span>
+    {wholeStars.map(n => {
+      const selected = Math.ceil(value) === n
+      const score = selected ? value : n
+      const half = preview === n - 0.5
+      function atPointer(target: HTMLButtonElement, x: number) {
+        const { left, width } = target.getBoundingClientRect()
+        return x < Math.floor(left + width / 2) ? n - 0.5 : n
+      }
+      return <button type="button" key={n} aria-label={label + " " + score + " 星"} aria-pressed={selected}
+        aria-describedby={hintId}
+        tabIndex={n === Math.ceil(value || 1) ? 0 : -1}
+        data-lit={n <= preview}
+        className={styles.starButton + " relative grid scroll-my-24 place-items-center rounded-lg focus-visible:outline-2 focus-visible:outline-ring " + (large ? "h-11 w-12 max-[360px]:w-11" : "size-11")}
+        onMouseMove={event => setHover(atPointer(event.currentTarget, event.clientX))}
+        onClick={event => {
+          // Keyboard and assistive technology activations have no pointer location.
+          change(event.detail === 0 ? value === n ? n - 0.5 : n : atPointer(event.currentTarget, event.clientX))
+          setHover(0)
+        }}
+        onKeyDown={event => {
+          if (event.altKey || event.ctrlKey || event.metaKey || event.nativeEvent.isComposing) return
+          let next: number
+          switch (event.key) {
+            case "ArrowRight": next = Math.min(score + 1, 5); break
+            case "ArrowLeft": next = Math.max(score - 1, 0.5); break
+            case "ArrowUp": next = Math.min(score + 0.5, 5); break
+            case "ArrowDown": next = Math.max(score - 0.5, 0.5); break
+            case "Home": next = 0.5; break
+            case "End": next = 5; break
+            default:
+              if (!/^[1-5]$/.test(event.key)) return
+              next = Number(event.key)
+          }
+          event.preventDefault()
+          const target = event.currentTarget.parentElement?.querySelectorAll("button")[Math.ceil(next) - 1]
+          target?.focus()
+          if (value !== next) change(next)
+          setHover(0)
+        }}>
+        <Star aria-hidden strokeWidth={1.6} size={size} />
+        {half && <Star aria-hidden className="absolute fill-current text-[#b97a09] dark:text-[#efbf63]" strokeWidth={1.6}
+          size={size} style={{ clipPath: "inset(0 50% 0 0)" }} />}
+      </button>
+    })}
   </div>
 }
 
@@ -233,9 +257,10 @@ function RatingEditor({ id, companyName, viewer, onSwitch }: { id: string; compa
         {error === "你的身份" && <p role="alert" className="mt-2 text-sm text-destructive-bright">请选择你的任职身份。</p>}
         <div className={`${styles.ratingHero} mt-3 flex flex-col items-center gap-1 rounded-xl py-3`} data-rating="总体评分">
           <h3 className="text-[15px] font-semibold"><span className="mr-2 text-[13px] font-medium tabular-nums text-muted-foreground">01</span>总体评分</h3>
+          <p className="text-xs text-muted-foreground">点左半颗选半星，点右半颗选整星</p>
           <Stars label="总体评分" large value={form.stars} change={stars => update({ ...form, stars })} />
           {error === "总体评分" ? <p role="alert" className="text-sm text-destructive-bright">请选择总体评分。</p>
-            : <span className="text-[13px] leading-5 font-medium tabular-nums text-muted-foreground" aria-live="polite">{form.stars > 0 && <span className="text-foreground">{form.stars} 星 · </span>}{feelings[form.stars]}</span>}
+            : <span className="text-[13px] leading-5 font-medium tabular-nums text-muted-foreground" aria-live="polite">{form.stars > 0 && <span className="text-foreground">{form.stars} 星 · </span>}{feelings[form.stars * 2]}</span>}
         </div>
         <h3 className="sr-only">分项评分</h3>
         <div className="divide-y divide-border">{dimensions.map((k, i) =>

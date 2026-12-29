@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react"
 import { ActivityIndicator, FlatList, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from "react-native"
 import { Link, router, useFocusEffect, useLocalSearchParams, useScrollToTop } from "expo-router"
-import { ArrowLeftRight, Check, ChevronDown, MapPin, PenLine, Search, X } from "lucide-react-native"
+import { ArrowLeftRight, Check, ChevronDown, MapPin, Search, Star, UsersRound, X } from "lucide-react-native"
 import { themed, useColors } from "../components/Appearance"
 import { SolidTopbar } from "../components/SinanPrimitives"
 import { AppTopbar } from "../components/AppTopbar"
@@ -28,8 +28,18 @@ const directoryReturn = createHistoryReturn<{ filter: Filter; offset: number; bo
 type Sheet = "city" | "sort"
 
 type Listing = CompanyPreview & {
-  registeredName?: string | null; aliases?: string[] | null; reviewCount?: number
+  registeredName?: string | null; aliases?: string[] | null; size?: string | null; reviewCount?: number
   ratingSampleCount?: number; directionScore?: number; recommendationRate?: number
+}
+
+function staffLabel(size?: string | null) {
+  if (typeof size !== "string") return
+  const value = size.trim()
+  if (!/\d[\s+万余多]*人/.test(value)) return
+  const group = /^集团\s*·\s*(\d{4}\.\d{2})\s*·\s*([\d,]+\s*人)$/.exec(value)
+  if (group) return `集团员工 ${group[2]} · ${group[1]}`
+  // Keep narrower disclosures such as 研发人员约… or 总部超… in their original scope.
+  return /^[约近超逾]?\s*\d/.test(value) ? `员工 ${value}` : value
 }
 
 function CompanyCard({ company, intent, beforeOpen, bookmarks, filter }: {
@@ -57,6 +67,7 @@ function CompanyCard({ company, intent, beforeOpen, bookmarks, filter }: {
   const community = { pathname: "/community", params: { companyId: company.id, name, compose: posting ? "1" : "0" } } as const
   const rate = `/company/${company.id}/ratings` as const
   const subtitle = [company.city, company.industry].filter(Boolean).join(" · ")
+  const staff = staffLabel(company.size)
   const code = company.aliases?.find(value => /^\d{6}$/.test(value))
   const summary = (filter.term || code) && [fullName !== name && fullName, code].filter(Boolean).join(" · ")
   return <View testID={`company-card-${company.id}`} style={styles.company}>
@@ -66,13 +77,19 @@ function CompanyCard({ company, intent, beforeOpen, bookmarks, filter }: {
         {({ pressed }) => <View style={[styles.identity, pressed && styles.pressed]}>
           <View style={{ marginTop: 2 }}><CompanyMark id={company.id} name={company.name} shortName={name} size={36} /></View>
           <View style={styles.grow}>
-            <CompanyTitle name={name} score={score} />
-            <View style={styles.metadata}>
-              <CultureBadge company={company} />
-              {!!subtitle && <Text style={styles.note} numberOfLines={1}>{subtitle}</Text>}
+            <View style={styles.titleBlock}>
+              <CompanyTitle name={name} score={score} />
+              <View style={styles.metadata}>
+                <CultureBadge company={company} />
+                {!!subtitle && <Text style={[styles.note, styles.subtitle]} numberOfLines={1}>{subtitle}</Text>}
+              </View>
             </View>
             {!!summary && <Text style={styles.note} numberOfLines={1}>{summary}</Text>}
             {showRecommendation && <Text style={styles.note}>推荐率 {recommendation}%</Text>}
+            {!!staff && <View style={styles.staff}>
+              <UsersRound size={13} color={styles.note.color} strokeWidth={1.7} accessible={false} />
+              <Text style={[styles.note, styles.staffText]}>{staff}</Text>
+            </View>}
           </View>
         </View>}
       </Pressable>
@@ -86,6 +103,11 @@ function CompanyCard({ company, intent, beforeOpen, bookmarks, filter }: {
         {((demo && count > 0) || company.cbti?.generatedBy === "mock") && <Text style={styles.note}>含示例</Text>}
       </View>
       <View style={styles.links}>
+        {rating && <Pressable accessibilityRole="button" accessibilityLabel={`查看${name}详情`}
+          style={({ pressed }) => [styles.action, pressed && styles.pressed]}
+          onPress={() => { beforeOpen(); router.push(`/company/${company.id}`) }}>
+          <Text style={styles.actionText}>看详情</Text>
+        </Pressable>}
         {verifying && <Pressable accessibilityRole="button" accessibilityLabel={name + "任职认证"}
           style={({ pressed }) => [styles.action, pressed && styles.pressed]}
           onPress={() => { beforeOpen(); router.push(workplace) }}>
@@ -157,8 +179,9 @@ export default function DirectoryScreen() {
   const bookmarks = useDirectoryBookmarks()
   const [categoriesOpen, setCategoriesOpen] = useState(false)
   const verifying = intent === "verify"
-  const picking = verifying || intent === "rate" || intent === "post"
+  const rating = intent === "rate"
   const posting = intent === "post"
+  const picking = verifying || rating || posting
   const [previous] = useState(directoryReturn.read)
   const [query, setQuery] = useState(previous?.filter.term ?? "")
   const [filter, setFilter] = useState(previous?.filter ?? defaults)
@@ -181,6 +204,8 @@ export default function DirectoryScreen() {
   const result = !typing && response?.filter === filter ? response.rows : undefined
   const error = !typing && failed === filter
   const showRanking = !picking && !query.trim() && !changed && page === 1
+  const placeholder = focused || verifying || posting ? "公司、品牌或股票代码" : rating ? "搜索你工作过的公司"
+    : narrow ? "搜自己的公司或同行" : "搜索自己的公司，或看看同行"
 
   function beforeOpen() {
     directoryReturn.save({ filter, board, offset: offset.current })
@@ -237,15 +262,20 @@ export default function DirectoryScreen() {
     {picking ? <SolidTopbar title={posting ? "选择社区" : "选择公司"} right={
       <Pressable accessibilityRole="button" style={({ pressed }) => [styles.action, pressed && styles.pressed]} onPress={() => {
         input.current?.blur()
+        if (rating) {
+          setQuery("")
+          setCategoriesOpen(false)
+          apply(defaults)
+        }
         router.setParams({ intent: "" })
       }}>
-        <Text style={[styles.actionText, styles.emphasis]}>返回公司库</Text>
+        <Text style={[styles.actionText, styles.emphasis]}>{rating ? "浏览其他公司" : "返回公司库"}</Text>
       </Pressable>
     } /> : <AppTopbar signedIn={bookmarks.signedIn} />}
     <ScrollView ref={scroll} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag"
       onScroll={Platform.OS === "web" ? event => { offset.current = event.nativeEvent.contentOffset.y } : undefined}
       scrollEventThrottle={16} automaticallyAdjustKeyboardInsets contentContainerStyle={[S.body, styles.body]}>
-      {picking ? <Text style={[S.meta, styles.help]}>{verifying ? "选择现在或曾经任职的公司，申请加入同事圈。" : posting ? "选好公司后，在它的社区里发帖。" : "选择你工作过的公司。每家公司只计一票，可以修改。"}</Text> :
+      {picking ? <Text style={[S.meta, styles.help]}>{verifying ? "选择现在或曾经任职的公司，申请加入同事圈。" : posting ? "选好公司后，在它的社区里发帖。" : "搜索你工作过的公司，点公司名打分。每家公司只计一票，可以修改。"}</Text> :
         <View style={styles.heading}>
           <Text accessibilityRole="header" style={styles.headingText}>公司库</Text>
           <Link push asChild href="/compare">
@@ -254,19 +284,25 @@ export default function DirectoryScreen() {
               <Text style={[styles.actionText, styles.compare]}>公司对比</Text>
             </Pressable>
           </Link>
-          <Pressable accessibilityRole="button" style={({ pressed }) => [styles.action, pressed && styles.pressed]}
+          <Pressable accessibilityRole="button" accessibilityLabel="给我的公司打分" accessibilityHint="搜索你工作过的公司"
+            style={({ pressed }) => [styles.action, pressed && styles.pressed]}
             onPress={() => {
+              setCategoriesOpen(false)
               router.setParams({ intent: "rate" })
               input.current?.focus()
             }}>
-            <PenLine size={14} color={colors.orbit} accessible={false} />
-            <Text style={[styles.actionText, styles.emphasis]}>给我的公司打分</Text>
+            <View style={styles.ratePill}>
+              <Glass kind="gold" radius={17} />
+              <Star size={15} color={colors.gold} fill={colors.gold} strokeWidth={1.3} style={{ position: "relative" }} accessible={false} />
+              <Text style={[styles.actionText, styles.invite]}>给我的公司打分</Text>
+            </View>
           </Pressable>
         </View>}
       <View>
         <View style={[S.row, S.input, styles.search, focused && { borderColor: colors.orbit }]}>
-          <Search size={18} color={colors.muted} />
-          <TextInput ref={input} maxLength={80} accessibilityLabel="搜索公司" placeholder="公司、品牌或股票代码"
+          <Glass kind="card" radius={16} />
+          <Search size={18} color={focused ? colors.orbit : colors.muted} style={{ position: "relative" }} accessible={false} />
+          <TextInput ref={input} maxLength={80} accessibilityLabel="搜索公司" placeholder={placeholder}
             placeholderTextColor={colors.muted} style={[styles.field, !query && !focused && styles.placeholder]} value={query}
             onChangeText={text => { setCategoriesOpen(false); setQuery(text) }}
             autoCapitalize="none" autoCorrect={false} returnKeyType="search" onFocus={() => setFocused(true)}
@@ -360,7 +396,7 @@ export default function DirectoryScreen() {
 
 const useStyles = themed(colors => StyleSheet.create({
   wrap: { flexWrap: "wrap" },
-  grow: { flex: 1, minWidth: 0, gap: 4 },
+  grow: { flex: 1, minWidth: 0, gap: 3 },
   body: { gap: 0, paddingTop: 8 },
   pressed: { opacity: 0.65 },
   loader: { paddingVertical: 20 },
@@ -369,8 +405,12 @@ const useStyles = themed(colors => StyleSheet.create({
   heading: { flexDirection: "row", alignItems: "center", flexWrap: "wrap", columnGap: 8, marginBottom: 8 },
   headingText: { marginRight: "auto", color: colors.ink, fontSize: 22, lineHeight: 31, fontWeight: "700", letterSpacing: -0.5 },
   compare: { color: colors.ink, fontWeight: "600" },
-  search: { paddingRight: 4, paddingVertical: 0, gap: 8, borderColor: "transparent", backgroundColor: colors.surfaceMuted },
-  field: { flex: 1, minWidth: 0, minHeight: 44, fontSize: 16, color: colors.ink, paddingVertical: 8, outlineStyle: "solid", outlineColor: "transparent", outlineWidth: 0 },
+  ratePill: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 5, paddingHorizontal: 11,
+    minHeight: 34, borderRadius: 17, borderWidth: 1, borderColor: colors === darkPalette ? "#5A4C34" : "#F0DBAE" },
+  invite: { color: colors === darkPalette ? "#FFDC97" : "#764A0A", fontWeight: "600" },
+  search: { paddingRight: 4, paddingVertical: 0, gap: 8, borderRadius: 16, borderColor: colors === darkPalette ? colors.border : "#DDE5F1" },
+  field: { flex: 1, position: "relative", minWidth: 0, minHeight: 44, fontSize: 16, color: colors.ink,
+    paddingVertical: 8, outlineStyle: "solid", outlineColor: "transparent", outlineWidth: 0 },
   placeholder: { fontSize: 14 },
   rotated: { transform: [{ rotate: "180deg" }] },
   clear: { minHeight: 44, minWidth: 44, justifyContent: "center", alignItems: "center" },
@@ -394,10 +434,14 @@ const useStyles = themed(colors => StyleSheet.create({
   sectionText: { fontSize: 16, lineHeight: 24, color: colors.ink, fontWeight: "600" },
   total: { flexDirection: "row", flexWrap: "wrap", alignItems: "baseline", gap: 8 },
   totalText: { color: colors.muted, fontSize: 14, lineHeight: 20, fontVariant: ["tabular-nums"] },
-  company: { paddingTop: 14, paddingHorizontal: 14, paddingBottom: 2, marginBottom: 12, borderRadius: 18,
+  company: { paddingTop: 12, paddingHorizontal: 14, paddingBottom: 2, marginBottom: 12, borderRadius: 18,
     overflow: "hidden", borderWidth: 1, borderColor: colors === darkPalette ? "#FFFFFF1A" : "#DDE5F1", backgroundColor: colors.surface },
-  identity: { flexDirection: "row", gap: 10, alignItems: "flex-start", minHeight: 44, paddingRight: 44 },
-  metadata: { flexDirection: "row", alignItems: "center", flexWrap: "wrap", columnGap: 8, rowGap: 2 },
+  identity: { flexDirection: "row", gap: 10, alignItems: "flex-start", minHeight: 44 },
+  titleBlock: { paddingRight: 44, gap: 3 },
+  metadata: { flexDirection: "row", alignItems: "center", gap: 8 },
+  subtitle: { flexShrink: 1 },
+  staff: { flexDirection: "row", alignItems: "center", gap: 5 },
+  staffText: { flexShrink: 1, color: colors.textSecondary, fontVariant: ["tabular-nums"] },
   note: { fontSize: 12, lineHeight: 16, color: colors.muted, maxWidth: "100%" },
   actions: { flexDirection: "row", columnGap: 4, flexWrap: "wrap", alignItems: "center", justifyContent: "space-between" },
   counts: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: 8, paddingVertical: 4 },

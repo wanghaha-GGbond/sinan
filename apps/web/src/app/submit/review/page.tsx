@@ -11,6 +11,8 @@ import { submitReviewData } from "@/lib/data/reviews"
 import { z } from "zod"
 
 import { FullscreenQuestionnaire } from "@/components/questionnaire/fullscreen-questionnaire"
+import { starValues } from "@sinan/shared"
+import { starSchema } from "@/lib/review-ratings"
 import { ScorePicker } from "@/components/rating/score-picker"
 import { COMPANY_SCORE_DIMENSIONS } from "@/lib/company-score-dimensions"
 import { submitCompanyCommunitySubmission } from "@/lib/data/companies"
@@ -52,11 +54,11 @@ const reviewSchema = z.object({
   content: z.string().trim().min(30, "评价至少 30 个字，避免过短结论").max(3000, "评价最多 3000 字"),
   salaryRange: z.string().optional(),
   directionScore: z.number().min(0).max(10),
-  payWorth: z.number().int().min(1).max(5).optional(),
-  growthRating: z.number().int().min(1).max(5).optional(),
-  leaderRating: z.number().int().min(1).max(5).optional(),
-  overtimeTruth: z.number().int().min(1).max(5).optional(),
-  promiseDelivery: z.number().int().min(1).max(5).optional(),
+  payWorth: starSchema.optional(),
+  growthRating: starSchema.optional(),
+  leaderRating: starSchema.optional(),
+  overtimeTruth: starSchema.optional(),
+  promiseDelivery: starSchema.optional(),
   interviewDifficulty: z.number().min(0).max(10).optional(),
   salaryScore: z.number().min(0).max(10).optional(),
   growthScore: z.number().min(0).max(10).optional(),
@@ -1095,7 +1097,7 @@ function SubmitReviewForm() {
                               className="h-11 border border-input bg-card px-3 text-sm outline-none focus-visible:border-ring"
                             >
                               <option value="">{watched.departmentId ? "请选择评分" : "跳过"}</option>
-                              {[1, 2, 3, 4, 5].map((score) => (
+                              {starValues.map((score) => (
                                 <option key={score} value={score}>
                                   {score} / 5
                                 </option>

@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react"
 import { ActivityIndicator, Platform, Pressable, ScrollView, StyleSheet, Text, View } from "react-native"
 import { router, useFocusEffect, useLocalSearchParams } from "expo-router"
-import { ChevronUp, ShieldCheck, Star } from "lucide-react-native"
-import { isWorkStyle, workStyleQuestions, type WorkStyle } from "@sinan/shared"
+import { ChevronUp, ShieldCheck } from "lucide-react-native"
+import { isStar, isWorkStyle, workStyleQuestions, type WorkStyle } from "@sinan/shared"
 import { Glass } from "../../../components/Glass"
 import { CompanySections } from "../../../components/CompanySections"
 import { WorkStyleStep } from "../../../components/WorkStyleStep"
@@ -13,6 +13,7 @@ import { CompanyMark } from "../../../components/CompanyMark"
 import { SolidTopbar } from "../../../components/SinanPrimitives"
 import { Action, useDirectoryStyles } from "../../../components/DirectoryUI"
 import { RatingReceipt, ratingMetrics as metrics } from "../../../components/RatingReceipt"
+import { halfStarHint, RatingStars } from "../../../components/RatingStars"
 import {
   ApiError, SessionChangedError, SessionVerificationError, loadRatingForViewer, saveCompanyRating, getCompany, getSession,
   onAccountChange, onExternalSessionChange, type EmployeeRating, type RatingResult,
@@ -48,30 +49,16 @@ type Form = {
 type Screen = Form | { state: "loading" | "failed" | "expired" | "changed" | "timeout" | "verify" }
 const lifetime = 15 * 60_000
 
-const feeling = ["点亮星星，分享整体感受", "很不满意", "不太满意", "一般", "满意", "非常满意"]
+const feeling = [
+  "点亮星星，分享整体感受", "非常不满意", "很不满意", "不满意", "不太满意", "稍有遗憾",
+  "一般", "比较满意", "满意", "很满意", "非常满意",
+]
 const prompts = {
   pay_worth: "想想最近一次发薪，你的努力得到了相应回报吗？",
   growth: "和刚入职时相比，你能独立解决更多问题了吗？",
   leader: "上次工作遇到困难，直属领导给了你多少支持？",
   overtime_truth: "实际的下班时间，和入职前沟通的一致吗？",
   promise_delivery: "面试时谈好的岗位、待遇和机会，后来兑现了吗？",
-}
-
-function Stars({ label, value, onChange, disabled, overall }: { overall?: boolean; disabled: boolean; label: string; value: number; onChange: (v: number) => void }) {
-  const colors = useColors()
-  return <View style={{ flexDirection: "row", maxWidth: "100%" }}>
-    {[1,2,3,4,5].map(n => <Pressable key={n} accessibilityRole="button" accessibilityLabel={label + " " + n + " 星"}
-      disabled={disabled} aria-pressed={value === n} accessibilityState={{ selected: value === n, disabled }} onPress={() => {
-        if (disabled || value === n) return
-        onChange(n)
-        feedback("selection")
-      }}
-      style={({ pressed }) => [{ width: overall ? 48 : 44, flexShrink: 1, height: 44, justifyContent: "center", alignItems: "center" },
-        pressStyle(pressed, disabled, 0.93)]}>
-      <Star accessible={false} size={overall ? 28 : 21} strokeWidth={1.6}
-        color={n <= value ? colors.gold : colors.muted} fill={n <= value ? colors.gold : "none"} />
-    </Pressable>)}
-  </View>
 }
 
 export default function RatingScreen() {
@@ -253,7 +240,7 @@ function Editor({ id, workplace, initialRole, culture }: {
   async function save() {
     if (view.state !== "ready" || view.stage !== "edit" || !view.account || busy) return
     const { role, stars, scores, workStyle } = view.value
-    if (!role || !stars || metrics.some(([key]) => !scores[key]) || (workStyle != null && !isWorkStyle(workStyle))) return
+    if (!role || !isStar(stars) || metrics.some(([key]) => !isStar(scores[key])) || (workStyle != null && !isWorkStyle(workStyle))) return
     const current = ++epoch.current
     setBusy(true)
     setError("")
@@ -306,9 +293,9 @@ function Editor({ id, workplace, initialRole, culture }: {
   const { account, data, value, stage } = view
   const { role, stars, scores, workStyle } = value
   const partial = !!workStyle && !isWorkStyle(workStyle)
-  const completed = [!!stars, ...metrics.map(([key]) => !!scores[key]), ...workStyleQuestions.map(q => !!workStyle?.[q.key])]
-  const missing = metrics.filter(([key]) => !scores[key])
-  const pending = [...(!role ? ["身份"] : []), ...(!stars ? ["总体评分"] : []), ...missing.map(([, label]) => label)]
+  const completed = [isStar(stars), ...metrics.map(([key]) => isStar(scores[key])), ...workStyleQuestions.map(q => !!workStyle?.[q.key])]
+  const missing = metrics.filter(([key]) => !isStar(scores[key]))
+  const pending = [...(!role ? ["身份"] : []), ...(!isStar(stars) ? ["总体评分"] : []), ...missing.map(([, label]) => label)]
   function anchor(key: string) {
     return (node: View | null) => {
       if (node) targets.current.set(key, node)
@@ -403,20 +390,21 @@ function Editor({ id, workplace, initialRole, culture }: {
           </View>
           <View ref={anchor("总体评分")} collapsable={false} style={R.overall}>
             <Text style={R.label}><Text style={R.index}>01  </Text>总体评分</Text>
-            <Stars disabled={busy} label="总体评分" value={stars} onChange={n => change({ stars: n })} overall />
-            <Text accessibilityLiveRegion="polite" style={stars ? R.value : S.meta}>
-              {stars > 0 ? stars + " 星 · " : ""}{feeling[stars]}
+            <Text style={[S.meta, { textAlign: "center" }]}>{halfStarHint}</Text>
+            <RatingStars disabled={busy} label="总体评分" value={stars} onChange={n => change({ stars: n })} overall />
+            <Text accessibilityLiveRegion="polite" style={isStar(stars) ? R.value : S.meta}>
+              {isStar(stars) ? stars + " 星 · " + feeling[stars * 2] : feeling[0]}
             </Text>
           </View>
           {metrics.map(([key, label], index) => <View key={key} ref={anchor(label)} collapsable={false} style={R.dimension}>
             <View style={{ flexGrow: 1, flexBasis: 282, minWidth: 0, gap: 5 }}>
-              <Text style={R.label}><Text style={R.index}>0{index + 2}  </Text>{label}</Text>
+              <View style={[S.row, { flexWrap: "wrap" }]}>
+                <Text style={R.label}><Text style={R.index}>0{index + 2}  </Text>{label}</Text>
+                {isStar(scores[key]) && <Text accessibilityLiveRegion="polite" style={R.value}>{scores[key]} 星</Text>}
+              </View>
               <Text style={R.prompt}>{prompts[key]}</Text>
             </View>
-            <View style={[S.row, { flexGrow: 1, flexWrap: "wrap" }]}>
-              <Stars disabled={busy} label={label} value={scores[key]} onChange={n => change({ scores: { ...scores, [key]: n } })} />
-              {!!scores[key] && <Text accessibilityLiveRegion="polite" style={R.value}>{scores[key]} 星</Text>}
-            </View>
+            <RatingStars disabled={busy} label={label} value={scores[key]} onChange={n => change({ scores: { ...scores, [key]: n } })} />
           </View>)}
           <Text accessibilityLiveRegion="polite" style={R.count}>必填身份与星评 · 已选 {7 - pending.length} / 7</Text>
           <View ref={anchor("工作风格")} collapsable={false}>

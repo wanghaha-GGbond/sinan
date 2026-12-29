@@ -24,7 +24,7 @@ export function CompanyGlass({ subtle = false }: { subtle?: boolean }) {
 function ranked(data: Leaderboard | undefined, period: keyof Leaderboard) {
   const rows = data?.[period]?.leaders
   return Array.isArray(rows) ? rows.filter(row => Number.isInteger(row.reviewCount) && row.reviewCount >= 3 &&
-    isCompanyScore(row.score)) : []
+    isCompanyScore(row.score)).map(row => isCompanyScore(row.displayScore) ? { ...row, score: row.displayScore } : row) : []
 }
 
 function PeriodScore({ data, period, id }: { data: Leaderboard; period: keyof Leaderboard; id: string }) {

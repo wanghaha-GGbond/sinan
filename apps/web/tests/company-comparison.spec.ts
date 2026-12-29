@@ -106,3 +106,12 @@ test("saved comparisons require a distinct public pair and an exact dimension re
   expect(sameComparison(saved, { ...saved, focus: "leader" })).toBe(false)
   expect(sameComparison(saved, { ...saved, right: left.id, left: right.id })).toBe(false)
 })
+
+test("a half star and a mean below one remain comparable", () => {
+  const low = { ratingCount: 2, ratingBreakdown: { growth: 0.5 }, ratingDimensionCounts: { growth: 2 } }
+  expect(comparisonRows(low, { ...low, ratingBreakdown: { growth: 0.8 } })[1]).toMatchObject({
+    left: 0.5, leftCount: 2, right: 0.8, rightCount: 2, gap: 0.3, higher: "right",
+  })
+  expect(hasComparisonScore(low)).toBe(true)
+  expect(hasComparisonScore({ ...low, ratingBreakdown: { growth: 0.4 } })).toBe(false)
+})

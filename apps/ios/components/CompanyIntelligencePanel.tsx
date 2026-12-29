@@ -18,7 +18,7 @@ function publicMetrics(summary: unknown) {
   if (!summary || typeof summary !== "object") return []
   return ratingMetrics.flatMap(([key, label]) => {
     const value: unknown = Reflect.get(summary, key)
-    return typeof value === "number" && value >= 1 && value <= 5 ? [{ key, label, value }] : []
+    return typeof value === "number" && value >= 0.5 && value <= 5 ? [{ key, label, value }] : []
   })
 }
 
