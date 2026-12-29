@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react"
 import { ActivityIndicator, Alert, AppState, KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, TextInput, View } from "react-native"
 import { router, useFocusEffect } from "expo-router"
-import { uuid } from "expo-modules-core"
+import { newRequestId } from "../lib/requestId"
 import { BadgeCheck, ChevronRight, LockKeyhole, ShieldCheck, Sparkles, UsersRound } from "lucide-react-native"
 import { employmentLabel, passLabel, type WorkPass } from "@sinan/shared"
 import { useWorkplace } from "@sinan/shared/use-workplace"
@@ -12,7 +12,7 @@ import { useColors } from "./Appearance"
 import { SolidTopbar } from "./SinanPrimitives"
 import { PhotoPicker } from "./PhotoPicker"
 
-const api = { read: readColleagues, send: writeColleagues, uuid: () => uuid.v4() }
+const api = { read: readColleagues, send: writeColleagues, uuid: newRequestId }
 function confirmAction(title: string, description: string, accept: () => void) {
   if (Platform.OS === "web") {
     if (window.confirm(title + "？" + description)) accept()

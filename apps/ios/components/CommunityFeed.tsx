@@ -13,12 +13,13 @@ import { ForumExplore, NewDiscussions, type ExploreHandle } from "./ForumExplore
 import { CompanyOrbit, CommunityShortcuts } from "./CompanyOrbit"
 import { FollowingCompanies, type FollowFilter } from "./FollowingCompanies"
 import { ForumComposer, ForumReceipt, type ForumDrafts, type ForumOutcome } from "./ForumComposer"
+import type { ForumChange } from "./ForumSafety"
 import { ForumDiscussion, type Discussion } from "./ForumDiscussion"
 import {
   draftKey, forgetForumDraft, pauseForumDraft, recoveryFor, takeForumDraft,
   type ForumInterruption, type ForumTarget, type RecoveryTarget,
 } from "../lib/forumRecovery"
-import { ApiError, categories, SessionChangedError, onAccountChange, onExternalSessionChange, followedCompanies, followCompany, forumFeed, forumThread, getSession, type ForumPost, type ForumView } from "../lib/api"
+import { ApiError, categories, SessionChangedError, unblockForumAuthor, onAccountChange, onExternalSessionChange, followedCompanies, followCompany, forumFeed, forumThread, getSession, type ForumPost, type ForumView } from "../lib/api"
 
 const labels = { latest: "最新", useful: "最多赞同", following: "关注", mine: "我的帖子" }
 const views: ForumView[] = ["latest", "useful", "following"]
@@ -125,6 +126,11 @@ export function CommunityFeed({ category, companyId, name, initialView, compose,
   const [writing, setWriting] = useState(!!compose)
   const [outcome, setOutcome] = useState<ForumOutcome>()
   const [refresh, setRefresh] = useState(0)
+  const [change, setChange] = useState<ForumChange>()
+  const [undoBusy, setUndoBusy] = useState(false)
+  const [undoError, setUndoError] = useState("")
+  const undoLock = useRef(false)
+  const reopen = useRef<string | undefined>(undefined)
   const request = useRef(0)
   const paging = useRef(false)
   const seenPages = useRef(new Set<string>())
@@ -185,6 +191,9 @@ export function CommunityFeed({ category, companyId, name, initialView, compose,
     request.current++
     owner.current = undefined
     currentDrafts.current.clear()
+    setChange(undefined)
+    setUndoError("")
+    reopen.current = undefined
     setDrafts(new Map())
     setFollowFilter(undefined)
     setInitialCompany(undefined)
@@ -379,6 +388,11 @@ export function CommunityFeed({ category, companyId, name, initialView, compose,
           setReturnEditor(editor)
         }
       } else if (owner.current !== viewer?.id || returning) {
+        if (owner.current !== viewer?.id) {
+          setChange(undefined)
+          setUndoError("")
+          reopen.current = undefined
+        }
         if (returning) {
           requestedView.current = initialView ?? "latest"
           setView(requestedView.current)
@@ -389,6 +403,10 @@ export function CommunityFeed({ category, companyId, name, initialView, compose,
         setPosts([])
       }
       expanded.current = saved?.expanded ?? new Map()
+      if (reopen.current) {
+        expanded.current.set(reopen.current, true)
+        reopen.current = undefined
+      }
       setInitialCompany(saved?.orbitId)
       setFollowFilter(saved ? prior?.filter : undefined)
       localReturn.current = undefined
@@ -410,7 +428,8 @@ export function CommunityFeed({ category, companyId, name, initialView, compose,
     async function loadFeed() {
       if (replyTo) {
         const detail = await forumThread(replyTo, undefined, replyId)
-        if (previewCompanyId && (detail.post?.companyId !== previewCompanyId || detail.post.status !== "visible")) {
+        if ((previewCompanyId && (detail.post?.companyId !== previewCompanyId || detail.post.status !== "visible")) ||
+            (detail.post?.status !== "visible" && !detail.post?.isMine)) {
           throw new ApiError("帖子暂不可见", 404)
         }
         if (detail.post?.id !== replyTo || !Array.isArray(detail.replies) || !Array.isArray(detail.myReplies)) {
@@ -531,6 +550,41 @@ export function CommunityFeed({ category, companyId, name, initialView, compose,
     setRefresh(n => n + 1)
   }
 
+  // Filtering is server-side: the same anonymous author may appear in many
+  // posts, reply previews or quotes. Do not try to identify them on-device.
+  function contentChanged(event: ForumChange) {
+    if (owner.current !== event.owner || external.current) return
+    request.current++
+    setPosts([])
+    setDiscussion(undefined)
+    setCursor(null)
+    setChange(event)
+    setUndoError("")
+    if (event.replyId) reopen.current = event.postId
+    else if (event.kind === "deleted") {
+      const post = posts.find(p => p.id === event.postId)
+      if (post) drafts.delete(draftKey({ company: post.companyId, post: post.id }))
+    }
+    refreshFeed()
+  }
+
+  async function undoBlock() {
+    if (!change || change.kind !== "blocked" || owner.current !== change.owner || undoLock.current) return
+    const revision = request.current
+    undoLock.current = true
+    setUndoBusy(true)
+    setUndoError("")
+    try {
+      await unblockForumAuthor(change.postId, change.owner, change.replyId)
+      if (revision === request.current) contentChanged({ ...change, kind: "unblocked" })
+    } catch (cause) {
+      if (revision === request.current && !denyPrivate(cause)) setUndoError("暂未解除屏蔽，请重试。")
+    } finally {
+      undoLock.current = false
+      setUndoBusy(false)
+    }
+  }
+
   function login(write = false, postId?: string) {
     const params = new URLSearchParams()
     if (postId || replyTo) {
@@ -558,6 +612,7 @@ export function CommunityFeed({ category, companyId, name, initialView, compose,
     setWriting(v => !v)
   }
 
+  const notice = change && change.owner === user && !external.current ? change : undefined
   const guestQuestion = !checking && !user && compose && companyId && !filtered && topic === undefined ? comparisonStarter(ask) : undefined
   const signIn = user ? undefined : (postId?: string) => login(false, postId)
   const title = category ? categories[category] : replyTo ? "帖子讨论" : view === "mine" ? labels.mine : filtered ? "关注的公司动态" : companyId ? name || "公司社区" : "在场"
@@ -675,6 +730,18 @@ export function CommunityFeed({ category, companyId, name, initialView, compose,
     }}
       contentContainerStyle={[S.body, { gap: 10 }, home && !following && { gap: 0, paddingTop: 0 }]} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets
       refreshControl={<RefreshControl refreshing={busy && !posts.length} tintColor={colors.muted} onRefresh={refreshFeed} />}>
+      {notice && <View style={[S.panel, { marginVertical: 6, paddingVertical: 6 }]}>
+        <View style={[S.row, { flexWrap: "wrap" }]}>
+          <Text role="status" accessibilityLiveRegion="polite" style={[S.emphasis, { flex: 1, minWidth: 90 }]}>
+            {notice.kind === "blocked" ? "已屏蔽作者" : notice.kind === "unblocked" ? "已解除屏蔽" : notice.replyId ? "已删除回复" : "已删除帖子"}
+          </Text>
+          {notice.kind === "blocked" && <Action disabled={undoBusy || busy} label={undoBusy ? "处理中…" : "撤销屏蔽"} onPress={undoBlock} />}
+          <Pressable accessibilityRole="button" accessibilityLabel="关闭提示" disabled={undoBusy} onPress={() => setChange(undefined)} style={icon}>
+            <X color={colors.muted} size={18} accessible={false} />
+          </Pressable>
+        </View>
+        {!!undoError && <Text accessibilityRole="alert" style={S.error}>{undoError}</Text>}
+      </View>}
       {companyId ? <>
         <View style={S.row}>
           <Text style={[S.name, { flexShrink: 1 }]}>公司社区</Text>
@@ -711,12 +778,15 @@ export function CommunityFeed({ category, companyId, name, initialView, compose,
           key={[item.companyId, item.id, user].join("/")} item={item} inCompany={!!companyId}
           expanded={expanded.current.get(item.id)} onToggle={open => expanded.current.set(item.id, open)}
           beforeOpen={() => beforeOpen(item.id)} measure={y => { rows.current.set(item.id, y); restoreOffset() }}
+          changed={contentChanged} denied={cause => owner.current === user && !external.current && denyPrivate(cause)}
           drafts={drafts} initial={discussion} replyId={replyId} login={signIn} update={result => {
-            if (owner.current !== user) return
+            if (external.current || owner.current !== user) return
             setPosts(list => list.map(post => post.id === item.id ? { ...post, ...result } : post))
           }} />)}
       </View>}
-      {busy ? <ActivityIndicator accessibilityLabel={replyTo ? "正在加载帖子" : "正在加载讨论"} color={colors.muted} /> : failed ? <View style={{ gap: 12 }}>
+      {busy ? <ActivityIndicator accessibilityLabel={replyTo ? "正在加载帖子" : "正在加载讨论"} color={colors.muted} /> : failed === "missing" &&
+        notice && notice.kind !== "unblocked" && replyTo === notice.postId ? <Action label="返回社区" onPress={() => router.navigate("/")} />
+      : failed ? <View style={{ gap: 12 }}>
         <Text accessibilityRole="alert" style={S.text}>{!replyTo ? "讨论暂时加载失败，请重试。" :
           failed === "missing" ? "帖子已删除或暂不可见。" : "帖子暂时加载失败，请重试。"}</Text>
         <Action label={replyTo ? "重试加载帖子" : "重新加载社区"} onPress={() => setRefresh(n => n+1)} />

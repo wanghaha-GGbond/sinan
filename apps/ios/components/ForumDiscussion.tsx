@@ -6,9 +6,10 @@ import { ArrowBigUp, ChevronDown, MessageSquareText, Share2 } from "lucide-react
 import { useColors } from "./Appearance"
 import { CompanyMark } from "./CompanyMark"
 import { Action, useDirectoryStyles } from "./DirectoryUI"
-import { ForumComposer, ForumReceipt, type ForumDrafts, type ForumOutcome, type RevealForumField } from "./ForumComposer"
+import { ForumSafety, type ForumChange } from "./ForumSafety"
+import { ForumComposer, ForumReceipt, type ForumDrafts, type ForumOutcome, type ReplyControls, type RevealForumField } from "./ForumComposer"
 import { draftKey, type ForumInterruption } from "../lib/forumRecovery"
-import { categories, forumThread, publicPostLink, votePost, type ForumPost, type ForumReply } from "../lib/api"
+import { categories, forumThread, publicPostLink, SessionChangedError, votePost, type ForumPost, type ForumReply } from "../lib/api"
 
 function elapsed(iso: string) {
   const minutes = Math.floor((Date.now() - Date.parse(iso)) / 60000)
@@ -70,7 +71,17 @@ function combineReplies(data: Discussion, previous: ForumReply[] = [], focus?: s
   return Array.from(new Map(items.map(reply => [reply.id, reply])).values())
 }
 
-function ReplyPanel({ reply, focused, preview, onReply }: { reply: ForumReply; focused?: boolean; preview?: boolean; onReply?: () => void }) {
+type Safety = {
+  postId: string
+  owner?: string
+  login?: (replyTo?: string) => void
+  changed: (event: ForumChange) => void
+  denied: (cause: unknown) => boolean
+}
+
+function ReplyPanel({ reply, focused, preview, onReply, safety }: {
+  reply: ForumReply; focused?: boolean; preview?: boolean; onReply?: (replyId?: string) => void; safety: Safety
+}) {
   const S = useDirectoryStyles()
   const colors = useColors()
   const [full, setFull] = useState(false)
@@ -78,10 +89,18 @@ function ReplyPanel({ reply, focused, preview, onReply }: { reply: ForumReply; f
   return <View style={[S.panel, { borderColor: colors.border, borderWidth: 1, backgroundColor: colors.card }, focused && { borderLeftWidth: 3, borderLeftColor: colors.orbit }]}>
     {focused && <View style={[S.row, { flexWrap: "wrap" }]}>
       <Text accessibilityRole="header" style={S.emphasis}>消息中的回复</Text>
-      {onReply && <Action label="回复原帖" onPress={onReply} />}
+      {onReply && <Action label="回复原帖" onPress={() => onReply()} />}
     </View>}
-    <Text style={S.meta}>{reply.isMine ? "我" : reply.authorLabel}{reply.isPostAuthor ? " · 楼主" : ""}
-      {reply.status !== "visible" ? " · " + statusLabel(reply.status) : ""}</Text>
+    <View style={[S.row, { gap: 4, marginVertical: -8 }]}>
+      <Text numberOfLines={2} style={[S.meta, { flex: 1 }]}>{reply.isMine ? "我" : reply.authorLabel}{reply.isPostAuthor ? " · 楼主" : ""}
+        {reply.status !== "visible" ? " · " + statusLabel(reply.status) : ""}</Text>
+      {onReply && reply.status === "visible" && <Pressable accessibilityRole="button" accessibilityLabel="引用回复"
+        testID={"quote-" + reply.id} onPress={() => onReply(reply.id)}
+        style={({ pressed }) => ({ minHeight: 44, minWidth: 44, justifyContent: "center", opacity: pressed ? 0.55 : 1 })}>
+        <Text style={[S.meta, { color: colors.orbit }]}>引用回复</Text>
+      </Pressable>}
+      <ForumSafety {...safety} replyId={reply.id} mine={reply.isMine} />
+    </View>
     {reply.parent && <Text style={S.meta} numberOfLines={2}>回复「{reply.parent.excerpt}」</Text>}
     <Text style={S.text} numberOfLines={long && !full ? 4 : undefined}>{reply.content}</Text>
     {long && <Action label={full ? "收起这条回复" : "展开这条回复"} aria-expanded={full}
@@ -89,8 +108,9 @@ function ReplyPanel({ reply, focused, preview, onReply }: { reply: ForumReply; f
   </View>
 }
 
-export function ForumDiscussion({ owner, item, login, interrupted, recovered, update, inCompany, drafts, initial, replyId, expanded, onToggle, beforeOpen, measure, reveal, returnEditor }: {
+export function ForumDiscussion({ owner, item, login, changed, denied, interrupted, recovered, update, inCompany, drafts, initial, replyId, expanded, onToggle, beforeOpen, measure, reveal, returnEditor }: {
   owner?: string; item: ForumPost; login?: (replyTo?: string) => void
+  changed: Safety["changed"]; denied: Safety["denied"]
   interrupted: ForumInterruption; recovered: boolean
   update: (result: Pick<ForumPost, "usefulCount" | "isUseful">) => void
   inCompany: boolean; drafts: ForumDrafts; initial?: Discussion; replyId?: string
@@ -105,6 +125,8 @@ export function ForumDiscussion({ owner, item, login, interrupted, recovered, up
   const pending = useRef(false)
   const voteLock = useRef(false)
   const body = useRef<TextInput>(null)
+  const controls = useRef<ReplyControls>(null)
+  const safety = { owner, postId: item.id, login, changed, denied }
   const target = useRef<View>(null)
   const positioned = useRef(false)
   const [replies, setReplies] = useState<ForumReply[] | undefined>(() => initial && combineReplies(initial, [], replyId))
@@ -116,6 +138,7 @@ export function ForumDiscussion({ owner, item, login, interrupted, recovered, up
   const [voting, setVoting] = useState(false)
   const [voteError, setVoteError] = useState("")
   const visible = item.status === "visible"
+  const onReply = visible && owner ? (id?: string) => controls.current?.quote(id) : undefined
   const focused = replyId && replies?.find(reply => reply.id === replyId && (reply.status === "visible" || reply.isMine))
   const others = replies?.filter(reply => reply.id !== replyId && (reply.status === "visible" || reply.isMine)) ?? []
   // In the feed, keep the first answer next to the question. A notification
@@ -143,7 +166,8 @@ export function ForumDiscussion({ owner, item, login, interrupted, recovered, up
     try {
       const data = await forumThread(item.id, after, after ? undefined : replyId)
       if (request.current !== current) return
-      if (data.post?.id !== item.id || !Array.isArray(data.replies) || !Array.isArray(data.myReplies)) {
+      if (data.post?.id !== item.id || data.post.companyId !== item.companyId || data.post.status !== "visible" ||
+          !Array.isArray(data.replies) || !Array.isArray(data.myReplies) || (after && data.nextCursor === after)) {
         throw new Error("回复加载失败")
       }
       setReplies(list => combineReplies(data, after ? list : [], replyId))
@@ -156,7 +180,7 @@ export function ForumDiscussion({ owner, item, login, interrupted, recovered, up
         setLoading(false)
       }
     }
-  }, [item.id, replyId])
+  }, [item.id, item.companyId, replyId])
 
   useEffect(() => {
     if (open && !initial && visible && !replies && !failed) void load()
@@ -164,17 +188,21 @@ export function ForumDiscussion({ owner, item, login, interrupted, recovered, up
 
   async function vote() {
     if (voteLock.current) return
-    if (login) return login()
+    if (login) return login(item.id)
+    if (!owner) return
     voteLock.current = true
     setVoting(true)
     setVoteError("")
     try {
-      const { isUseful, usefulCount } = await votePost(item.id, !item.isUseful)
+      const { isUseful, usefulCount } = await votePost(item.id, !item.isUseful, owner)
       if (isUseful !== !item.isUseful || !Number.isInteger(usefulCount) || usefulCount < 0) {
         throw new Error("赞同未保存，请重试")
       }
       update({ isUseful, usefulCount })
-    } catch (cause) { setVoteError(cause instanceof Error ? cause.message : "赞同未保存，请重试") }
+    } catch (cause) {
+      if (cause instanceof SessionChangedError && denied(cause)) return
+      setVoteError(cause instanceof Error ? cause.message : "赞同未保存，请重试")
+    }
     finally { voteLock.current = false; setVoting(false) }
   }
 
@@ -189,7 +217,7 @@ export function ForumDiscussion({ owner, item, login, interrupted, recovered, up
 
   const composer = login ? <Action label="登录后回复" onPress={() => login(item.id)} />
     : owner && <ForumComposer owner={owner} interrupted={interrupted} drafts={drafts} post={item.id} company={item.companyId}
-      reveal={reveal} input={body} returnEditor={open ? returnEditor : undefined}
+      reveal={reveal} input={body} controls={controls} replies={replies} returnEditor={open ? returnEditor : undefined}
       begin={() => setOutcome(undefined)} published={status => {
         setOutcome(status)
         void load(undefined, true)
@@ -248,6 +276,7 @@ export function ForumDiscussion({ owner, item, login, interrupted, recovered, up
         </Pressable>
         <ShareDiscussion id={item.id} />
       </> : <Text style={S.emphasis}>{statusLabel(item.status)}</Text>}
+      {(visible || item.isMine) && <ForumSafety {...safety} mine={item.isMine} />}
     </View>
     {!!voteError && <Text accessibilityRole="alert" style={S.error}>{voteError}</Text>}
     {replyId && open && replies && (focused
@@ -257,14 +286,14 @@ export function ForumDiscussion({ owner, item, login, interrupted, recovered, up
           const key = draftKey({ company: item.companyId, post: item.id })
           if (!recovered && returnEditor !== key && !body.current?.isFocused()) reveal(target.current, undefined, 42)
         }}>
-          <ReplyPanel focused reply={focused} onReply={visible && owner ? () => body.current?.focus() : undefined} />
+          <ReplyPanel focused reply={focused} safety={safety} onReply={onReply} />
         </View>
       : <Text accessibilityLiveRegion="polite" style={S.text}>消息中的回复已删除或暂不可见。</Text>)}
     {visible && (open || replies || failed || loading) && <View style={{ display: open ? "flex" : "none", gap: 12, paddingBottom: 15 }}>
       {open && outcome && <ForumReceipt status={outcome} reply reveal={reveal} />}
-      {lead && <ReplyPanel key={lead.id} preview reply={lead} />}
+      {lead && <ReplyPanel key={lead.id} preview reply={lead} safety={safety} onReply={onReply} />}
       {composer}
-      {others.slice(lead ? 1 : 0).map(reply => <ReplyPanel key={reply.id} reply={reply} />)}
+      {others.slice(lead ? 1 : 0).map(reply => <ReplyPanel key={reply.id} reply={reply} safety={safety} onReply={onReply} />)}
       {loading ? <ActivityIndicator /> : (failed || cursor) && <Action label={failed ? "重新加载回复" : "更多回复"}
         onPress={() => void load(cursor ?? undefined)} />}
     </View>}

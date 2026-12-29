@@ -192,6 +192,7 @@ function ReviewForm({ owner, companyId, initialQuery, active, recheck, leaveRece
       try {
         if (target) {
           const item = await getCompany(target)
+          if (item.id !== target) throw new Error("公司信息与所选公司不符")
           if (live) setCompany(item)
         } else {
           const items = await searchCompanies(query)
@@ -292,12 +293,16 @@ function ReviewForm({ owner, companyId, initialQuery, active, recheck, leaveRece
       if (metric && value !== undefined) ratingDimensions[metric] = Math.max(1, Math.round(value / 2))
     }
     try {
-      await submitReview({
+      const { review } = await submitReview({
         companyId: company.id, authorRole: roles[role], title: title.trim(), content: content.trim(),
         directionScore: score, jobTitle: jobTitle.trim(), city: company.city, employmentStatus: role,
         recommendToJoin: score >= 7, ratingDimensions,
         questionnaire: { ...scores, tags: draft.tags, salaryRange: salary.trim() || null },
       }, owner)
+      if (!review.id.trim() || review.companyId !== company.id || review.status !== "pending_review") {
+        setError("未能确认这条评价的提交结果。请先在「我的长评价」中核对，避免重复提交。")
+        return
+      }
       setSent(true)
       setDraft(emptyDraft)
       setChecked([])

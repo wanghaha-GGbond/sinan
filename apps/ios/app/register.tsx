@@ -1,14 +1,15 @@
+import { useLegalReader } from "../components/LegalReader"
 import { BrandMark } from "../components/BrandMark"
 import { useSafeAreaInsets } from "react-native-safe-area-context"
 import { useCallback, useEffect, useRef, useState } from "react"
-import { Linking, ScrollView, StyleSheet, Text, type TextInput, View } from "react-native"
+import { ScrollView, StyleSheet, Text, type TextInput, View } from "react-native"
 import { Link, router, useFocusEffect, useLocalSearchParams } from "expo-router"
 import { themed } from "../components/Appearance"
 import { SolidButton } from "../components/SolidButton"
 import { AppFooter } from "../components/AppShellBits"
 import { SolidCard } from "../components/SolidCard"
 import { SolidInput } from "../components/SolidInput"
-import { ApiError, getWebUrl, register, requestRegistrationCode, registrationConfig, type RegistrationConfig } from "../lib/api"
+import { ApiError, onExternalSessionChange, register, requestRegistrationCode, registrationConfig, type RegistrationConfig } from "../lib/api"
 import { authReturnParams, getSafeAppPath } from "../lib/navigation"
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
@@ -20,7 +21,12 @@ type Problem = { field: InputName | "form"; message: string }
 let limitedUntil = 0
 const secondsLeft = (until: number) => Math.max(0, Math.ceil((until - Date.now()) / 1000))
 
+function compactCode(value: string) {
+  return value.normalize("NFKC").replace(/[\s\-\u2010-\u2015]/g, "")
+}
+
 export default function RegisterScreen() {
+  const { openPolicy, reader } = useLegalReader()
   const S = useStyles()
   const insets = useSafeAreaInsets()
   const params = useLocalSearchParams<{ next?: string | string[] }>()
@@ -33,19 +39,22 @@ export default function RegisterScreen() {
   const inputs = useRef<Partial<Record<InputName, TextInput | null>>>({})
   const revision = useRef(0)
   const sendingNow = useRef(false)
-  const saving = useRef(false)
+  const saving = useRef<AbortController | null>(null)
   const deadline = useRef(0)
+  const [hasCode, setHasCode] = useState(false)
   useFocusEffect(useCallback(() => {
     let live = true
     setConfig(undefined)
     setCooldown(secondsLeft(limitedUntil))
     registrationConfig().then(value => { if (live) setConfig(value) }).catch(() => { if (live) setConfig(null) })
-    return () => {
-      live = false
+    function clearForm() {
       revision.current++
       deadline.current = 0
       sendingNow.current = false
-      saving.current = false
+      saving.current?.abort()
+      saving.current = null
+      setHasCode(false)
+      setCooldown(secondsLeft(limitedUntil))
       setSending(false)
       setSubmitting(false)
       setPassword("")
@@ -55,6 +64,15 @@ export default function RegisterScreen() {
       setVerificationCode("")
       setNotice("")
       setError(undefined)
+    }
+    const stop = onExternalSessionChange(() => {
+      clearForm()
+      setError({ field: "form", message: "登录状态已更改，请重新确认账号。" })
+    })
+    return () => {
+      live = false
+      stop()
+      clearForm()
     }
   }, [retry]))
 
@@ -68,6 +86,7 @@ export default function RegisterScreen() {
   const [submitting, setSubmitting] = useState(false)
 
   const waiting = cooldown > 0
+  const canRegister = !!config && (config.emailDeliveryAvailable || hasCode)
   useEffect(() => {
     if (!waiting) return
     const timer = setInterval(() => setCooldown(secondsLeft(Math.max(deadline.current, limitedUntil))), 1000)
@@ -125,7 +144,10 @@ export default function RegisterScreen() {
       }
       if (cause.status === 409 || message.includes("有效邮箱")) return fail("email", message)
       if (config?.inviteRequired && (cause.status === 422 || message.includes("邀请码"))) return fail("invite", message)
-      if (cause.status === 400 && message.includes("验证码")) return fail("code", message)
+      if (cause.status === 400 && message.includes("验证码")) {
+        setVerificationCode("")
+        return fail("code", message)
+      }
       if (cause.status === 400 && message.includes("密码")) return fail("password", message)
     }
     fail(fallback, message)
@@ -146,7 +168,7 @@ export default function RegisterScreen() {
       deadline.current = Date.now() + result.retryAfter * 1000
       setCooldown(secondsLeft(Math.max(deadline.current, limitedUntil)))
       setVerificationCode("")
-      setNotice("验证码已发送，请查看邮箱")
+      setNotice("验证码已发送，15 分钟内有效。请使用最新邮件中的验证码。")
       focus("code")
     } catch (cause) {
       if (cause instanceof ApiError && cause.status === 429) {
@@ -163,11 +185,12 @@ export default function RegisterScreen() {
   }
 
   async function submit() {
-    if (saving.current || sendingNow.current || !config?.emailDeliveryAvailable) return
+    if (saving.current || sendingNow.current || !canRegister) return
     if (!validate("email") || !validate("invite") || !validate("code") || !validate("password") || !validate("confirm")) return
     inputs.current.confirm?.blur()
     const current = ++revision.current
-    saving.current = true
+    const controller = new AbortController()
+    saving.current = controller
     setError(undefined)
     setNotice("")
     setSubmitting(true)
@@ -177,13 +200,13 @@ export default function RegisterScreen() {
         verificationCode,
         password,
         inviteCode: config?.inviteRequired ? inviteCode.trim().toUpperCase() : undefined,
-      })
+      }, controller.signal)
       if (revision.current === current) router.replace(nextPath as never)
     } catch (cause) {
       if (revision.current === current) serverError(cause, "form")
     } finally {
       if (revision.current === current) {
-        saving.current = false
+        saving.current = null
         setSubmitting(false)
       }
     }
@@ -215,28 +238,37 @@ export default function RegisterScreen() {
           <Text accessibilityRole="header" style={S.title}>注册在场</Text>
         </View>
 
-        {config === undefined ? <Text style={S.switchText}>正在检查注册服务…</Text> : !config?.emailDeliveryAvailable ?
+        {config === undefined ? <Text style={S.switchText}>正在检查注册服务…</Text> : !config || !canRegister ?
           <View style={S.form}>
             <Text accessibilityRole="alert" style={S.switchText}>{config ? "暂时无法发送邮箱验证码，请稍后再试。你可以登录已有账号，或继续浏览。" : "无法读取注册设置，请检查网络并重试。"}</Text>
+            {config && <SolidButton title="已有验证码，继续注册" onPress={() => setHasCode(true)} />}
             <SolidButton title="重新检查" variant="secondary" onPress={() => setRetry(n => n + 1)} />
           </View> : <View style={S.form}>
           <Field label="邮箱" error={problem("email")}>
             <SolidInput {...fieldProps("email", config.inviteRequired ? "invite" : "code")} accessibilityLabel="邮箱"
               value={email} autoComplete="email" maxLength={254}
-              onChangeText={value => { setEmail(value); changeRecipient() }}
+              onChangeText={value => {
+                if (value.trim().toLowerCase() !== email.trim().toLowerCase()) changeRecipient()
+                setEmail(value)
+              }}
               placeholder="name@example.com" keyboardType="email-address" autoCapitalize="none" />
           </Field>
           {config.inviteRequired && <Field label="邀请码" error={problem("invite")}>
             <SolidInput {...fieldProps("invite", "code")} accessibilityLabel="邀请码" value={inviteCode}
-              onChangeText={value => { setInviteCode(value); changeRecipient() }}
-              placeholder="8 位邀请码" autoCapitalize="characters" maxLength={8} />
+              onChangeText={value => {
+                const next = compactCode(value).toUpperCase()
+                if (next !== inviteCode) changeRecipient()
+                setInviteCode(next)
+              }}
+              placeholder="8 位邀请码" autoCapitalize="characters" maxLength={32} />
           </Field>}
           <Field label="邮箱验证码" error={problem("code")}>
             <SolidInput {...fieldProps("code", "password")} accessibilityLabel="邮箱验证码" editable={!sending && !submitting}
-              value={verificationCode} onChangeText={value => { setError(undefined); setVerificationCode(value.replace(/\D/g, "").slice(0, 6)) }}
-              placeholder="6 位数字" keyboardType="number-pad" textContentType="oneTimeCode" maxLength={6} />
-            <SolidButton title={sending ? "发送中…" : cooldown ? `${cooldown} 秒后重发` : "获取验证码"}
-              variant="secondary" disabled={sending || submitting || cooldown > 0} onPress={() => void sendCode()} />
+              value={verificationCode} onChangeText={value => { setError(undefined); setVerificationCode(compactCode(value)) }}
+              placeholder="6 位数字" keyboardType="number-pad" textContentType="oneTimeCode" autoComplete="one-time-code" maxLength={32} />
+            {config.emailDeliveryAvailable ? <SolidButton title={sending ? "发送中…" : cooldown ? `${cooldown} 秒后重发` : "获取验证码"}
+              variant="secondary" disabled={sending || submitting || cooldown > 0} onPress={() => void sendCode()} /> :
+              <Text style={S.switchText}>当前无法发送新邮件。请使用 15 分钟内收到的最新验证码。</Text>}
             {!!notice && !problem("code") && <Text role="status" accessibilityLiveRegion="polite" style={S.switchText}>{notice}</Text>}
           </Field>
           <Field label="密码" error={problem("password")}>
@@ -251,9 +283,9 @@ export default function RegisterScreen() {
           <View style={S.privacyBox}>
             <Text style={S.privacyText}>
               注册即表示同意
-              <Text style={S.privacyLink} onPress={() => void Linking.openURL(getWebUrl("/legal/terms"))}>《用户协议》</Text>
+              <Text accessibilityRole="link" style={S.privacyLink} onPress={() => openPolicy("terms")}>《用户协议》</Text>
               和
-              <Text style={S.privacyLink} onPress={() => void Linking.openURL(getWebUrl("/legal/privacy"))}>《隐私政策》</Text>
+              <Text accessibilityRole="link" style={S.privacyLink} onPress={() => openPolicy("privacy")}>《隐私政策》</Text>
               。你的身份信息不会向公司方公开。
             </Text>
           </View>
@@ -263,13 +295,14 @@ export default function RegisterScreen() {
         </View>}
 
         <View style={S.switchLine}>
-          {!!config?.emailDeliveryAvailable && <Text style={S.switchText}>已有账号？</Text>}
+          {canRegister && <Text style={S.switchText}>已有账号？</Text>}
           <Link replace href={{ pathname: "/login", params: authReturnParams(nextPath) }} asChild>
-            <SolidButton disabled={submitting} title={config?.emailDeliveryAvailable ? "登录" : "登录已有账号"} variant={config?.emailDeliveryAvailable ? "ghost" : "primary"} size="md" />
+            <SolidButton disabled={submitting} title={canRegister ? "登录" : "登录已有账号"} variant={canRegister ? "ghost" : "primary"} size="md" />
           </Link>
         </View>
       </SolidCard>
       <AppFooter />
+      {reader}
     </ScrollView>
   )
 }

@@ -1,20 +1,17 @@
-name: Release iOS to TestFlight
+name: Build iOS for TestFlight
 
 on:
-  push:
-    tags:
-      - "ios-v*"
   workflow_dispatch:
     inputs:
       release_tag:
-        description: "Release tag, for example ios-v0.2.0"
+        description: "Existing ios-vX.Y.Z tag reachable from main"
         required: true
         type: string
-      source_ref:
-        description: "main or a commit/ref already contained in main"
+      submit_to_testflight:
+        description: "Upload this run's completed build to TestFlight"
         required: true
-        default: main
-        type: string
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -25,65 +22,62 @@ concurrency:
 
 jobs:
   release:
-    name: Build and submit iOS TestFlight release
+    if: github.ref == 'refs/heads/main'
+    name: Build tagged iOS release
     runs-on: macos-latest
     timeout-minutes: 60
     environment: production
     env:
-      EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
       EXPO_PUBLIC_API_URL: https://sinanapp.cn
       EXPO_PUBLIC_LAUNCH_SCOPE_ONLY: "true"
+      EXPO_PUBLIC_DEMO_RATINGS: "false"
+      EXPO_NO_DOTENV: "1"
       EXPO_PUBLIC_APP_FILING_NUMBER: ${{ vars.EXPO_PUBLIC_APP_FILING_NUMBER }}
       EXPO_PUBLIC_SUPPORT_EMAIL: ${{ vars.EXPO_PUBLIC_SUPPORT_EMAIL || 'support@sinanapp.cn' }}
     steps:
       - uses: actions/checkout@v6
         with:
           fetch-depth: 0
-          ref: ${{ inputs.source_ref || github.ref }}
+          persist-credentials: false
 
       - uses: actions/setup-node@v6
         with:
           node-version: 22
           cache: npm
 
-      - name: Verify release tag and main ancestry
+      - name: Verify the actual release tag and main ancestry before running project code
         id: release
         env:
-          DISPATCH_TAG: ${{ inputs.release_tag }}
-          DISPATCH_SOURCE_REF: ${{ inputs.source_ref }}
+          RELEASE_TAG: ${{ inputs.release_tag }}
         run: |
-          git fetch origin main --no-tags
-          if [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" ]]; then
-            release_tag="$DISPATCH_TAG"
-            source_sha=$(git rev-parse HEAD)
-          else
-            release_tag="$GITHUB_REF_NAME"
-            source_sha="$GITHUB_SHA"
-          fi
-          [[ "$release_tag" =~ ^ios-v[0-9]+\.[0-9]+\.[0-9]+([-.][0-9A-Za-z.-]+)?$ ]]
-          git merge-base --is-ancestor "$source_sha" origin/main
-          echo "tag=$release_tag" >> "$GITHUB_OUTPUT"
-          echo "sha=$source_sha" >> "$GITHUB_OUTPUT"
+          set -euo pipefail
+          [[ "$RELEASE_TAG" =~ ^ios-v([0-9]+\.[0-9]+\.[0-9]+)([-.][0-9A-Za-z.-]+)?$ ]]
+          version="${BASH_REMATCH[1]}"
+          sha=$(git rev-parse --verify "refs/tags/$RELEASE_TAG^{commit}")
+          git merge-base --is-ancestor "$sha" "$GITHUB_SHA"
+          git checkout --detach "$sha"
+          test "$(node -p "require('./apps/ios/app.json').expo.version")" = "$version"
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
           {
             echo "### iOS release gate"
-            echo "- Tag: $release_tag"
-            echo "- Git SHA: $source_sha"
-            echo "- Target: TestFlight only; App Store release remains manual"
+            echo "- Tag: $RELEASE_TAG"
+            echo "- Git SHA: $sha"
+            echo "- App Store release remains manual"
           } >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Verify EAS credential
-        run: test -n "$EXPO_TOKEN"
-
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Reject high or critical production vulnerabilities
-        run: npm audit --omit=dev --audit-level=high
-
-      - name: Verify iOS release configuration
+      - name: Verify production configuration before installing dependencies
         run: npm run release:check-config --workspace=@sinan/ios
 
+      - run: npm ci
+      - run: npm audit --omit=dev --audit-level=high
+      - run: node apps/ios/scripts/sync-legal.mjs --check
+      - run: npm run test:release --workspace=@sinan/ios
+      - run: npm run typecheck --workspace=@sinan/shared
+      - run: npm run typecheck --workspace=@sinan/ios
+
       - name: Run Expo Doctor
+        working-directory: apps/ios
         run: npx --yes expo-doctor@1.20.3
 
       - name: Export production JavaScript bundle
@@ -91,34 +85,34 @@ jobs:
 
       - name: Build production IPA with EAS
         id: eas-build
+        working-directory: apps/ios
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+          RELEASE_SHA: ${{ steps.release.outputs.sha }}
+          RELEASE_VERSION: ${{ steps.release.outputs.version }}
         run: |
+          set -euo pipefail
+          test -n "$EXPO_TOKEN"
           build_json="$RUNNER_TEMP/eas-build.json"
           npx --yes eas-cli@22.5.0 build \
-            --platform ios \
-            --profile production \
-            --non-interactive \
-            --wait \
-            --json > "$build_json"
-          build_id=$(jq -r 'if type == "array" then .[0].id else .id end // empty' "$build_json")
-          build_url=$(jq -r 'if type == "array" then (.[0].artifacts.buildUrl // .[0].buildDetails.buildUrl // .[0].url) else (.artifacts.buildUrl // .buildDetails.buildUrl // .url) end // empty' "$build_json")
-          test -n "$build_id"
+            --platform ios --profile production --non-interactive --wait --json > "$build_json"
+          build_id=$(node scripts/verify-eas-build.mjs < "$build_json")
           echo "build_id=$build_id" >> "$GITHUB_OUTPUT"
-          echo "build_url=$build_url" >> "$GITHUB_OUTPUT"
-          {
-            echo "### EAS production build"
-            echo "- Build ID: $build_id"
-            if [[ -n "$build_url" ]]; then echo "- EAS URL: $build_url"; fi
-          } >> "$GITHUB_STEP_SUMMARY"
+          echo "Completed EAS build: $build_id" >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Submit latest build to TestFlight
+      - name: Check public API, registration, support and privacy pages before upload
+        if: inputs.submit_to_testflight == true
+        run: npm run release:check-service --workspace=@sinan/ios
+
+      - name: Upload only this build to TestFlight on explicit request
+        if: inputs.submit_to_testflight == true
+        working-directory: apps/ios
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+          BUILD_ID: ${{ steps.eas-build.outputs.build_id }}
         run: |
+          set -euo pipefail
+          test -n "$BUILD_ID"
           npx --yes eas-cli@22.5.0 submit \
-            --platform ios \
-            --profile production \
-            --non-interactive \
-            --latest
-          {
-            echo "### TestFlight submission"
-            echo "- Submitted build: ${{ steps.eas-build.outputs.build_id }}"
-            echo "- App Store release: manual"
-          } >> "$GITHUB_STEP_SUMMARY"
+            --platform ios --profile production --non-interactive --id "$BUILD_ID"
+          echo "Submitted TestFlight build: $BUILD_ID" >> "$GITHUB_STEP_SUMMARY"

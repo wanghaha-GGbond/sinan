@@ -11,12 +11,15 @@
     "test:expo-web": "expo export --platform web --output-dir .build/web-test && playwright test --config playwright.config.cjs",
     "typecheck": "tsc --noEmit",
     "export:ios": "expo export --platform ios --output-dir .build/ios-export --clear",
+    "release:check-service": "node scripts/check-release-service.mjs",
     "release:check-config": "node scripts/check-release-config.mjs",
     "release:check-config:ci": "node scripts/check-release-config.mjs --ci",
     "verify": "npm run typecheck && npm run release:check-config:ci && npm run export:ios",
-    "build:simulator": "npx eas-cli build --platform ios --profile simulator",
-    "build:testflight": "npx eas-cli build --platform ios --profile production",
-    "submit:testflight": "npx eas-cli submit --platform ios --profile production"
+    "build:simulator": "npx --yes eas-cli@22.5.0 build --platform ios --profile simulator",
+    "build:testflight": "npm run release:check-config && npx --yes eas-cli@22.5.0 build --platform ios --profile production",
+    "submit:testflight": "node scripts/submit-testflight.mjs",
+    "eas-build-pre-install": "node scripts/check-release-config.mjs --eas",
+    "test:release": "node --test scripts/release-config.test.mjs scripts/release-service.test.mjs"
   },
   "dependencies": {
     "@react-native-async-storage/async-storage": "2.2.0",

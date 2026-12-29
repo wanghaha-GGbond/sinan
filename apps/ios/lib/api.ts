@@ -76,12 +76,24 @@ async function setToken(token: string) {
   else await SecureStore.setItemAsync(TOKEN_KEY, token)
 }
 
+// Invalidate in-flight sign-ins on logout, a newer attempt or an external
+// account switch. Serialize Keychain mutations so a pending write cannot
+// resurrect a signed-out account.
+let sessionRevision = 0
+let mutation = Promise.resolve()
+function withCredentials<T>(run: () => Promise<T>): Promise<T> {
+  const result = mutation.then(run)
+  mutation = result.then(() => {}, () => {})
+  return result
+}
+
 const accountListeners = new Set<(owner: string | null) => void>()
 const externalListeners = new Set<() => void>()
 
 function storageChanged(event: StorageEvent) {
   if (event.key !== null && event.key !== TOKEN_KEY) return
   if (event.storageArea && event.storageArea !== window.localStorage) return
+  sessionRevision++
   clearHistoryReturns()
   if (event.newValue === null) accountListeners.forEach(listener => listener(null))
   // Another window changed credentials. Recheck the session without passing
@@ -167,7 +179,7 @@ async function request<T>(
     const data = await response.json().catch(() => null)
     if (!response.ok) {
       const message = typeof data?.error === "string" ? data.error : ""
-      if (response.status === 401 && sessionToken !== undefined) {
+      if (response.status === 401 && sessionToken !== undefined && path !== "/api/auth/login" && path !== "/api/auth/register") {
         throw new SessionChangedError(token === await getToken() ? "expired" : "changed")
       }
       if (response.status === 429) {
@@ -189,20 +201,29 @@ async function request<T>(
   }
 }
 
-async function persistSession(result: AuthApiResponse) {
-  if (!result.user || !result.token) throw new ApiError("服务端未返回有效 iOS 会话", 502)
-  await setToken(result.token)
-  const user = result.user
-  accountListeners.forEach(listener => listener(user.id))
-  return user
+async function authenticate(path: "/api/auth/login" | "/api/auth/register", input: object, signal?: AbortSignal) {
+  const revision = ++sessionRevision
+  const result = await request<AuthApiResponse>(path, {
+    method: "POST", body: JSON.stringify(input),
+  }, isAuthApiResponse, null)
+  const { user, token } = result
+  if (!user?.id.trim() || !token || /\s/.test(token) || "error" in result) {
+    throw new ApiError("服务端未返回有效 iOS 会话", 502)
+  }
+  return withCredentials(async () => {
+    if (signal?.aborted || revision !== sessionRevision) throw new SessionChangedError("changed")
+    await setToken(token)
+    if (signal?.aborted || revision !== sessionRevision) {
+      if (await getToken() === token) await deleteToken()
+      throw new SessionChangedError("changed")
+    }
+    accountListeners.forEach(listener => listener(user.id))
+    return user
+  })
 }
 
-export async function login(input: { email?: string; phone?: string; password: string }) {
-  return persistSession(await request<AuthApiResponse>(
-    "/api/auth/login",
-    { method: "POST", body: JSON.stringify(input) },
-    isAuthApiResponse,
-  ))
+export function login(input: { email?: string; phone?: string; password: string }, signal?: AbortSignal) {
+  return authenticate("/api/auth/login", input, signal)
 }
 
 export function requestPasswordReset(email: string) {
@@ -238,12 +259,8 @@ export async function requestRegistrationCode(email: string, inviteCode?: string
   }, isRegistrationCodeReceipt)
 }
 
-export async function register(input: { email: string; verificationCode: string; password: string; inviteCode?: string }) {
-  return persistSession(await request<AuthApiResponse>(
-    "/api/auth/register",
-    { method: "POST", body: JSON.stringify(input) },
-    isAuthApiResponse,
-  ))
+export function register(input: { email: string; verificationCode: string; password: string; inviteCode?: string }, signal?: AbortSignal) {
+  return authenticate("/api/auth/register", input, signal)
 }
 
 export function getSession() {
@@ -261,7 +278,8 @@ async function readSession(token?: string | null) {
 }
 
 export async function logout() {
-  await deleteToken()
+  sessionRevision++
+  await withCredentials(deleteToken)
 }
 
 export function getWebUrl(path: string) {
@@ -272,12 +290,17 @@ export async function deleteAccount(owner: string) {
   const token = await verifiedToken(owner)
   await request(
     "/api/me/account",
-    { method: "DELETE", body: JSON.stringify({ confirmation: "DELETE" }) },
+    { method: "DELETE", headers: { "X-Sinan-Form-Owner": encodeURIComponent(owner) }, body: JSON.stringify({ confirmation: "DELETE" }) },
     isDeleteAccountApiResponse,
     token,
   )
   // A different account may have signed in while the request was in flight.
-  if (token === await getToken()) await deleteToken()
+  await withCredentials(async () => {
+    if (token === await getToken()) {
+      sessionRevision++
+      await deleteToken()
+    }
+  })
 }
 
 export async function searchCompanies(query = "") {
@@ -444,12 +467,12 @@ export async function submitReview(input: {
   }>
 }, owner: string) {
   const token = await verifiedToken(owner)
-  return request(
+  return inSession(token, () => request(
     "/api/reviews",
-    { method: "POST", body: JSON.stringify(input) },
+    { method: "POST", headers: { "X-Sinan-Form-Owner": encodeURIComponent(owner) }, body: JSON.stringify(input) },
     isReviewMutationApiResponse,
     token,
-  )
+  ))
 }
 
 export type CompanyPreview = Pick<CompanyListItem, "id" | "name" | "shortName" | "industry" | "city" | "employeeStars" | "ratingCount" | "description" | "cbti" | "cbtiProgress">
@@ -585,12 +608,45 @@ export function forumThread(id: string, cursor?: string, replyId?: string) {
   return request<{ post: ForumPost; replies: ForumReply[]; myReplies: ForumReply[]; nextCursor: string | null; focusedReply?: ForumReply | null }>(
     "/api/forum/posts/" + encodeURIComponent(id) + (suffix ? "?" + suffix : ""))
 }
-export async function forumWrite(path: "posts" | `posts/${string}/replies`, input: Record<string, string>, owner: string) {
-  return request("/api/forum/" + path + (input.photo ? "?photo=1" : ""), { method: "POST", body: JSON.stringify(input) }, undefined, await verifiedToken(owner))
+async function forumMutation<T = unknown>(path: string, method: "POST" | "DELETE" | "PUT", body: object,
+  owner: string, validate?: (data: unknown, status: number) => data is T) {
+  const token = await verifiedToken(owner)
+  return inSession(token, () => request<T>("/api/forum/" + path, {
+    method, body: JSON.stringify(body), headers: { "X-Sinan-Form-Owner": encodeURIComponent(owner) },
+  }, validate, token))
 }
-export function votePost(id: string, useful: boolean) {
-  return request<{ isUseful: boolean; usefulCount: number }>("/api/forum/posts/" + encodeURIComponent(id) + "/useful",
-    { method: "PUT", body: JSON.stringify({ useful }) })
+
+export function forumWrite(path: "posts" | `posts/${string}/replies`, input: Record<string, string>, owner: string) {
+  return forumMutation(path + (input.photo ? "?photo=1" : ""), "POST", input, owner)
+}
+
+export function votePost(id: string, useful: boolean, owner: string) {
+  return forumMutation("posts/" + encodeURIComponent(id) + "/useful", "PUT", { useful }, owner,
+    (data): data is { isUseful: boolean; usefulCount: number } => !!data && typeof data === "object"
+      && !("error" in data) && "isUseful" in data && data.isUseful === useful
+      && "usefulCount" in data && typeof data.usefulCount === "number" && Number.isSafeInteger(data.usefulCount) && data.usefulCount >= 0)
+}
+
+function confirms<K extends string, V extends boolean>(key: K, value: V) {
+  return (data: unknown, status: number): data is Record<K, V> =>
+    (status === 200 || status === 201) && !!data && typeof data === "object" && !("error" in data)
+    && Object.prototype.hasOwnProperty.call(data, key) && (data as Record<string, unknown>)[key] === value
+}
+
+export function reportForum(postId: string, reason: "privacy" | "attack" | "spam" | "other", owner: string, replyId?: string) {
+  return forumMutation("posts/" + encodeURIComponent(postId) + "/report", "POST", { reason, replyId }, owner, confirms("received", true))
+}
+
+export function blockForumAuthor(postId: string, owner: string, replyId?: string) {
+  return forumMutation("posts/" + encodeURIComponent(postId) + "/block-author", "POST", { replyId }, owner, confirms("blocked", true))
+}
+
+export function unblockForumAuthor(postId: string, owner: string, replyId?: string) {
+  return forumMutation("posts/" + encodeURIComponent(postId) + "/block-author", "DELETE", { replyId }, owner, confirms("blocked", false))
+}
+
+export function deleteForumContent(postId: string, owner: string, replyId?: string) {
+  return forumMutation("posts/" + encodeURIComponent(postId), "DELETE", { replyId }, owner, confirms("deleted", true))
 }
 export function followedCompanies(owner: string, includeCompanies = false) {
   return privateRead("/api/forum/follows" + (includeCompanies ? "?include=companies" : ""), owner, isForumFollows)

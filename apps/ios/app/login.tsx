@@ -8,11 +8,17 @@ import { SolidButton } from "../components/SolidButton"
 import { AppFooter } from "../components/AppShellBits"
 import { SolidCard } from "../components/SolidCard"
 import { SolidInput } from "../components/SolidInput"
-import { login, requestPasswordReset } from "../lib/api"
+import { ApiError, login, onExternalSessionChange, requestPasswordReset } from "../lib/api"
 import { authReturnParams, getSafeAppPath } from "../lib/navigation"
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 const PHONE_RE = /^1[3-9]\d{9}$/
+
+// iOS Contacts often pastes a country prefix, spaces or nonbreaking hyphens.
+// Only strip the mainland prefix for a complete number. Never truncate digits.
+function phoneNumber(value: string) {
+  return value.normalize("NFKC").replace(/[\s()\-\u2010-\u2015]/g, "").replace(/^(?:\+86|0086|86)(?=1\d{10}$)/, "")
+}
 
 function loginHint(next: string) {
   if (next === "/add-company" || next.startsWith("/add-company?")) return "登录后继续添加公司"
@@ -30,17 +36,22 @@ function Recovery({ email, setEmail, back }: { email: string; setEmail: (email: 
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState("")
   const [notice, setNotice] = useState("")
+  const sending = useRef(false)
   async function send() {
-    if (busy || notice) return
+    if (sending.current || notice) return
     setError("")
     if (!EMAIL_RE.test(email.trim())) return setError("请输入有效邮箱")
+    sending.current = true
     setBusy(true)
     try {
       const response = await requestPasswordReset(email.trim().toLowerCase())
       setNotice(response.message)
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "找回密码暂不可用，请稍后再试")
-    } finally { setBusy(false) }
+      setError(cause instanceof ApiError && /[一-鿿]/.test(cause.message) ? cause.message : "找回密码暂不可用，请稍后再试")
+    } finally {
+      sending.current = false
+      setBusy(false)
+    }
   }
 
   return <SolidCard variant="elevated" style={S.card}>
@@ -74,14 +85,26 @@ export default function LoginScreen() {
   const [recovering, setRecovering] = useState(false)
   const accountInput = useRef<TextInput>(null)
   const passwordInput = useRef<TextInput>(null)
+  const attempt = useRef<AbortController | null>(null)
 
-  useFocusEffect(useCallback(() => () => {
+  const clear = useCallback(() => {
+    attempt.current?.abort()
+    attempt.current = null
+    setSubmitting(false)
     setPassword("")
     setError("")
     setEmail("")
     setPhone("")
     setRecovering(false)
-  }, []))
+  }, [])
+
+  useFocusEffect(useCallback(() => {
+    const stop = onExternalSessionChange(() => {
+      clear()
+      setError("登录状态已更改，请重新确认账号。")
+    })
+    return () => { stop(); clear() }
+  }, [clear]))
 
   function switchMode(next: "email" | "phone") {
     if (submitting || next === mode) return
@@ -91,7 +114,7 @@ export default function LoginScreen() {
   }
 
   function validAccount() {
-    const valid = mode === "email" ? EMAIL_RE.test(email.trim()) : PHONE_RE.test(phone.trim())
+    const valid = mode === "email" ? EMAIL_RE.test(email.trim()) : PHONE_RE.test(phoneNumber(phone))
     if (!valid) {
       setError(mode === "email" ? "请输入有效邮箱" : "请输入有效手机号")
       accountInput.current?.focus()
@@ -100,31 +123,42 @@ export default function LoginScreen() {
   }
 
   async function submit() {
-    if (submitting || !validAccount()) return
+    if (attempt.current || !validAccount()) return
     setError("")
-    if (password.length < 8) {
-      setError("密码至少 8 位字符")
+    if (password.length < 8 || password.length > 4096) {
+      setError(password.length < 8 ? "密码至少 8 位字符" : "密码长度超过登录限制，请重新输入")
       passwordInput.current?.focus()
       return
     }
+    const controller = new AbortController()
+    attempt.current = controller
     setSubmitting(true)
     try {
       await login({
-        ...(mode === "email" ? { email: email.trim().toLowerCase() } : { phone: phone.trim() }),
+        ...(mode === "email" ? { email: email.trim().toLowerCase() } : { phone: phoneNumber(phone) }),
         password,
-      })
-      router.replace(nextPath as never)
+      }, controller.signal)
+      if (!controller.signal.aborted) router.replace(nextPath as never)
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "登录失败")
+      if (controller.signal.aborted) return
+      setError(cause instanceof ApiError && /[一-鿿]/.test(cause.message) ? cause.message : "登录失败，请稍后重试")
     } finally {
-      setSubmitting(false)
+      if (attempt.current === controller) {
+        attempt.current = null
+        setSubmitting(false)
+      }
     }
   }
 
   return (
     <ScrollView style={S.container} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets contentContainerStyle={[S.content, { paddingTop: Math.max(insets.top + 16, 32), paddingBottom: insets.bottom + 32 }]}>
       <SolidButton title="‹ 返回" variant="ghost" size="sm" style={{ alignSelf: "flex-start", minHeight: 44 }}
-        onPress={() => recovering ? setRecovering(false) : router.canGoBack() ? router.back() : router.replace("/")} />
+        onPress={() => {
+          if (recovering) return setRecovering(false)
+          clear()
+          if (router.canGoBack()) router.back()
+          else router.replace("/")
+        }} />
       {recovering ? <Recovery email={email} setEmail={setEmail} back={() => setRecovering(false)} /> : <SolidCard variant="elevated" style={S.card}>
         <View style={S.brand}>
           <View style={S.brandMark}>
@@ -149,7 +183,7 @@ export default function LoginScreen() {
               placeholder={mode === "email" ? "name@example.com" : "13800138000"}
               keyboardType={mode === "email" ? "email-address" : "phone-pad"}
               autoComplete={mode === "email" ? "email" : "tel"} autoCapitalize="none" autoCorrect={false}
-              maxLength={mode === "email" ? 254 : 11} returnKeyType="next" blurOnSubmit={false}
+              maxLength={mode === "email" ? 254 : 32} returnKeyType="next" blurOnSubmit={false}
               onSubmitEditing={() => { if (validAccount()) passwordInput.current?.focus() }} />
           </Field>
 

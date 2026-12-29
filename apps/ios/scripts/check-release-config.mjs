@@ -1,110 +1,134 @@
-import { readFile } from "node:fs/promises"
-import process from "node:process"
+// This also runs in the EAS worker *before* npm install. Use Node built-ins only.
+import { readFileSync } from "node:fs"
+import { pathToFileURL } from "node:url"
 
-const ciMode = process.argv.includes("--ci")
-const appConfig = JSON.parse(await readFile(new URL("../app.json", import.meta.url), "utf8"))
-const easConfig = JSON.parse(await readFile(new URL("../eas.json", import.meta.url), "utf8"))
-const expo = appConfig.expo ?? {}
-const ios = expo.ios ?? {}
-const production = easConfig.build?.production ?? {}
-const submit = easConfig.submit?.production?.ios ?? {}
-const apiUrl = process.env.EXPO_PUBLIC_API_URL?.trim()
-const launchScopeOnly = process.env.EXPO_PUBLIC_LAUNCH_SCOPE_ONLY
-const appFilingNumber = process.env.EXPO_PUBLIC_APP_FILING_NUMBER?.trim()
-const supportEmail = (process.env.EXPO_PUBLIC_SUPPORT_EMAIL?.trim() || "support@sinanapp.cn")
+const productionOrigin = "https://sinanapp.cn"
+const previewOrigin = "https://staging.sinanapp.cn"
+const read = path => readFileSync(new URL("../" + path, import.meta.url))
+const json = path => JSON.parse(read(path))
+const testValue = /pending|placeholder|your[_ -]|replace[_ -]?me|change[_ -]?me|example|demo|dummy|test|待定|待备案|示例|占位/i
+export const isUUID = value => typeof value === "string" && /^[\da-f]{8}-[\da-f]{4}-[1-8][\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/i.test(value) &&
+  !/^00000000-0000-.000-.000-000000000000$/.test(value)
 
-const errors = []
-const warnings = []
-
-function requireValue(value, message) {
-  if (value === undefined || value === null || value === "") errors.push(message)
-}
-
-requireValue(expo.name, "app.json: expo.name is required")
-requireValue(expo.slug, "app.json: expo.slug is required")
-requireValue(expo.version, "app.json: expo.version is required")
-if (expo.icon !== "./assets/icon-v2.png") {
-  errors.push("app.json: release icon must use the full-bleed opaque icon-v2.png asset")
-}
-requireValue(ios.bundleIdentifier, "app.json: expo.ios.bundleIdentifier is required")
-requireValue(ios.buildNumber, "app.json: expo.ios.buildNumber is required")
-
-if (ios.bundleIdentifier !== "com.sinan.app") {
-  errors.push("app.json: bundleIdentifier must remain com.sinan.app for this release")
-}
-if (ios.supportsTablet !== false) {
-  errors.push("app.json: supportsTablet must be false for the iPhone-only release")
-}
-if (ios.deploymentTarget !== "16.4") {
-  errors.push("app.json: ios.deploymentTarget must remain 16.4 for the Expo 57 release")
-}
-if (ios.config?.usesNonExemptEncryption !== false) {
-  errors.push("app.json: usesNonExemptEncryption must explicitly be false")
-}
-if (ios.privacyManifests?.NSPrivacyTracking !== false) {
-  errors.push("app.json: NSPrivacyTracking must explicitly be false")
-}
-if (production.autoIncrement !== true) {
-  errors.push("eas.json: production.autoIncrement must be true")
-}
-if (easConfig.cli?.appVersionSource !== "local") {
-  errors.push("eas.json: cli.appVersionSource must be local so app.json is the sole version source")
-}
-
-if (!apiUrl) {
-  errors.push("EXPO_PUBLIC_API_URL is required")
-} else {
-  try {
-    const parsed = new URL(apiUrl)
-    if (parsed.protocol !== "https:") errors.push("EXPO_PUBLIC_API_URL must use HTTPS")
-    if (["localhost", "127.0.0.1", "::1"].includes(parsed.hostname)) {
-      errors.push("EXPO_PUBLIC_API_URL must not point to localhost")
-    }
-    if (!ciMode && (parsed.hostname.endsWith(".invalid") || parsed.hostname.endsWith(".example.com"))) {
-      errors.push("EXPO_PUBLIC_API_URL must point to the deployed production API")
-    }
-  } catch {
-    errors.push("EXPO_PUBLIC_API_URL must be a valid absolute URL")
+export function readConfig() {
+  const expo = json("app.json").expo
+  return {
+    expo, eas: json("eas.json"), version: json("package.json").version,
+    icon: read("assets/icon-v2.png"),
   }
 }
 
-if (launchScopeOnly !== "true") {
-  errors.push("EXPO_PUBLIC_LAUNCH_SCOPE_ONLY must be true for preview and production")
-}
-if (!appFilingNumber) {
-  errors.push("EXPO_PUBLIC_APP_FILING_NUMBER is required before TestFlight/App Store release")
-} else if (!ciMode && /(PENDING|YOUR_ISSUED|CHANGE_ME)/i.test(appFilingNumber)) {
-  errors.push("EXPO_PUBLIC_APP_FILING_NUMBER must contain the issued APP filing number")
-}
-if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(supportEmail)) {
-  errors.push("EXPO_PUBLIC_SUPPORT_EMAIL must be a valid public support email")
-}
-if (easConfig.build?.preview?.env?.EXPO_PUBLIC_API_URL !== "https://staging.sinanapp.cn") {
-  errors.push("eas.json: preview API must use https://staging.sinanapp.cn")
-}
-if (production.env?.EXPO_PUBLIC_API_URL !== "https://sinanapp.cn") {
-  errors.push("eas.json: production API must use https://sinanapp.cn")
-}
-if (easConfig.build?.preview?.env?.EXPO_PUBLIC_LAUNCH_SCOPE_ONLY !== "true") {
-  errors.push("eas.json: preview must enable EXPO_PUBLIC_LAUNCH_SCOPE_ONLY")
-}
-if (production.env?.EXPO_PUBLIC_LAUNCH_SCOPE_ONLY !== "true") {
-  errors.push("eas.json: production must enable EXPO_PUBLIC_LAUNCH_SCOPE_ONLY")
-}
-
-if (!expo.extra?.eas?.projectId) {
-  const message = "app.json: expo.extra.eas.projectId is missing; run eas init before TestFlight"
-  ciMode ? warnings.push(message) : errors.push(message)
-}
-if (!submit.ascAppId) {
-  const message = "eas.json: submit.production.ios.ascAppId is missing"
-  ciMode ? warnings.push(message) : errors.push(message)
-}
-
-for (const warning of warnings) console.warn(`warning: ${warning}`)
-if (errors.length > 0) {
-  for (const error of errors) console.error(`error: ${error}`)
-  process.exit(1)
+function checkPrivacy(expo, errors) {
+  const manifest = expo.ios?.privacyManifests
+  if (manifest?.NSPrivacyTracking !== false || manifest.NSPrivacyTrackingDomains?.length) {
+    errors.push("app.json: tracking must be disabled, without tracking domains")
+  }
+  const reasons = { UserDefaults: "CA92.1", FileTimestamp: "C617.1", DiskSpace: "E174.1", SystemBootTime: "35F9.1" }
+  for (const [category, code] of Object.entries(reasons)) {
+    if (!manifest?.NSPrivacyAccessedAPITypes?.some(item =>
+      item.NSPrivacyAccessedAPIType === "NSPrivacyAccessedAPICategory" + category &&
+      item.NSPrivacyAccessedAPITypeReasons?.includes(code))) {
+      errors.push("app.json: missing privacy reason " + category + " " + code)
+    }
+  }
+  const data = manifest?.NSPrivacyCollectedDataTypes ?? []
+  for (const category of ["EmailAddress", "PhoneNumber", "UserID", "DeviceID", "ProductInteraction", "PhotosorVideos", "OtherUserContent"]) {
+    if (!data.some(item => item.NSPrivacyCollectedDataType === "NSPrivacyCollectedDataType" + category &&
+      item.NSPrivacyCollectedDataTypeLinked === true &&
+      item.NSPrivacyCollectedDataTypePurposes?.includes("NSPrivacyCollectedDataTypePurposeAppFunctionality"))) {
+      errors.push("app.json: missing linked app functionality privacy declaration for " + category)
+    }
+  }
+  if (data.some(item => item.NSPrivacyCollectedDataTypeTracking !== false)) errors.push("app.json: tracking is disabled for every data type")
+  const plugin = name => expo.plugins?.find(entry => Array.isArray(entry) && entry[0] === name)?.[1]
+  const photos = plugin("expo-image-picker")
+  if (!photos?.photosPermission?.trim() || photos.cameraPermission !== false || photos.microphonePermission !== false) {
+    errors.push("app.json: provide a photo library purpose and disable camera and microphone permissions")
+  }
+  if (plugin("expo-secure-store")?.faceIDPermission !== false) errors.push("app.json: disable unused Face ID permission")
+  for (const key of ["NSCameraUsageDescription", "NSMicrophoneUsageDescription", "NSFaceIDUsageDescription", "NSUserTrackingUsageDescription"]) {
+    if (expo.ios?.infoPlist?.[key]) errors.push("app.json: unexpected iOS permission " + key)
+  }
 }
 
-console.log(`iOS release config passed (${ciMode ? "CI" : "TestFlight"} mode)`)
+export function checkRelease({ expo, eas, version, icon }, env, ci = false) {
+  const errors = [], warnings = []
+  const ios = expo.ios ?? {}
+  const production = eas.build?.production ?? {}
+  const preview = eas.build?.preview ?? {}
+  const check = (ok, message) => { if (!ok) errors.push(message) }
+  check(expo.name?.trim() && expo.slug?.trim(), "app.json: expo.name and expo.slug are required")
+  check(/^\d+\.\d+\.\d+$/.test(expo.version) && expo.version === version, "app.json: expo.version must match the X.Y.Z version in apps/ios/package.json")
+  check(typeof ios.buildNumber === "string" && /^[1-9]\d*$/.test(ios.buildNumber), "app.json: ios.buildNumber must be a positive integer string")
+  check(expo.icon === "./assets/icon-v2.png" && icon.length >= 33 && icon.toString("hex", 0, 8) === "89504e470d0a1a0a" &&
+    icon.readUInt32BE(16) === 1024 && icon.readUInt32BE(20) === 1024 && icon[25] === 2 && !icon.includes("tRNS"),
+    "app.json: use the 1024×1024 opaque RGB icon-v2.png")
+  check(ios.bundleIdentifier === "com.sinan.app", "app.json: bundleIdentifier must remain com.sinan.app")
+  check(ios.supportsTablet === false, "app.json: supportsTablet must be false for this iPhone release")
+  check(ios.deploymentTarget === "16.4", "app.json: deploymentTarget must remain 16.4 for Expo 57")
+  check(ios.config?.usesNonExemptEncryption === false, "app.json: usesNonExemptEncryption must explicitly be false")
+  check(expo.plugins?.includes("./plugins/with-ios-version"), "app.json: with-ios-version is required")
+  check(!expo.experiments?.baseUrl, "app.json: remove the web preview baseUrl from the release config")
+  checkPrivacy(expo, errors)
+
+  check(eas.cli?.appVersionSource === "local" && production.autoIncrement === true,
+    "eas.json: the local version source and production autoIncrement are required")
+  const iosProfile = { ...production, ...production.ios }
+  check(iosProfile.environment === "production" && iosProfile.distribution === "store" &&
+    !iosProfile.simulator && !iosProfile.developmentClient, "eas.json: production must be an iOS store build")
+  check(preview.environment === "preview" && preview.distribution === "internal",
+    "eas.json: preview must use the internal preview environment")
+  for (const [profile, expected] of [[preview, previewOrigin], [production, productionOrigin]]) {
+    const profileEnv = { ...profile.env, ...profile.ios?.env }
+    check(profileEnv.EXPO_PUBLIC_API_URL === expected, "eas.json: incorrect API origin, expected " + expected)
+    check(profileEnv.EXPO_PUBLIC_LAUNCH_SCOPE_ONLY === "true", "eas.json: EXPO_PUBLIC_LAUNCH_SCOPE_ONLY must be true")
+    if (profile === production) {
+      check(profileEnv.EXPO_PUBLIC_DEMO_RATINGS === "false", "eas.json: disable EXPO_PUBLIC_DEMO_RATINGS in production")
+      check(profileEnv.EXPO_NO_DOTENV === "1", "eas.json: disable local .env overrides in production")
+    }
+  }
+
+  const api = env.EXPO_PUBLIC_API_URL?.replace(/\/$/, "")
+  check(api === productionOrigin || (ci && api === "https://api.example.test"),
+    "EXPO_PUBLIC_API_URL must be " + productionOrigin + (ci ? " or https://api.example.test in CI" : ""))
+  check(env.EXPO_PUBLIC_LAUNCH_SCOPE_ONLY === "true", "EXPO_PUBLIC_LAUNCH_SCOPE_ONLY must be true")
+  check(!env.EXPO_PUBLIC_DEMO_RATINGS || env.EXPO_PUBLIC_DEMO_RATINGS === "false", "EXPO_PUBLIC_DEMO_RATINGS must be false")
+  check(!["1", "true"].includes(env.EXPO_NO_CLIENT_ENV_VARS), "Expo must inline public environment variables")
+  const filing = env.EXPO_PUBLIC_APP_FILING_NUMBER
+  if (ci && filing === "CI-PENDING") warnings.push("CI-PENDING is a test marker, not an issued APP filing")
+  else check(filing && !testValue.test(filing) && /\d{4,}/.test(filing) && /-\d+A$/i.test(filing),
+    "EXPO_PUBLIC_APP_FILING_NUMBER must be an issued APP filing number including its -…A suffix")
+  const email = env.EXPO_PUBLIC_SUPPORT_EMAIL || "support@sinanapp.cn"
+  check(/^[\w.+-]+@[\w.-]+\.[a-z]{2,}$/i.test(email) && !testValue.test(email) && !/\.(invalid|localhost|example)$/i.test(email),
+    "EXPO_PUBLIC_SUPPORT_EMAIL must be a public support mailbox")
+
+  const projectId = expo.extra?.eas?.projectId
+  const ascAppId = eas.submit?.production?.ios?.ascAppId
+  if (ci && !projectId) warnings.push("production still requires expo.extra.eas.projectId")
+  else check(isUUID(projectId), "app.json: link expo.extra.eas.projectId with eas init in apps/ios")
+  if (ci && !ascAppId) warnings.push("production still requires submit.production.ios.ascAppId")
+  else check(typeof ascAppId === "string" && /^[1-9]\d+$/.test(ascAppId) && !/^(\d)\1+$|^1234567890?$/.test(ascAppId),
+    "eas.json: provide the real numeric submit.production.ios.ascAppId as a string")
+  return { warnings, errors }
+}
+
+function run() {
+  const profile = process.env.EAS_BUILD_PROFILE
+  const arg = process.argv[2]
+  if (process.argv.length > 3 || (arg && !["--ci", "--eas"].includes(arg))) throw new Error("Unknown release check options")
+  if (arg === "--eas" && (profile === "simulator" || profile === "preview")) {
+    console.log("Skipping store validation for EAS " + profile)
+    return
+  }
+  if (arg === "--eas" && profile !== "production") throw new Error("Missing or unknown EAS_BUILD_PROFILE")
+  // CI=true is also present on real build workers. Only the explicit CI
+  // invocation can use the isolated fixture and omit external identifiers.
+  const ci = arg === "--ci" && profile !== "production"
+  const { warnings, errors } = checkRelease(readConfig(), process.env, ci)
+  for (const warning of warnings) console.warn("warning: " + warning)
+  for (const error of errors) console.error("error: " + error)
+  if (errors.length) process.exitCode = 1
+  else console.log(ci ? "CI config passed (not valid for submission)" : "TestFlight static config passed")
+}
+
+if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) run()

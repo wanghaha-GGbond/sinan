@@ -202,7 +202,8 @@ export async function DELETE(request: NextRequest) {
     const response = deletedUser
       ? NextResponse.json({ success: true })
       : NextResponse.json({ error: "Account not found" }, { status: 404 })
-    await clearAuthCookie(response)
+    response.headers.set("Cache-Control", "private, no-store")
+    if (request.headers.get("x-sinan-client") !== "ios") await clearAuthCookie(response)
     return response
   } catch (error) {
     console.error("DELETE /api/me/account failed:", error)

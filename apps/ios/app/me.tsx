@@ -1,5 +1,6 @@
+import { useLegalReader } from "../components/LegalReader"
 import { useCallback, useId, useRef, useState } from "react"
-import { ActivityIndicator, Linking, Pressable, ScrollView, StyleSheet, Text, View } from "react-native"
+import { ActivityIndicator, AppState, Pressable, ScrollView, StyleSheet, Text, View } from "react-native"
 import { Link, useFocusEffect, useScrollToTop, router, type Href } from "expo-router"
 import Constants from "expo-constants"
 import {
@@ -15,7 +16,7 @@ import { SolidInput } from "../components/SolidInput"
 import Svg, { Defs, LinearGradient, Rect, Stop } from "react-native-svg"
 import { useSafeAreaInsets } from "react-native-safe-area-context"
 import { BrandMark } from "../components/BrandMark"
-import { SessionChangedError, SessionVerificationError, deleteAccount, onExternalSessionChange, forumUnreadCount, getSession, getWebUrl, logout, type SessionUser } from "../lib/api"
+import { ApiError, SessionChangedError, SessionVerificationError, deleteAccount, onExternalSessionChange, forumUnreadCount, getSession, logout, type SessionUser } from "../lib/api"
 import { usePausedReview } from "../lib/reviewDraft"
 import { createHistoryReturn } from "../lib/historyReturn"
 
@@ -57,6 +58,7 @@ function MessageRow({ owner }: { owner: string }) {
 }
 
 export default function MeScreen() {
+  const { openPolicy, reader } = useLegalReader()
   const S = useDirectoryStyles()
   const colors = useColors()
   const { mode, setMode } = useAppearance()
@@ -74,21 +76,26 @@ export default function MeScreen() {
   const [confirmation, setConfirmation] = useState("")
   const [expanded, setExpanded] = useState(false)
   const [busy, setBusy] = useState<"delete" | "logout">()
+  const leaving = useRef(false)
+  const visit = useRef(0)
   const scroll = useRef<ScrollView>(null)
   useScrollToTop(scroll)
   const scrollY = useRef(0)
   const [position, setPosition] = useState<RatingsPosition>()
 
   const resetAccount = useCallback(() => {
+    visit.current++
     setLoading(true)
     setPosition(undefined)
     setUser(null)
     setConfirmation("")
+    setExpanded(false)
     setRetry(n => n + 1)
   }, [])
 
   useFocusEffect(useCallback(() => {
-    let active = true
+    let suspended = AppState.currentState === "background"
+    let active = !suspended
     setLoading(true)
     setFailed(false)
     if (rejectedDeletion.current) {
@@ -97,9 +104,25 @@ export default function MeScreen() {
     }
     const unsubscribe = onExternalSessionChange(() => {
       active = false
-      resetAccount()
+      if (!suspended) resetAccount()
     })
-    getSession()
+    // iOS keeps the current tab focused in the app switcher. Hide personal
+    // ratings and discard any deletion confirmation before rechecking identity.
+    const app = AppState.addEventListener("change", state => {
+      if (state === "active") {
+        if (suspended) resetAccount()
+        suspended = false
+      } else if (!suspended) {
+        suspended = true
+        active = false
+        visit.current++
+        setLoading(true)
+        setExpanded(false)
+        setConfirmation("")
+        setError("")
+      }
+    })
+    if (active) void getSession()
       .then(session => {
         if (!active) return
         const previous = ratingsReturn.read()
@@ -117,6 +140,8 @@ export default function MeScreen() {
       .finally(() => { if (active) setLoading(false) })
     return () => {
       active = false
+      visit.current++
+      app.remove()
       unsubscribe()
       setExpanded(false)
       setConfirmation("")
@@ -126,32 +151,35 @@ export default function MeScreen() {
   }, [retry, resetAccount]))
 
   async function leave(action: "delete" | "logout") {
-    if (busy || !user || (action === "delete" && confirmation !== "DELETE")) return
+    if (leaving.current || !user || (action === "delete" && confirmation !== "DELETE")) return
+    const current = visit.current
+    leaving.current = true
     setBusy(action)
     setError("")
     try {
       if (action === "delete") await deleteAccount(user.id)
       else await logout()
+      if (current !== visit.current) return
       setPosition(undefined)
       setUser(null)
       router.replace(action === "delete" ? "/" : "/login")
     } catch (cause) {
-      if (cause instanceof SessionChangedError) {
+      if (current !== visit.current) return
+      setConfirmation("")
+      if (cause instanceof SessionChangedError || (cause instanceof ApiError && cause.status === 409)) {
         setUser(null)
-        setConfirmation("")
         setExpanded(false)
         rejectedDeletion.current = true
         setRetry(n => n + 1)
       } else if (cause instanceof SessionVerificationError) {
-        setConfirmation("")
         setError("暂时无法核实账号，未执行注销。请检查网络后重试。")
-      } else setError(cause instanceof Error ? cause.message : "操作未完成，请再试一次")
-    } finally { setBusy(undefined) }
-  }
-
-  function legal(path: string) {
-    setError("")
-    void Linking.openURL(getWebUrl(path)).catch(() => setError("打开页面失败，请稍后再试。"))
+      } else if (action === "delete") {
+        setError("未能确认注销结果，请检查网络和登录状态后再试。")
+      } else setError("未能退出登录，请再试一次。")
+    } finally {
+      leaving.current = false
+      setBusy(undefined)
+    }
   }
 
   const group = [S.card, { gap: 0, paddingVertical: 4, paddingHorizontal: 16, backgroundColor: colors.surface }]
@@ -239,7 +267,7 @@ export default function MeScreen() {
       </View>
       <View style={group}>
         <Row icon={CircleHelp} title="帮助与内容安全" href="/support" />
-        <Row icon={ShieldCheck} title="了解匿名与隐私" onPress={() => legal("/legal/privacy")} />
+        <Row icon={ShieldCheck} title="了解匿名与隐私" onPress={() => openPolicy("privacy")} />
         {user && !loading && <Row icon={UserRoundCog} title="账号与数据" expanded={expanded} onPress={() => {
           setConfirmation("")
           setError("")
@@ -249,7 +277,7 @@ export default function MeScreen() {
       {user && !loading && <>
         {expanded && <View style={[S.panel, { backgroundColor: colors.dangerSoft }]}>
           <Text style={S.name}>永久注销账号</Text>
-          <Text style={S.text}>此操作无法撤销。邮箱、手机号、密码、头像、工作邮箱、匿名画像、私聊和个人功能内容将立即清除。已审核公开评价可能保留，但会解除与账号及匿名身份的关联。</Text>
+          <Text style={S.text}>此操作无法撤销。邮箱、手机号、密码、头像、工作邮箱、匿名画像、私聊和个人打分将被清除。已公开的评价、帖子和回复可能保留，但会解除与账号及匿名身份的关联。</Text>
           <Text style={S.emphasis}>输入 DELETE 确认永久注销</Text>
           <SolidInput accessibilityLabel="确认永久注销" editable={!busy} value={confirmation} onChangeText={setConfirmation}
             autoCorrect={false} autoCapitalize="characters" placeholder="DELETE" />
@@ -262,10 +290,11 @@ export default function MeScreen() {
         <Text style={S.meta}>在场 {Constants.expoConfig?.version}{filing ? " · " + filing : ""}</Text>
         <View style={[S.row, { justifyContent: "flex-start", flexWrap: "wrap", gap: 16 }]}>
           <Pressable accessibilityRole="link" style={icon} onPress={() => router.push("/support")}><Text style={S.meta}>帮助与反馈</Text></Pressable>
-          <Pressable accessibilityRole="button" style={icon} onPress={() => legal("/legal/privacy")}><Text style={S.meta}>隐私政策</Text></Pressable>
-          <Pressable accessibilityRole="button" style={icon} onPress={() => legal("/legal/terms")}><Text style={S.meta}>用户协议</Text></Pressable>
+          <Pressable accessibilityRole="button" style={icon} onPress={() => openPolicy("privacy")}><Text style={S.meta}>隐私政策</Text></Pressable>
+          <Pressable accessibilityRole="button" style={icon} onPress={() => openPolicy("terms")}><Text style={S.meta}>用户协议</Text></Pressable>
         </View>
       </View>
     </ScrollView>
+    {reader}
   </View>
 }

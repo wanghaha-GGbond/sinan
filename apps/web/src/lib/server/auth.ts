@@ -213,6 +213,9 @@ export async function getAuthUserFromRequest(request: NextRequest, options?: Aut
     const token = authorization.slice(7).trim()
     if (token) return validateActiveAuthUser(await verifyToken(token), options)
   } else {
+    // Native clients own a bearer session. A cookie retained by the platform
+    // must not silently restore an account after local logout.
+    if (request.headers.get("x-sinan-client") === "ios") return null
     return getAuthUser(options)
   }
   return null
