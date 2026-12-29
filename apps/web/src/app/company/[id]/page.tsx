@@ -1,6 +1,7 @@
 import Link from "next/link"
 import { ArrowUpRight } from "lucide-react"
 import { notFound } from "next/navigation"
+import { z } from "zod"
 
 import { CompanyDecisionInsights } from "@/components/company/company-decision-insights"
 import { CompanyRatingOverview } from "@/components/company/rating-summary"
@@ -80,7 +81,9 @@ export default async function CompanyPage({ params }: { params: Promise<{ id: st
           {reviewCount > 0 ? <div className="mt-8">
             <DepartmentInsights insights={departmentInsights} />
             <PromiseRecords companyId={company.id} />
-            <SentimentTrend companyId={company.id} companyName={company.name} />
+            {z.uuid().safeParse(company.id).success && (
+              <SentimentTrend key={company.id} companyId={company.id} companyName={company.name} />
+            )}
           </div> : null}
         </div>
         <CompanyEvidenceRail company={company} />
