@@ -77,7 +77,7 @@ export const ForumExplore = forwardRef<ExploreHandle, { beforeOpen: OpenLink; re
         if (controller.signal.aborted) return
         if (page.nextCursor && page.nextCursor <= cursor.current) throw new Error("无效的分页")
         cursor.current = page.nextCursor
-        setItems(old => old.concat(page.companies))
+        setItems(old => [...new Map([...old, ...page.companies].map(company => [company.id, company])).values()])
       } catch {
         if (!controller.signal.aborted) setFailed(true)
       } finally {
@@ -95,10 +95,10 @@ export const ForumExplore = forwardRef<ExploreHandle, { beforeOpen: OpenLink; re
     return <View style={{ gap: 12, paddingTop: 12 }}>
       <View style={[S.row, { flexWrap: "wrap" }]}><Text accessibilityRole="header" style={S.name}>接着逛 · 公司话题</Text>
         <Action label="刷新动态 ↑" onPress={refresh} /></View>
-      <Text style={S.meta}>公开帖子已读完。挑个话题，邀请同行聊聊。</Text>
+      <Text style={S.meta}>{items.length ? "公开帖子已读完。挑个话题，邀请同行聊聊。" : "已读完当前讨论，刷新可查看新帖子。"}</Text>
       {items.map((company, index) => <Topic key={company.id} company={company} index={index} beforeOpen={beforeOpen} />)}
       {busy ? <ActivityIndicator accessibilityLabel="加载公司话题" /> : cursor.current === null
-        ? <Action label="回到顶部，看看新讨论 ↑" onPress={refresh} />
+        ? !!items.length && <Action label="回到顶部，看看新讨论 ↑" onPress={refresh} />
         : <Action label={failed ? "话题加载失败，重试" : "更多话题"} onPress={load} />}
     </View>
   })

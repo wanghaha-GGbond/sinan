@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react"
-import { ActivityIndicator, Pressable, RefreshControl, ScrollView, Text, View } from "react-native"
+import { ActivityIndicator, AppState, Pressable, RefreshControl, ScrollView, Text, View } from "react-native"
 import { Link, router, useFocusEffect } from "expo-router"
 import { Bell, MailOpen, MessageCircle, ShieldCheck } from "lucide-react-native"
 import { useColors } from "../components/Appearance"
@@ -199,18 +199,34 @@ export default function NotificationsScreen() {
   }, [signOut])
 
   useFocusEffect(useCallback(() => {
-    void load()
-    const unsubscribe = onExternalSessionChange(() => {
-      position.current = null
-      setInbox(undefined)
-      void load()
-    })
-    return () => {
-      unsubscribe()
+    // iOS keeps this route focused in the app switcher. Discard private
+    // text and invalidate late responses before checking ownership on resume.
+    let suspended = AppState.currentState !== "active"
+    function hide() {
       generation.current++
+      locked.current = true
+      setBusy(undefined)
       setStatus("loading")
       setInbox(undefined)
       setReceipts(new Map())
+    }
+    const app = AppState.addEventListener("change", state => {
+      const next = state !== "active"
+      if (suspended === next) return
+      suspended = next
+      if (suspended) hide()
+      else void load()
+    })
+    const unsubscribe = onExternalSessionChange(() => {
+      position.current = null
+      hide()
+      if (!suspended) void load()
+    })
+    if (!suspended) void load()
+    return () => {
+      app.remove()
+      unsubscribe()
+      hide()
     }
   }, [load]))
 

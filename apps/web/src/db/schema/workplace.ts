@@ -8,6 +8,7 @@ export const workplacePasses = pgTable("workplace_passes", {
   companyId: uuid("company_id").notNull().references(() => companies.id, { onDelete: "cascade" }),
   userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
   relationship: text("relationship").notNull().$type<"current" | "former">(),
+  position: text("position"),
   status: text("status").notNull().default("pending").$type<"pending" | "verified" | "rejected" | "revoked">(),
   proof: text("proof"),
   joinedAt: timestamp("joined_at", { withTimezone: true }),

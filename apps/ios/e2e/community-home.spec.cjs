@@ -14,7 +14,7 @@ const link = (page, name) => page.getByRole("link", { name, exact: true })
 
 // Serve only the local export and synthetic read responses. Fail on unexpected
 // API calls, writes or third-party assets, even when a post contains a logo URL.
-async function home(page, { image, firstFailure = false } = {}) {
+async function home(page, { image, firstFailure = false, publicLink, directory = false } = {}) {
   const errors = []
   const headers = {
     "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Methods": "GET",
@@ -28,13 +28,22 @@ async function home(page, { image, firstFailure = false } = {}) {
     if (pathname.startsWith("/api/") && request.method() === "OPTIONS") return route.fulfill({ status: 204, headers })
     if (request.method() === "GET") {
       if (pathname === "/api/auth/me") return route.fulfill({ headers, json: { user: null } })
+      if (pathname === "/api/forum/explore" && !url.search) return route.fulfill({ headers, json: { companies: [], nextCursor: null } })
+      if (pathname === "/api/forum/posts/post-0/share" && publicLink) return publicLink(route, headers)
+      if (pathname === "/api/companies/search" && directory) {
+        const companies = posts.filter(p => p.companyName.includes(url.searchParams.get("q") || ""))
+          .map(p => ({ id: p.companyId, name: p.companyName, city: "深圳" }))
+        return route.fulfill({ headers, json: { companies, total: companies.length, nextPage: null } })
+      }
       if (pathname === "/api/forum/posts") {
         if (firstFailure) {
           firstFailure = false
           return route.fulfill({ headers, status: 503, json: {} })
         }
         const id = url.searchParams.get("companyId")
-        return route.fulfill({ headers, json: { posts: posts.filter(item => !id || item.companyId === id), nextCursor: null } })
+        const category = url.searchParams.get("category")
+        const selected = posts.filter(item => (!id || item.companyId === id) && (!category || item.category === category))
+        return route.fulfill({ headers, json: { posts: selected, nextCursor: null } })
       }
       if (url.origin === "https://app.example.test") {
         if (request.isNavigationRequest()) return route.fulfill({ path: path.join(build, "index.html") })
@@ -83,7 +92,7 @@ test("home keeps the first discussion usable while a local logo loads or fails",
   expect(new Set(images).size).toBe(1)
   await company.tap()
   await expect(page.getByText("公司社区", { exact: true })).toBeVisible()
-  expect(new URL(page.url()).searchParams.get("companyId")).toBe(brand)
+  expect(new URL(page.url()).pathname).toBe("/company/" + brand + "/community")
   expect(errors).toEqual([])
 })
 
@@ -115,7 +124,7 @@ test("community retry and keyboard navigation reach the last orbit and the post 
   await first.focus()
   await page.keyboard.press("Enter")
   await expect(page.getByText("公司社区", { exact: true })).toBeVisible()
-  expect(new URL(page.url()).searchParams.get("companyId")).toBe(brand)
+  expect(new URL(page.url()).pathname).toBe("/company/" + brand + "/community")
   await page.goBack({ waitUntil: "domcontentloaded" })
   await expect(first).toBeInViewport()
   await page.setViewportSize({ width: 390, height: 844 })
@@ -124,5 +133,59 @@ test("community retry and keyboard navigation reach the last orbit and the post 
   expect(new URL(page.url()).searchParams.get("companyId")).toBe(posts[1].companyId)
   await page.goBack({ waitUntil: "domcontentloaded" })
   await expect(first).toBeInViewport()
+  expect(errors).toEqual([])
+})
+
+test("the original planet is rendered, cycles between rooms and requests the selected topic", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  const errors = await home(page)
+  const planet = link(page, "进入工作体验星球")
+  await expect(planet).toBeInViewport({ ratio: 1 })
+  await expect.poll(() => planet.locator("img").evaluate(img => img.naturalWidth)).toBeGreaterThan(400)
+  expect((await planet.boundingBox()).width).toBeGreaterThan(160)
+  await page.getByRole("button", { name: "下一颗星球" }).tap()
+  await expect(link(page, "进入字节跳动星球")).toHaveAttribute("href", new RegExp("companyId=" + brand))
+  await page.getByRole("button", { name: "上一颗星球" }).tap()
+  await planet.tap()
+  await expect(page).toHaveURL(/\/community\?category=experience$/)
+  await expect(page.getByText("这个话题还没有公开讨论。")).toBeVisible()
+  expect(errors).toEqual([])
+})
+
+test("the directory searches companies directly and Back preserves the search", async ({ page }) => {
+  const errors = await home(page, { directory: true })
+  await link(page, "发现公司社区").tap()
+  const search = page.getByRole("textbox", { name: "搜索公司社区" })
+  await search.fill("示例工程")
+  await link(page, "示例工程社区").tap()
+  await expect(page.getByText("公司社区", { exact: true })).toBeVisible()
+  expect(new URL(page.url()).pathname).toBe("/company/company-7/community")
+  await page.goBack({ waitUntil: "domcontentloaded" })
+  await expect(search).toHaveValue("示例工程")
+  expect(errors).toEqual([])
+})
+
+test("share rechecks public visibility without authorization and exposes only a clean post URL", async ({ page }) => {
+  await page.addInitScript(() => {
+    window.sharedPosts = []
+    Object.defineProperty(navigator, "share", { value: async data => { window.sharedPosts.push(data) } })
+  })
+  const auth = []
+  const errors = await home(page, { publicLink: async (route, headers) => {
+    auth.push(await route.request().headerValue("authorization"))
+    if (auth.length === 1) return route.fulfill({ headers, status: 404, json: { error: "帖子暂不可分享" } })
+    return route.fulfill({ headers, json: { title: posts[0].title, company: posts[0].companyName } })
+  } })
+  const share = page.getByRole("button", { name: "分享", exact: true }).first()
+  await share.tap()
+  await expect(page.getByText("暂时无法分享，请稍后再试")).toBeVisible()
+  expect(await page.evaluate(() => window.sharedPosts)).toEqual([])
+  await share.tap()
+  await expect.poll(() => page.evaluate(() => window.sharedPosts.length)).toBe(1)
+  const [post] = await page.evaluate(() => window.sharedPosts)
+  expect(Object.keys(post)).toEqual(["url"])
+  expect(new URL(post.url).pathname).toBe("/community/post-0")
+  expect(new URL(post.url).search + new URL(post.url).hash).toBe("")
+  expect(auth).toEqual([null, null])
   expect(errors).toEqual([])
 })

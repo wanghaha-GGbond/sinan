@@ -26,3 +26,9 @@ WHERE source = 'import' AND id::text LIKE '20000000-0000-4000-8000-000001%'
 ```
 
 发现错误时使用后续迁移按 ID 修正资料，或在审核中暂停相关公司的公开展示。保留公司 ID 及关联的真实用户内容。
+
+## 2026 年 12 月 29 日补充集团员工人数
+
+为 18 家常见公司补录集团合并口径的公开人数。来源为 Stock Analysis 各上市公司的 Employees 页。每项在 `apps/web/src/lib/server/directory/existing.json` 保留 `countSource`、`countAsOf`、`employeeCount` 与 `countQualifier`。例如[腾讯控股](https://stockanalysis.com/quote/hkg/0700/employees/)在 2026 年 9 月 30 日统计为 119,398 人。各公司统计日期不同，所指范围是相应上市集团，不能据此判断具体办公地点或独立子公司的人数。
+
+更新时先核对公司、上市主体和披露日期，再在预演库执行目录导入。公司卡片使用带口径的 `size`，已有研发、总部等局部人数仍按原文展示。没有可靠披露时留空。员工人数不作为打分样本，也不参与排序。

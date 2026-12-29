@@ -87,6 +87,21 @@ export async function DELETE(request: NextRequest) {
       await tx.delete(forumReplies).where(and(eq(forumReplies.authorUserId, authUser.userId), inArray(forumReplies.status, ["pending_review", "hidden", "rejected", "deleted"])))
       await tx.update(forumPosts).set({ authorUserId: null }).where(eq(forumPosts.authorUserId, authUser.userId))
       await tx.update(forumReplies).set({ authorUserId: null }).where(eq(forumReplies.authorUserId, authUser.userId))
+      // Closing an account also withdraws unapproved submissions. Keep row
+      // identities for moderation references, never publish an orphaned draft.
+      await tx.update(reviews).set({
+        status: "deleted_by_author", deletedAt, updatedAt: deletedAt, title: "", content: "", summary: null,
+        jobTitle: null, departmentId: null, departmentHint: null, maskedContent: null, questionnaire: null,
+        city: null, employmentStatus: null, ratingDimensions: null, moderationReason: "author_deleted",
+      }).where(and(eq(reviews.authorUserId, authUser.userId),
+        inArray(reviews.status, ["draft", "pending_review", "rejected", "hidden", "deleted_by_author"])))
+      await tx.update(reviewDiscussions).set({
+        status: "deleted_by_author", deletedAt, updatedAt: deletedAt, content: "", maskedContent: null, tags: null,
+        visibleToAuthor: false, visibleToPublic: false, participatesInRanking: false, moderationReason: "author_deleted",
+      }).where(and(eq(reviewDiscussions.authorUserId, authUser.userId),
+        inArray(reviewDiscussions.status, ["draft", "local_pending", "pending_review", "hidden", "rejected", "deleted_by_author"])))
+      await tx.delete(promiseRecords).where(and(eq(promiseRecords.authorUserId, authUser.userId),
+        inArray(promiseRecords.status, ["pending_review", "hidden", "rejected"])))
       const profileRows = await tx
         .select({ id: anonymousProfiles.id })
         .from(anonymousProfiles)
@@ -202,7 +217,8 @@ export async function DELETE(request: NextRequest) {
     const response = deletedUser
       ? NextResponse.json({ success: true })
       : NextResponse.json({ error: "Account not found" }, { status: 404 })
-    await clearAuthCookie(response)
+    response.headers.set("Cache-Control", "private, no-store")
+    if (request.headers.get("x-sinan-client") !== "ios") await clearAuthCookie(response)
     return response
   } catch (error) {
     console.error("DELETE /api/me/account failed:", error)

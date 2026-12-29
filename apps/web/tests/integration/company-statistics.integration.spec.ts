@@ -203,10 +203,24 @@ test("employee stars are private per account, override reviews and need three pe
   expect((await submit(-1)).status).toBe(401)
   expect((await submit(0, payload, "https://foreign.test")).status).toBe(403)
   expect((await submit(0, { ...payload, dimensions: {} })).status).toBe(400)
-  expect((await submit(0, { ...payload, stars: 6 })).status).toBe(400)
+  for (const invalid of [0, 0.25, 4.49, 5.5, "4.5", null]) {
+    expect((await submit(0, { ...payload, stars: invalid })).status).toBe(400)
+    expect((await submit(0, { ...payload, dimensions: { ...payload.dimensions, growth: invalid } })).status).toBe(400)
+  }
   await db.insert(reviews).values({ companyId, authorUserId: authors[0].id, authorLabel: "匿名同事",
     directionScore: "6", title: "已有长评价", content: "隔离测试评价正文", status: "visible" })
   expect(await summary()).toMatchObject({ summary: { count: 1, stars: 3, growth: null, dimensionCounts: { growth: 0 } }, mine: null })
+  const halves = {
+    role: "intern", stars: 0.5,
+    dimensions: { pay_worth: 0.5, growth: 1.5, leader: 2.5, overtime_truth: 3.5, promise_delivery: 4.5 },
+  }
+  const first = await submit(0, halves)
+  expect(first.status).toBe(200)
+  expect(await first.json()).toMatchObject({ mine: halves, summary: { count: 1, stars: 0.5, ...halves.dimensions } })
+  // Even a direct write must not round arbitrary fractions into accepted halves.
+  await expect(db.update(companyRatings).set({ stars: 4.49 }).where(eq(companyRatings.companyId, companyId)).execute())
+    .rejects.toMatchObject({ cause: { code: "23514", constraint: "company_ratings_half_stars" } })
+  expect((await summary(0)).mine).toEqual(halves)
   expect((await submit(0, { ...payload, stars: 4 })).status).toBe(200)
   expect((await submit(0)).status).toBe(200)
   expect(await summary(0)).toMatchObject({ summary: { count: 1, stars: 5, dimensionCounts: { growth: 1 } }, mine: payload })
@@ -265,6 +279,23 @@ test("employee stars are private per account, override reviews and need three pe
   expect((await (await compare(companyId)).json()).company).toMatchObject({
     ratingCount: 3, employeeStars: 5, ratingDimensionCounts: guest.summary.dimensionCounts, ratingBreakdown: payload.dimensions,
   })
+  // Updating a whole-star vote keeps the same account and denominator.
+  const updated = { ...halves, stars: 4.5 }
+  expect((await submit(0, updated)).status).toBe(200)
+  const averages = { pay_worth: 2.8, growth: 3.2, leader: 2.8, overtime_truth: 2.5, promise_delivery: 4.8 }
+  expect(await summary(0)).toMatchObject({
+    mine: updated, summary: { count: 3, stars: 4.8, ...averages, dimensionCounts: guest.summary.dimensionCounts },
+  })
+  expect((await (await ratings(0)).json()).ratings).toMatchObject([{ companyId, stars: 4.5 }])
+  expect((await (await compare(companyId)).json()).company).toMatchObject({
+    employeeStars: 4.8, ratingCount: 3, ratingBreakdown: averages, ratingDimensionCounts: guest.summary.dimensionCounts,
+  })
+  const page = await GET(new NextRequest("https://example.test/api/companies/search?page=1&q=" + encodeURIComponent(company.name)))
+  expect((await page.json()).companies).toContainEqual(expect.objectContaining({ id: companyId, employeeStars: 4.8 }))
+  const reranked = await getCompanyLeaderboard()
+  for (const board of [reranked.year, reranked.month]) {
+    expect(board.leaders.find(row => row.id === companyId)).toMatchObject({ score: 4.83, reviewCount: 3 })
+  }
   expect(overview).not.toHaveProperty("mine")
   for (const author of authors) expect(JSON.stringify(overview)).not.toContain(author.id)
   await db.update(companies).set({ reviewStatus: "rejected" }).where(eq(companies.id, companyId))
@@ -272,6 +303,28 @@ test("employee stars are private per account, override reviews and need three pe
   expect((await (await ratings(0)).json()).ratings).toEqual([])
   expect((await read(new NextRequest(url, { headers: auth(-1) }), context)).status).toBe(404)
   expect((await getCompanyLeaderboard()).month.leaders.find(row => row.id === companyId)).toBeUndefined()
+})
+
+test("rankings display 4.35 as 4.4 while preserving their original score and sort precision", async () => {
+  const [firm] = await db.insert(companies).values({
+    name: `榜单取整-${randomUUID()}`, industry: "软件", city: "上海", reviewStatus: "reviewable",
+  }).returning({ id: companies.id })
+  const authors = await db.insert(users).values(Array.from({ length: 10 }, () => ({
+    email: `${randomUUID()}@ranking.invalid`,
+  }))).returning({ id: users.id })
+  try {
+    await db.insert(companyRatings).values(authors.map(({ id }, index) => ({
+      companyId: firm.id, userId: id, role: "current_employee" as const, stars: index < 7 ? 4.5 : 4,
+      dimensions: { pay_worth: 5, growth: 5, leader: 5, overtime_truth: 5, promise_delivery: 5 },
+    })))
+    const board = await getCompanyLeaderboard()
+    for (const { leaders } of [board.year, board.month]) {
+      expect(leaders.find(item => item.id === firm.id)).toMatchObject({ score: 4.35, displayScore: 4.4, reviewCount: 10 })
+    }
+  } finally {
+    await db.delete(companies).where(eq(companies.id, firm.id))
+    await db.delete(users).where(inArray(users.id, authors.map(row => row.id)))
+  }
 })
 
 test("monthly and annual leaderboards can show twenty eligible companies", async () => {

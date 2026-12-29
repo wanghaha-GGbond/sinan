@@ -7,7 +7,8 @@ import { publicCompanyWebsite } from "../src/lib/company-identity"
 test("quick ratings accept missing dimensions without inventing scores and reject invalid values", () => {
   expect(reviewRatingDimensionsSchema.parse({})).toEqual({})
   expect(reviewRatingDimensionsSchema.parse({ growth: 4 })).toEqual({ growth: 4 })
-  for (const value of [0, 6, 2.5, "3", null]) expect(reviewRatingDimensionsSchema.safeParse({ growth: value }).success).toBe(false)
+  expect(reviewRatingDimensionsSchema.parse({ growth: 2.5 })).toEqual({ growth: 2.5 })
+  for (const value of [0, 6, 2.25, "3", null]) expect(reviewRatingDimensionsSchema.safeParse({ growth: value }).success).toBe(false)
   expect(reviewRatingDimensionsSchema.safeParse({ growth: 4, privateNote: "hidden" }).success).toBe(false)
 })
 

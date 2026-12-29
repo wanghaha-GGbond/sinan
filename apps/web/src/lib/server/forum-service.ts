@@ -1,5 +1,6 @@
 import { and, or, eq, inArray, isNull, desc, asc, lt, gt, ilike, sql, type SQL } from "drizzle-orm"
 import { forumPosts, forumReplies, forumVotes, forumFollows, forumReports, forumModerationEvents } from "@/db/schema/forum"
+import { reviewAuthorBlocks } from "@/db/schema/review-author-blocks"
 import { forumPhotos } from "@/db/schema/workplace"
 import { companies } from "@/db/schema/companies"
 import { users } from "@/db/schema/users"
@@ -136,7 +137,7 @@ export async function getForumDetail(id: string, viewer?: string, cursor?: strin
     query().where(and(visible, position ? or(gt(forumReplies.createdAt, position.date),
       and(eq(forumReplies.createdAt, position.date), gt(forumReplies.id, position.id))) : undefined))
       .orderBy(asc(forumReplies.createdAt), asc(forumReplies.id)).limit(51),
-    viewer && !cursor ? db.select().from(forumReplies).where(and(eq(forumReplies.postId, id), eq(forumReplies.authorUserId, viewer),
+    viewer && !cursor ? query().where(and(eq(forumReplies.postId, id), eq(forumReplies.authorUserId, viewer),
       inArray(forumReplies.status, ["pending_review", "hidden", "rejected"]), isNull(forumReplies.deletedAt)))
       .orderBy(...(focus ? [sql`(${forumReplies.id} = ${focus}::uuid) desc`] : []),
         desc(forumReplies.createdAt), desc(forumReplies.id)).limit(20) : [],
@@ -150,7 +151,7 @@ export async function getForumDetail(id: string, viewer?: string, cursor?: strin
   const last = rows[49]?.reply
   return { post: postView(item, viewer), replies: rows.slice(0, 50).map(view),
     focusedReply: focused[0] ? view(focused[0]) : null,
-    myReplies: my.map(r => replyView(r, item.row.authorUserId, viewer)), nextCursor: rows.length > 50 && last ? forumCursor(replyFilters, { ...last, usefulCount: 0 }) : null }
+    myReplies: my.map(view), nextCursor: rows.length > 50 && last ? forumCursor(replyFilters, { ...last, usefulCount: 0 }) : null }
 }
 
 export async function readPostPhoto(id: string, viewer?: string, moderation = false) {
@@ -248,6 +249,33 @@ export async function followForum(userId: string, companyId: string, following: 
     return { companyId, following }
   })
 }
+// Resolve a visible target on the server. Neither the request nor the receipt
+// contains the author's identity, including on repeated requests.
+export async function setForumAuthorBlock(userId: string, id: string, blocked: boolean, replyId?: string) {
+  const db = await database()
+  return db.transaction(async tx => {
+    await activeUser(tx, userId)
+    const post = await lockedPost(tx, id)
+    if (post.status !== "visible") throw new ForumError(404, "帖子暂不可操作")
+    let author = post.authorUserId
+    if (replyId) {
+      const [reply] = await tx.select({ author: forumReplies.authorUserId }).from(forumReplies)
+        .where(and(eq(forumReplies.id, replyId), eq(forumReplies.postId, id),
+          eq(forumReplies.status, "visible"), isNull(forumReplies.deletedAt))).for("update").limit(1)
+      if (!reply) throw new ForumError(404, "回复暂不可操作")
+      author = reply.author
+    }
+    if (!author || author === userId) throw new ForumError(409, "无法屏蔽该作者")
+    if (blocked) {
+      await tx.insert(reviewAuthorBlocks).values({ blockerUserId: userId, blockedAuthorUserId: author }).onConflictDoNothing()
+    } else {
+      await tx.delete(reviewAuthorBlocks).where(and(eq(reviewAuthorBlocks.blockerUserId, userId),
+        eq(reviewAuthorBlocks.blockedAuthorUserId, author)))
+    }
+    return { blocked }
+  })
+}
+
 export async function reportForum(userId: string, id: string, reason: string, replyId?: string) {
   const db = await database()
   return db.transaction(async tx => {

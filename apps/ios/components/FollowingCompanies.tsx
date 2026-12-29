@@ -91,14 +91,14 @@ export function FollowingCompanies({ owner, fromPersonal, filter, change, before
     {keyword && <Text accessibilityLiveRegion="polite" style={S.meta}>
       {visible.length ? "找到 " + visible.length + " 家公司" : "没有匹配的公司，试试其他名称或简称。"}
     </Text>}
-    {visible.map(({ id, name }) =>
+    {visible.map(({ id, name, shortName }) =>
       <View key={id} style={S.row}>
         <Link push asChild href={fromPersonal
           ? { pathname: "/company/[id]/community", params: { id, name } }
           : { pathname: "/community", params: { companyId: id, name } }}>
           <Pressable accessibilityRole="link" accessibilityLabel={name + "社区"} onPress={beforeOpen} style={{ flex: 1, minWidth: 0 }}>
             {({ pressed }) => <View style={[S.row, { minHeight: 44, opacity: pressed ? 0.65 : 1 }]}>
-              <CompanyMark id={id} name={name} />
+              <CompanyMark id={id} name={name} shortName={shortName || name} />
               <Text style={[S.text, { color: colors.ink, flex: 1 }]}>{name}</Text>
               <ChevronRight size={18} color={colors.muted} accessible={false} />
             </View>}

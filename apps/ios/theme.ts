@@ -17,12 +17,12 @@ export type Palette = typeof lightPalette
 
 export const darkPalette: Palette = {
   orbit: "#91C8FF", orbitSoft: "#162E51",
-  primary: "#F6F6F7", onPrimary: "#101012",
+  primary: "#F6F6F6", onPrimary: "#0E0E0E",
   primaryDark: "#EEEDF1", primarySoft: "#29292F", primaryForeground: "#F7F7FA",
-  ink: "#F6F6F7", inkSoft: "#EAEAF0", textSecondary: "#C4C5CE",
-  muted: "#A1A2AD", mutedLight: "#9697A3",
-  bg: "#090B10", surface: "#11141B", surfaceMuted: "#191D24", surfaceHover: "#212731",
-  border: "#333338", borderSoft: "#27272D",
+  ink: "#F4F6FA", inkSoft: "#EAEAF0", textSecondary: "#C4C5CE",
+  muted: "#ADB4BF", mutedLight: "#9697A3",
+  bg: "#0A0A0A", surface: "#11141B", surfaceMuted: "#191D24", surfaceHover: "#212731",
+  border: "#303745", borderSoft: "#282E36",
   risk: "#FFCA79", riskForeground: "#FFDB97", riskSoft: "#362613",
   danger: "#FF9C9C", dangerSoft: "#39191D", gold: "#F2C376",
   dark: "#0A0A0C", card: "#141820", darkSecondary: "#C8C9CE", primaryLight: "#26262A",

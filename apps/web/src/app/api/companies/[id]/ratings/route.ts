@@ -5,7 +5,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { z } from "zod"
 import { companyRatings } from "@/db/schema/company-ratings"
 import { users } from "@/db/schema/users"
-import { reviewRatingDimensionsSchema } from "@/lib/review-ratings"
+import { reviewRatingDimensionsSchema, starSchema } from "@/lib/review-ratings"
 import { getAuthUserFromRequest } from "@/lib/server/auth"
 import { companies } from "@/db/schema/companies"
 import { checkPersistentRateLimit } from "@/lib/server/persistent-rate-limit"
@@ -15,7 +15,7 @@ import { ratingSummary } from "@/lib/server/ratings"
 type Context = { params: Promise<{ id: string }> }
 const input = z.object({
   workStyle: z.custom<WorkStyle>(isWorkStyle).nullable().optional(),
-  stars: z.number().int().min(1).max(5), dimensions: reviewRatingDimensionsSchema.required(),
+  stars: starSchema, dimensions: reviewRatingDimensionsSchema.required(),
   role: z.enum(["current_employee", "former_employee", "intern"]),
 }).strict()
 const ownRating = {

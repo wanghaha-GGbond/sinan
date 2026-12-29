@@ -17,7 +17,7 @@ function PeriodScore({ label, rows, id }: { label: string; rows: CompanyLeader[]
     <dt className="text-xs text-muted-foreground">{label}</dt>
     <dd className="mt-1 flex flex-wrap items-baseline gap-x-2 gap-y-0.5 text-sm tabular-nums">
       {entry?.score != null ? <>
-        <CompanyRating score={entry.score} />
+        <CompanyRating score={entry.displayScore ?? entry.score} />
         <span className="text-xs text-muted-foreground">第 {index + 1} 名 · {entry.reviewCount.toLocaleString("zh-CN")} 份</span>
       </> : <span className="text-muted-foreground">未上榜</span>}
     </dd>
@@ -127,7 +127,7 @@ export function CompanyLeaderboard({ year, month, featured }: CompanyLeaderboard
                   <span className="min-w-0 flex-1">
                     <span className="flex min-w-0 items-center gap-1.5">
                       <span className="truncate text-[15px] font-semibold leading-5 group-hover:underline" title={company.name}>{company.name}</span>
-                      {ranked && company.score !== null && <CompanyRating score={company.score} />}
+                      {ranked && company.score !== null && <CompanyRating score={company.displayScore ?? company.score} />}
                     </span>
                     <span className="mt-0.5 flex min-w-0 items-center gap-1.5 text-xs leading-4 text-muted-foreground">
                       <span className="truncate">{company.city}{company.industry && <span className={ranked ? "max-[390px]:hidden" : ""}> · {company.industry}</span>}</span>

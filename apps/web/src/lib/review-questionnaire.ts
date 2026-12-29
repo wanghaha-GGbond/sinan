@@ -70,9 +70,8 @@ export function sanitizePublicQuestionnaire(input: unknown): PublicReviewQuestio
     if (tags.length > 0) result.tags = tags
   }
 
-  if (source.salaryRange === null) result.salaryRange = null
-  else if (typeof source.salaryRange === "string") result.salaryRange = source.salaryRange.slice(0, 120)
-
+  // Salary bands are free text and may identify the author. Only the
+  // numeric satisfaction score belongs in a public questionnaire.
   return Object.keys(result).length > 0 ? result : null
 }
 

@@ -78,7 +78,8 @@ export function toPublicReviewView(
   return {
     id: row.id,
     companyId: row.companyId,
-    departmentId: row.departmentId,
+    // Public details must never link individual authors to a small team.
+    departmentId: null,
     authorRole: row.authorRole,
     authorLabel: row.authorLabel,
     title: row.title,
@@ -91,7 +92,7 @@ export function toPublicReviewView(
     employmentStatus: row.employmentStatus,
     jobTitle: row.jobTitle,
     city: row.city,
-    departmentHint: row.departmentHint,
+    departmentHint: null,
     questionnaire,
     ratingDimensions: ratingDimensions.success ? ratingDimensions.data : null,
     officeExperienceScore: row.officeExperienceScore

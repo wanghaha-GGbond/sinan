@@ -1,3 +1,4 @@
+import { readSignals, type Signals } from "./companySignals"
 import { isComparisonResponse, type ComparisonSelection } from "@sinan/shared/company-comparison"
 import { isDiscoveryPage, type DiscoveryPage } from "@sinan/shared/forum-discovery"
 import { isComparisonChoices } from "@sinan/shared/company-comparison"
@@ -18,6 +19,8 @@ import {
   isMyReviewPage,
   isCompanyRatingResult,
   confirmsRating,
+  isStar,
+  ratingDimensionKeys,
   type EmployeeRating,
   type CompanyRatingResult as RatingResult,
   type MyRatingsPage,
@@ -53,6 +56,11 @@ const API_URL = (
 ).replace(/\/$/, "")
 const TOKEN_KEY = "sinan.auth.token"
 const FINGERPRINT_KEY = "sinan.reporter.fingerprint"
+// These operations establish or recover credentials. An expired or unrelated
+// account on the device must not be attached to any of them.
+const publicAuth = new Set([
+  "/api/auth/login", "/api/auth/register", "/api/auth/register-code", "/api/auth/forgot-password", "/api/config/register",
+])
 
 export class ApiError extends Error {
   status: number
@@ -76,12 +84,24 @@ async function setToken(token: string) {
   else await SecureStore.setItemAsync(TOKEN_KEY, token)
 }
 
+// Invalidate in-flight sign-ins on logout, a newer attempt or an external
+// account switch. Serialize Keychain mutations so a pending write cannot
+// resurrect a signed-out account.
+let sessionRevision = 0
+let mutation = Promise.resolve()
+function withCredentials<T>(run: () => Promise<T>): Promise<T> {
+  const result = mutation.then(run)
+  mutation = result.then(() => {}, () => {})
+  return result
+}
+
 const accountListeners = new Set<(owner: string | null) => void>()
 const externalListeners = new Set<() => void>()
 
 function storageChanged(event: StorageEvent) {
   if (event.key !== null && event.key !== TOKEN_KEY) return
   if (event.storageArea && event.storageArea !== window.localStorage) return
+  sessionRevision++
   clearHistoryReturns()
   if (event.newValue === null) accountListeners.forEach(listener => listener(null))
   // Another window changed credentials. Recheck the session without passing
@@ -145,7 +165,7 @@ async function request<T>(
   validate?: (value: unknown, status: number) => value is T,
   sessionToken?: string | null,
 ): Promise<T> {
-  const token = sessionToken === undefined ? await getToken() : sessionToken
+  const token = publicAuth.has(path) ? null : sessionToken === undefined ? await getToken() : sessionToken
   const fingerprint = !token && path.endsWith("/reports") ? await getFingerprint() : null
   const controller = !init.signal ? new AbortController() : null
   const writing = !!init.method && init.method !== "GET"
@@ -167,11 +187,11 @@ async function request<T>(
     const data = await response.json().catch(() => null)
     if (!response.ok) {
       const message = typeof data?.error === "string" ? data.error : ""
-      if (response.status === 401 && sessionToken !== undefined) {
+      if (response.status === 401 && sessionToken !== undefined && !publicAuth.has(path)) {
         throw new SessionChangedError(token === await getToken() ? "expired" : "changed")
       }
       if (response.status === 429) {
-        const retry = path === "/api/auth/register-code" ? registrationRetryAfter(response.headers.get("Retry-After")) : undefined
+        const retry = publicAuth.has(path) ? registrationRetryAfter(response.headers.get("Retry-After")) : undefined
         throw new ApiError("操作频繁，请稍后再试", 429, retry)
       }
       if (response.status >= 500 && !/[一-鿿]/.test(message)) throw new ApiError("服务暂时不可用，请稍后重试", response.status)
@@ -189,34 +209,44 @@ async function request<T>(
   }
 }
 
-async function persistSession(result: AuthApiResponse) {
-  if (!result.user || !result.token) throw new ApiError("服务端未返回有效 iOS 会话", 502)
-  await setToken(result.token)
-  const user = result.user
-  accountListeners.forEach(listener => listener(user.id))
-  return user
+async function authenticate(path: "/api/auth/login" | "/api/auth/register", input: object, signal?: AbortSignal) {
+  const revision = ++sessionRevision
+  const result = await request<AuthApiResponse>(path, {
+    method: "POST", body: JSON.stringify(input),
+  }, (value, status): value is AuthApiResponse =>
+    status === (path === "/api/auth/login" ? 200 : 201) && isAuthApiResponse(value), null)
+  const { user, token } = result
+  if (!user?.id.trim() || !token || /\s/.test(token) || "error" in result) {
+    throw new ApiError("服务端未返回有效 iOS 会话", 502)
+  }
+  return withCredentials(async () => {
+    if (signal?.aborted || revision !== sessionRevision) throw new SessionChangedError("changed")
+    await setToken(token)
+    if (signal?.aborted || revision !== sessionRevision) {
+      if (await getToken() === token) await deleteToken()
+      throw new SessionChangedError("changed")
+    }
+    accountListeners.forEach(listener => listener(user.id))
+    return user
+  })
 }
 
-export async function login(input: { email?: string; phone?: string; password: string }) {
-  return persistSession(await request<AuthApiResponse>(
-    "/api/auth/login",
-    { method: "POST", body: JSON.stringify(input) },
-    isAuthApiResponse,
-  ))
+export function login(input: { email?: string; phone?: string; password: string }, signal?: AbortSignal) {
+  return authenticate("/api/auth/login", input, signal)
 }
 
 export function requestPasswordReset(email: string) {
   return request<{ message: string }>("/api/auth/forgot-password", {
     method: "POST", body: JSON.stringify({ email }),
-  }, (value): value is { message: string } => !!value && typeof value === "object"
+  }, (value, status): value is { message: string } => status === 202 && !!value && typeof value === "object" && !("error" in value)
     && "message" in value && typeof value.message === "string" && !!value.message.trim())
 }
 
 export type RegistrationConfig = { emailDeliveryAvailable: boolean; inviteRequired: boolean }
 
 export function registrationConfig() {
-  return request<RegistrationConfig>("/api/config/register", {}, (data): data is RegistrationConfig =>
-    !!data && typeof data === "object"
+  return request<RegistrationConfig>("/api/config/register", {}, (data, status): data is RegistrationConfig =>
+    status === 200 && !!data && typeof data === "object" && !("error" in data)
     && "emailDeliveryAvailable" in data && typeof data.emailDeliveryAvailable === "boolean"
     && "inviteRequired" in data && typeof data.inviteRequired === "boolean")
 }
@@ -238,21 +268,20 @@ export async function requestRegistrationCode(email: string, inviteCode?: string
   }, isRegistrationCodeReceipt)
 }
 
-export async function register(input: { email: string; verificationCode: string; password: string; inviteCode?: string }) {
-  return persistSession(await request<AuthApiResponse>(
-    "/api/auth/register",
-    { method: "POST", body: JSON.stringify(input) },
-    isAuthApiResponse,
-  ))
+export function register(input: { email: string; verificationCode: string; password: string; inviteCode?: string }, signal?: AbortSignal) {
+  return authenticate("/api/auth/register", input, signal)
 }
 
-export function getSession() {
-  return readSession()
+export async function getSession() {
+  const token = await getToken()
+  return inSession(token, () => readSession(token))
 }
 
-async function readSession(token?: string | null) {
+async function readSession(token: string | null) {
   try {
-    const result = await request<AuthApiResponse>("/api/auth/me", {}, isAuthApiResponse, token)
+    const result = await request<AuthApiResponse>("/api/auth/me", {}, (value, status): value is AuthApiResponse =>
+      status === 200 && isAuthApiResponse(value) && !("error" in value) &&
+      (value.user === null || !!value.user.id.trim()), token)
     return result.user
   } catch (cause) {
     if (cause instanceof ApiError && cause.status === 401) return null
@@ -261,7 +290,8 @@ async function readSession(token?: string | null) {
 }
 
 export async function logout() {
-  await deleteToken()
+  sessionRevision++
+  await withCredentials(deleteToken)
 }
 
 export function getWebUrl(path: string) {
@@ -272,12 +302,17 @@ export async function deleteAccount(owner: string) {
   const token = await verifiedToken(owner)
   await request(
     "/api/me/account",
-    { method: "DELETE", body: JSON.stringify({ confirmation: "DELETE" }) },
+    { method: "DELETE", headers: { "X-Sinan-Form-Owner": encodeURIComponent(owner) }, body: JSON.stringify({ confirmation: "DELETE" }) },
     isDeleteAccountApiResponse,
     token,
   )
   // A different account may have signed in while the request was in flight.
-  if (token === await getToken()) await deleteToken()
+  await withCredentials(async () => {
+    if (token === await getToken()) {
+      sessionRevision++
+      await deleteToken()
+    }
+  })
 }
 
 export async function searchCompanies(query = "") {
@@ -425,6 +460,7 @@ async function verifiedToken(owner: string) {
 }
 
 export async function submitReview(input: {
+  departmentId?: string
   companyId: string
   authorRole: string
   title: string
@@ -444,24 +480,39 @@ export async function submitReview(input: {
   }>
 }, owner: string) {
   const token = await verifiedToken(owner)
-  return request(
+  return inSession(token, () => request(
     "/api/reviews",
-    { method: "POST", body: JSON.stringify(input) },
+    { method: "POST", headers: { "X-Sinan-Form-Owner": encodeURIComponent(owner) }, body: JSON.stringify(input) },
     isReviewMutationApiResponse,
     token,
-  )
+  ))
 }
 
 export type CompanyPreview = Pick<CompanyListItem, "id" | "name" | "shortName" | "industry" | "city" | "employeeStars" | "ratingCount" | "description" | "cbti" | "cbtiProgress">
 export type DirectoryPage = { total: number; companies: CompanyPreview[]; cities: string[]; nextPage: number | null }
-type Leader = Pick<CompanyPreview, "id" | "name" | "industry" | "city" | "cbti" | "cbtiProgress"> & { score: number; reviewCount: number }
+type Leader = Pick<CompanyPreview, "id" | "name" | "industry" | "city" | "cbti" | "cbtiProgress"> & { fullName?: string; score: number; displayScore?: number; reviewCount: number }
 export type Leaderboard = Record<"year" | "month", { label: string; leaders: Leader[] }>
 export function getLeaderboard() {
   return request<Leaderboard>("/api/companies/leaderboard")
 }
-export function getDirectory(q: string, page: number, sort: string, city: string) {
+export function getDirectory(q: string, page: number, sort: string, city: string, rated = false) {
   const params = new URLSearchParams({ q, page: String(page), sort, city })
+  if (rated) params.set("rated", "1")
   return request<DirectoryPage>("/api/companies/search?" + params)
+}
+
+export type CompanySubmission = { registeredName: string; city: string; industry: string }
+
+export async function submitCompany(input: CompanySubmission, owner: string) {
+  const token = await verifiedToken(owner)
+  type Receipt = { company: { id: string; registeredName: string; reviewStatus: "pending_review" } }
+  const confirmsSubmission = (data: unknown, status: number): data is Receipt => {
+    const company = (data as Partial<Receipt> | null)?.company
+    return status === 201 && typeof company?.id === "string" && !!company.id &&
+      company.registeredName === input.registeredName && company.reviewStatus === "pending_review"
+  }
+  return inSession(token, () => request("/api/companies/community-submissions",
+    { method: "POST", body: JSON.stringify(input) }, confirmsSubmission, token))
 }
 
 export type { EmployeeRating, RatingResult }
@@ -480,6 +531,9 @@ export async function loadRatingForViewer(id: string) {
 }
 
 export async function saveCompanyRating(id: string, rating: EmployeeRating, owner: string) {
+  if (!isStar(rating.stars) || ratingDimensionKeys.some(key => !isStar(rating.dimensions?.[key]))) {
+    throw new ApiError("请为每项选择 0.5 到 5 星，可选半星。", 400)
+  }
   const token = await verifiedToken(owner)
   const result = await inSession(token, () => request<unknown>("/api/companies/" + encodeURIComponent(id) + "/ratings",
     { method: "PUT", headers: { "X-Sinan-Form-Owner": encodeURIComponent(owner) }, body: JSON.stringify(rating) }, undefined, token))
@@ -542,10 +596,20 @@ export function forumHead(companyId: string | undefined, signal: AbortSignal) {
   if (companyId) params.set("companyId", companyId)
   return request<{ id: string | null }>("/api/forum/posts?" + params, { signal })
 }
-export function forumFeed(companyId?: string, cursor?: string, view: ForumView = "latest", owner?: string) {
+// Share only the public permalink after an anonymous visibility check. Never
+// include the current route (it can hold private filters or a reply target).
+export async function publicPostLink(id: string) {
+  const path = encodeURIComponent(id)
+  const card = await request<{ title: string; company: string }>("/api/forum/posts/" + path + "/share", {}, undefined, null)
+  if (!card?.title?.trim() || !card.company?.trim()) throw new ApiError("帖子暂不可分享", 404)
+  return getWebUrl("/community/" + path)
+}
+
+export function forumFeed(companyId?: string, cursor?: string, view: ForumView = "latest", owner?: string, category?: ForumPost["category"]) {
   const params = new URLSearchParams()
   if (companyId) params.set("companyId", companyId)
   if (cursor) params.set("cursor", cursor)
+  if (category) params.set("category", category)
   const personal = view === "following" || view === "mine"
   params.set(personal ? "feed" : "sort", view)
   const path = "/api/forum/posts?" + params
@@ -560,12 +624,45 @@ export function forumThread(id: string, cursor?: string, replyId?: string) {
   return request<{ post: ForumPost; replies: ForumReply[]; myReplies: ForumReply[]; nextCursor: string | null; focusedReply?: ForumReply | null }>(
     "/api/forum/posts/" + encodeURIComponent(id) + (suffix ? "?" + suffix : ""))
 }
-export async function forumWrite(path: "posts" | `posts/${string}/replies`, input: Record<string, string>, owner: string) {
-  return request("/api/forum/" + path + (input.photo ? "?photo=1" : ""), { method: "POST", body: JSON.stringify(input) }, undefined, await verifiedToken(owner))
+async function forumMutation<T = unknown>(path: string, method: "POST" | "DELETE" | "PUT", body: object,
+  owner: string, validate?: (data: unknown, status: number) => data is T) {
+  const token = await verifiedToken(owner)
+  return inSession(token, () => request<T>("/api/forum/" + path, {
+    method, body: JSON.stringify(body), headers: { "X-Sinan-Form-Owner": encodeURIComponent(owner) },
+  }, validate, token))
 }
-export function votePost(id: string, useful: boolean) {
-  return request<{ isUseful: boolean; usefulCount: number }>("/api/forum/posts/" + encodeURIComponent(id) + "/useful",
-    { method: "PUT", body: JSON.stringify({ useful }) })
+
+export function forumWrite(path: "posts" | `posts/${string}/replies`, input: Record<string, string>, owner: string) {
+  return forumMutation(path + (input.photo ? "?photo=1" : ""), "POST", input, owner)
+}
+
+export function votePost(id: string, useful: boolean, owner: string) {
+  return forumMutation("posts/" + encodeURIComponent(id) + "/useful", "PUT", { useful }, owner,
+    (data): data is { isUseful: boolean; usefulCount: number } => !!data && typeof data === "object"
+      && !("error" in data) && "isUseful" in data && data.isUseful === useful
+      && "usefulCount" in data && typeof data.usefulCount === "number" && Number.isSafeInteger(data.usefulCount) && data.usefulCount >= 0)
+}
+
+function confirms<K extends string, V extends boolean>(key: K, value: V) {
+  return (data: unknown, status: number): data is Record<K, V> =>
+    (status === 200 || status === 201) && !!data && typeof data === "object" && !("error" in data)
+    && Object.prototype.hasOwnProperty.call(data, key) && (data as Record<string, unknown>)[key] === value
+}
+
+export function reportForum(postId: string, reason: "privacy" | "attack" | "spam" | "other", owner: string, replyId?: string) {
+  return forumMutation("posts/" + encodeURIComponent(postId) + "/report", "POST", { reason, replyId }, owner, confirms("received", true))
+}
+
+export function blockForumAuthor(postId: string, owner: string, replyId?: string) {
+  return forumMutation("posts/" + encodeURIComponent(postId) + "/block-author", "POST", { replyId }, owner, confirms("blocked", true))
+}
+
+export function unblockForumAuthor(postId: string, owner: string, replyId?: string) {
+  return forumMutation("posts/" + encodeURIComponent(postId) + "/block-author", "DELETE", { replyId }, owner, confirms("blocked", false))
+}
+
+export function deleteForumContent(postId: string, owner: string, replyId?: string) {
+  return forumMutation("posts/" + encodeURIComponent(postId), "DELETE", { replyId }, owner, confirms("deleted", true))
 }
 export function followedCompanies(owner: string, includeCompanies = false) {
   return privateRead("/api/forum/follows" + (includeCompanies ? "?include=companies" : ""), owner, isForumFollows)
@@ -614,15 +711,31 @@ export function markForumRead(owner: string, id?: string) {
 
 export async function forumPhoto(id: string) {
   const token = await getToken()
-  return inSession(token, () => request<{ image: string }>("/api/forum/posts/" + encodeURIComponent(id) + "/photo", {}, undefined, token))
+  // The media route returns a re-encoded, inline JPEG. Never pass a URL
+  // (including third-party tracking pixels) from a malformed reply to Image.
+  const prefix = "data:image/jpeg;base64,"
+  const maxEncoded = 4 * Math.ceil(1_500_000 / 3) // Mirrors the server’s 1.5 MB JPEG output limit.
+  return inSession(token, () => request("/api/forum/posts/" + encodeURIComponent(id) + "/photo", {},
+    (data): data is { image: string } => !!data && typeof data === "object" && !("error" in data)
+      && "image" in data && typeof data.image === "string" && data.image.length <= prefix.length + maxEncoded
+      && data.image.startsWith(prefix + "/9j/"), token))
 }
 
 export function myWorkplaces(owner: string) {
   return privateRead<{ workplaces: import("@sinan/shared").WorkPass[] }>("/api/workplaces", owner)
 }
-export function readColleagues(id: string, owner: string, before?: string) {
-  return privateRead<import("@sinan/shared").ColleagueRoom>("/api/workplaces/" + encodeURIComponent(id) +
+export async function readColleagues(id: string, owner: string, before?: string) {
+  const room = await privateRead<import("@sinan/shared").ColleagueRoom>("/api/workplaces/" + encodeURIComponent(id) +
     (before ? "?before=" + encodeURIComponent(before) : ""), owner)
+  const { pass, messages } = room
+  // Never display a different company's record or a private feed returned
+  // without a current, verified, explicitly joined membership.
+  if (!Array.isArray(messages) || pass && (pass.companyId !== id || typeof pass.joined !== "boolean" ||
+      (pass.joined && pass.status !== "verified") || (pass.position != null && typeof pass.position !== "string")) ||
+      (!pass?.joined && (messages.length || room.nextCursor))) {
+    throw new ApiError("无法确认同事圈权限，请刷新", 403)
+  }
+  return room
 }
 export async function writeColleagues(id: string, owner: string, data: import("@sinan/shared").WorkplaceAction) {
   const token = await verifiedToken(owner)
@@ -645,4 +758,154 @@ export async function savedComparisonRequest(owner: string, desired?: Comparison
     headers: { "X-Sinan-Form-Owner": encodeURIComponent(owner) },
     body: desired === null ? undefined : JSON.stringify(desired),
   }, isComparisonResponse, token))
+}
+
+type CompanyPromise = {
+  id: string
+  mine: boolean
+  promiseCategory: string
+  promiseDate: string
+  promiseText: string
+  outcomeStatus: "kept" | "partial" | "broken"
+  outcomeText: string
+}
+
+// Guests read anonymously. Signed-in reads must respect blocked authors,
+// without exposing their identity or evidence to other users.
+export async function getCompanyPromises(companyId: string, signal: AbortSignal) {
+  const token = await getToken()
+  const owner = token ? (await inSession(token, () => readSession(token)))?.id : undefined
+  // A stale local token and a signed-out /me response still permit reading
+  // public records. Omit the rejected token and keep all writes gated.
+  const headers = owner ? { "X-Sinan-Form-Owner": encodeURIComponent(owner) } : undefined
+  const result = await inSession(token, () => request<{ records?: unknown; myIds?: unknown }>(
+    "/api/promise-records?companyId=" + encodeURIComponent(companyId), { signal, headers }, undefined, owner ? token : null,
+  ))
+  if (!Array.isArray(result.records) || (owner && (!Array.isArray(result.myIds) || result.myIds.some(id => typeof id !== "string")))) {
+    throw new ApiError("承诺记录暂时无法加载", 502)
+  }
+  const mine = new Set(owner && Array.isArray(result.myIds) ? result.myIds : [])
+  const rows: CompanyPromise[] = result.records.map(item => {
+    if (!item || item.companyId !== companyId || typeof item.id !== "string" ||
+      typeof item.promiseCategory !== "string" || typeof item.promiseText !== "string" ||
+      typeof item.promiseDate !== "string" || typeof item.outcomeText !== "string" ||
+      !["kept", "partial", "broken"].includes(item.outcomeStatus)) throw new ApiError("承诺记录格式错误", 502)
+    const { id, promiseCategory, promiseDate, promiseText, outcomeStatus, outcomeText } = item
+    return { id, promiseCategory, promiseDate, promiseText, outcomeStatus, outcomeText, mine: mine.has(id) }
+  })
+  return { owner, rows }
+}
+
+export async function moderatePromise(id: string, owner: string, action: Exclude<CommentAction, { action: "delete" }>) {
+  const token = await verifiedToken(owner)
+  return inSession(token, async () => {
+    const receipt = await request<{ id: string; reported?: boolean; blocked?: boolean }>(
+      "/api/promise-records/" + encodeURIComponent(id), {
+        method: "PATCH", headers: { "X-Sinan-Form-Owner": encodeURIComponent(owner) }, body: JSON.stringify(action),
+      }, undefined, token,
+    )
+    if (receipt.id !== id || (action.action === "report" ? receipt.reported !== true : receipt.blocked !== action.blocked)) {
+      throw new ApiError("未能确认操作结果", 502)
+    }
+  })
+}
+
+export async function submitPromiseRecord(owner: string, input: {
+  companyId: string; promiseCategory: string; promiseText: string; promiseDate: string
+  outcomeText: string; outcomeStatus: "kept" | "partial" | "broken"
+  evidenceType: "offer" | "email" | "chat" | "policy" | "other"; evidenceReference: string
+}) {
+  type Receipt = { record: { id: string; status: "pending_review" } }
+  const token = await verifiedToken(owner)
+  return inSession(token, () => request("/api/promise-records", {
+    method: "POST", headers: { "X-Sinan-Form-Owner": encodeURIComponent(owner) }, body: JSON.stringify(input),
+  }, (value, status): value is Receipt => {
+    const record = (value as Partial<Receipt> | null)?.record
+    return status === 201 && record?.status === "pending_review" && typeof record.id === "string" && !!record.id.trim()
+  }, token))
+}
+
+export async function getCompanySignals<K extends keyof Signals>(id: string, kind: K, signal: AbortSignal) {
+  const suffix = { directory: "departments", insights: "departments?insights=1", sentiment: "sentiment" }[kind]
+  const data = await request<unknown>("/api/companies/" + encodeURIComponent(id) + "/" + suffix, { signal }, undefined, null)
+  return readSignals(id, kind, data)
+}
+
+export const promiseStates = { pending_review: "审核中", visible: "已公开", rejected: "未通过", hidden: "已隐藏" }
+type PromiseStatus = { id: string; status: keyof typeof promiseStates; category: string; date: string; submittedAt: string }
+export async function myPromiseStatuses(companyId: string, owner: string) {
+  const result = await privateRead<{ companyId: string; records: PromiseStatus[] }>(
+    "/api/me/promise-records?companyId=" + encodeURIComponent(companyId), owner,
+  )
+  if (result.companyId !== companyId || !Array.isArray(result.records) || result.records.some(row =>
+    !row || typeof row.id !== "string" || !Object.hasOwn(promiseStates, row.status) ||
+    typeof row.category !== "string" || typeof row.date !== "string" || !Number.isFinite(Date.parse(row.submittedAt))
+  )) throw new ApiError("提交记录格式错误", 502)
+  return result.records
+}
+
+export type CommentKind = "question" | "supplement"
+export type ReviewComment = {
+  id: string; reviewId: string; companyId: string; type: string; content: string | null; createdAt: string
+  status: "visible" | "limited_visible" | "pending_review" | "rejected" | "hidden"; isMine: boolean; blockable: boolean
+}
+type Comments = { publicDiscussions: ReviewComment[]; myDiscussions: ReviewComment[]; nextCursor: string | null }
+const commentsPath = (id: string) => "/api/reviews/" + encodeURIComponent(id) + "/discussions"
+function validateComment(item: ReviewComment, reviewId: string, companyId: string) {
+  return item && item.reviewId === reviewId && item.companyId === companyId && typeof item.id === "string" && !!item.id &&
+    typeof item.isMine === "boolean" && typeof item.blockable === "boolean" &&
+    typeof item.createdAt === "string" && Number.isFinite(Date.parse(item.createdAt)) &&
+    (typeof item.content === "string" || item.content === null)
+}
+
+export async function readComments(reviewId: string, companyId: string, owner?: string, cursor?: string) {
+  const path = commentsPath(reviewId) + "?sort=latest" + (cursor ? "&cursor=" + encodeURIComponent(cursor) : "")
+  const page = owner ? await privateRead<Comments>(path, owner) : await request<Comments>(path, {}, undefined, null)
+  if (!Array.isArray(page.publicDiscussions) || !Array.isArray(page.myDiscussions) ||
+    page.publicDiscussions.some(row => !validateComment(row, reviewId, companyId) ||
+      !["visible", "limited_visible"].includes(row.status) || !owner && row.isMine) ||
+    page.myDiscussions.some(row => !owner || !validateComment(row, reviewId, companyId) ||
+      !row.isMine || !["pending_review", "hidden", "rejected"].includes(row.status)) ||
+    !(page.nextCursor === null || typeof page.nextCursor === "string" && page.nextCursor && page.nextCursor !== cursor)) {
+    throw new ApiError("评论数据有误，请刷新重试", 502)
+  }
+  return page
+}
+
+export async function commentOnReview(reviewId: string, owner: string, input: {
+  companyId: string; type: CommentKind; content: string
+}, requestId: string) {
+  const token = await verifiedToken(owner)
+  return inSession(token, () => request(commentsPath(reviewId), {
+    method: "POST", headers: { "X-Sinan-Form-Owner": encodeURIComponent(owner), "Idempotency-Key": requestId },
+    body: JSON.stringify(input),
+  }, (data, code): data is { discussion: ReviewComment } => {
+    if (!data || typeof data !== "object" || "error" in data) return false
+    const { discussion: row, replayed } = data as { discussion?: ReviewComment; replayed?: boolean }
+    if (!row || !validateComment(row, reviewId, input.companyId) || row.type !== input.type || !row.isMine || row.blockable) return false
+    if (code === 201) return !replayed && row.status === "pending_review" && row.content === input.content
+    if (code !== 200 || replayed !== true) return false
+    // Replays reflect any moderation since the original POST. A restricted
+    // comment must only render the server-supplied, redacted version.
+    if (row.status === "limited_visible") return !!row.content?.trim()
+    return ["pending_review", "visible", "rejected"].includes(row.status) && row.content === input.content
+  }, token))
+}
+
+export type CommentAction = { action: "delete" } | { action: "block"; blocked: boolean } |
+  { action: "report"; reason: "privacy" | "attack" | "spam" | "other" }
+export async function manageComment(id: string, owner: string, action: CommentAction) {
+  const token = await verifiedToken(owner)
+  const remove = action.action === "delete"
+  return inSession(token, async () => {
+    const result = await request<{ discussion?: { id: string; status: string }; id?: string; blocked?: boolean; reported?: boolean }>(
+      "/api/review-discussions/" + encodeURIComponent(id), {
+        method: remove ? "DELETE" : "PATCH", headers: { "X-Sinan-Form-Owner": encodeURIComponent(owner) },
+        body: remove ? undefined : JSON.stringify(action),
+      }, undefined, token,
+    )
+    const valid = remove ? result.discussion?.id === id && result.discussion.status === "deleted_by_author" :
+      result.id === id && (action.action === "block" ? result.blocked === action.blocked : result.reported === true)
+    if (!valid) throw new ApiError("未能确认操作结果", 502)
+  })
 }

@@ -6,7 +6,7 @@ import { test, expect } from "../database-fixture"
 import { db } from "../../src/db/client"
 import { companies, users, forumPosts, forumPhotos, workplacePasses, workplaceMessages } from "../../src/db/schema"
 import { signToken } from "../../src/lib/server/auth"
-import { actInRoom, decideWorkplace, readProof, readRoom, workHistory, workplaceQueue } from "../../src/lib/server/workplaces"
+import { actInRoom, decideWorkplace, readProof, readRoom, workHistory, workplaceInput, workplaceQueue } from "../../src/lib/server/workplaces"
 import { createForumPost, deleteForumContent, getForumFeed, getForumQueue, moderateForum, readPostPhoto } from "../../src/lib/server/forum-service"
 import { GET, POST } from "../../src/app/api/workplaces/[id]/route"
 import { GET as review } from "../../src/app/api/moderation/workplaces/route"
@@ -65,6 +65,34 @@ test("work history is private, review is scoped, and proofs are purged on decisi
   expect((await readRoom(a, one)).pass?.joined).toBe(false)
 })
 
+test("private job titles require a separate check, never enter the queue or peer views, and clear on rejection or revocation", async () => {
+  const { a, b, one, two, mod, proof, apply } = await setup()
+  const payload = { action: "apply", relationship: "former", position: "测试工程师", proof } as const
+  for (const position of ["", "姓名@example.org", "工程师 13812345678", "a".repeat(41)]) {
+    expect(workplaceInput.safeParse({ ...payload, position }).success).toBe(false)
+  }
+  await actInRoom(a, one, payload)
+  const id = (await readRoom(a, one)).pass!.id
+  expect(await readProof(mod, id)).toMatchObject({ position: payload.position })
+  expect(JSON.stringify(await workplaceQueue(mod))).not.toContain(payload.position)
+  await expect(decideWorkplace(mod, { id, decision: "verify" })).rejects.toMatchObject({ status: 409 })
+  await decideWorkplace(mod, { id, decision: "verify", positionChecked: true })
+  expect((await workHistory(one))[0]).toMatchObject({ status: "verified", position: payload.position, relationship: "former" })
+  await expect(readProof(mod, id)).rejects.toMatchObject({ status: 404 })
+  const peer = await apply(two)
+  await decideWorkplace(mod, { id: peer, decision: "verify" })
+  for (const [owner, passId] of [[one, id], [two, peer]]) await actInRoom(a, owner, { action: "join", passId })
+  await actInRoom(a, one, { action: "write", requestId: randomUUID(), content: "大家好呀" })
+  const room = await readRoom(a, two)
+  expect(room.messages).toHaveLength(1)
+  expect(JSON.stringify(room)).not.toContain(payload.position)
+  await decideWorkplace(mod, { id, decision: "revoke" })
+  expect((await readRoom(a, one)).pass).toMatchObject({ status: "revoked", position: null, joined: false })
+  await actInRoom(b, one, payload)
+  await decideWorkplace(mod, { id: (await readRoom(b, one)).pass!.id, decision: "reject" })
+  expect((await readRoom(b, one)).pass).toMatchObject({ status: "rejected", position: null })
+})
+
 test("only joined colleagues can post and quote, scope is company specific and rechecked after revocation", async () => {
   const { a, b, one, two, mod, apply } = await setup()
   const first = await apply(one), second = await apply(two, true)
@@ -95,6 +123,53 @@ test("only joined colleagues can post and quote, scope is company specific and r
   await expect(actInRoom(a, one, msg)).rejects.toMatchObject({ status: 403 })
   await actInRoom(a, two, { action: "leave", passId: second })
   expect((await readRoom(a, two)).messages).toEqual([])
+})
+
+test("only joined colleagues may block by visible company message, with anonymous receipts and reversible quote filtering", async () => {
+  const { a, b, one, two, mod, apply } = await setup()
+  const author = await apply(one), reader = await apply(two, true), elsewhere = await apply(two, false, b)
+  for (const id of [author, reader, elsewhere]) await decideWorkplace(mod, { id, decision: "verify" })
+  await actInRoom(a, one, { action: "join", passId: author })
+  for (const content of ["周五开会吗", "下午可以早走吗"]) {
+    await actInRoom(a, one, { action: "write", requestId: randomUUID(), content })
+  }
+  const original = (await readRoom(a, one)).messages[0]
+  const action = { action: "block" as const, id: original.id, blocked: true }
+  expect(original.blockable).toBe(false)
+  await expect(actInRoom(a, one, action)).rejects.toMatchObject({ status: 403 })
+  await expect(actInRoom(a, two, action)).rejects.toMatchObject({ status: 403 })
+  await actInRoom(a, two, { action: "join", passId: reader })
+  await actInRoom(b, two, { action: "join", passId: elsewhere })
+  await expect(actInRoom(b, two, action)).rejects.toMatchObject({ status: 404 })
+  const reply = { action: "write" as const, content: "我也想知道", parentId: original.id, requestId: randomUUID() }
+  await actInRoom(a, two, reply)
+  expect((await readRoom(a, two)).messages.some(m => m.id === original.id && m.blockable)).toBe(true)
+
+  const token = await signToken({ userId: two, role: "user" })
+  const post = (body: object, owner?: string) => POST(new NextRequest("http://localhost/api/workplaces/" + a, {
+    method: "POST", body: JSON.stringify(body),
+    headers: { authorization: "Bearer " + token, ...(owner ? { "X-Sinan-Form-Owner": owner } : {}) },
+  }), { params: Promise.resolve({ id: a }) })
+  expect((await post(action)).status).toBe(409)
+  expect((await post({ ...action, authorId: one }, two)).status).toBe(400)
+  const result = await post(action, two)
+  expect(result.status).toBe(200)
+  expect(result.headers.get("cache-control")).toContain("no-store")
+  expect(await result.json()).toEqual({ done: "block", id: original.id, blocked: true })
+  await actInRoom(a, two, action) // A retried request must not toggle the block.
+  const filtered = await readRoom(a, two)
+  expect(filtered.messages).toMatchObject([{ mine: true, content: reply.content, quote: null }])
+  expect(JSON.stringify(filtered)).not.toContain(one)
+  await expect(actInRoom(a, two, { ...reply, requestId: randomUUID() })).rejects.toMatchObject({ status: 404 })
+  expect((await readRoom(a, one)).messages).toHaveLength(3)
+  expect(await (await post({ ...action, blocked: false }, two)).json()).toEqual({ done: "block", id: original.id, blocked: false })
+  const restored = (await readRoom(a, two)).messages
+  expect(restored).toHaveLength(3)
+  expect(restored.find(m => m.mine)?.quote).toBe(original.content)
+  await actInRoom(a, two, { action: "report", id: original.id })
+  await expect(actInRoom(a, two, action)).rejects.toMatchObject({ status: 404 })
+  await decideWorkplace(mod, { id: reader, decision: "revoke" })
+  await expect(actInRoom(a, two, { ...action, blocked: false })).rejects.toMatchObject({ status: 403 })
 })
 
 test("room history paginates without repeats and expires at 365 days", async () => {

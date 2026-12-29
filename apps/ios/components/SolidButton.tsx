@@ -1,4 +1,5 @@
-import { TouchableOpacity, Text, StyleSheet, type ViewStyle, type TextStyle } from "react-native"
+import { Pressable, Text, StyleSheet, type ViewStyle, type TextStyle } from "react-native"
+import { pressStyle } from "../lib/haptics"
 import { useColors } from "./Appearance"
 
 type ButtonVariant = "primary" | "secondary" | "dark" | "ghost" | "risk"
@@ -13,7 +14,7 @@ type Props = {
   selected?: boolean
   style?: ViewStyle | ViewStyle[]
   textStyle?: TextStyle
-  /** RN testID — useful for E2E tests and Detox. Forwarded to TouchableOpacity. */
+  /** RN testID for E2E tests and Detox. */
   testID?: string
 }
 
@@ -45,20 +46,19 @@ export function SolidButton({
   }
 
   return (
-    <TouchableOpacity
+    <Pressable
       onPress={onPress}
       disabled={disabled}
       accessibilityRole="button"
       aria-pressed={selected}
       accessibilityState={{ disabled: Boolean(disabled), selected }}
-      activeOpacity={0.7}
       testID={testID}
-      style={[
+      style={({ pressed }) => [
         S.base,
         S[size],
         variantStyles[variant],
-        disabled && S.disabled,
         style,
+        pressStyle(pressed, disabled),
       ]}
     >
       <Text
@@ -71,7 +71,7 @@ export function SolidButton({
       >
         {title}
       </Text>
-    </TouchableOpacity>
+    </Pressable>
   )
 }
 
@@ -93,7 +93,4 @@ const S = StyleSheet.create({
   text_sm: { fontSize: 13 },
   text_md: { fontSize: 14 },
   text_lg: { fontSize: 16 },
-  disabled: {
-    opacity: 0.5,
-  },
 })

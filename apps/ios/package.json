@@ -1,6 +1,6 @@
 {
   "name": "@sinan/ios",
-  "version": "0.2.0",
+  "version": "1.6.0",
   "private": true,
   "main": "expo-router/entry",
   "scripts": {
@@ -11,20 +11,27 @@
     "test:expo-web": "expo export --platform web --output-dir .build/web-test && playwright test --config playwright.config.cjs",
     "typecheck": "tsc --noEmit",
     "export:ios": "expo export --platform ios --output-dir .build/ios-export --clear",
+    "release:doctor": "node scripts/release-doctor.mjs",
+    "release:check-service": "node scripts/check-release-service.mjs",
+    "release:verify-ipa": "node scripts/verify-ipa.mjs",
     "release:check-config": "node scripts/check-release-config.mjs",
     "release:check-config:ci": "node scripts/check-release-config.mjs --ci",
     "verify": "npm run typecheck && npm run release:check-config:ci && npm run export:ios",
-    "build:simulator": "npx eas-cli build --platform ios --profile simulator",
-    "build:testflight": "npx eas-cli build --platform ios --profile production",
-    "submit:testflight": "npx eas-cli submit --platform ios --profile production"
+    "build:simulator": "npx --yes eas-cli@22.5.0 build --platform ios --profile simulator",
+    "build:testflight": "npm run release:check-config && npx --yes eas-cli@22.5.0 build --platform ios --profile production",
+    "submit:testflight": "node scripts/submit-testflight.mjs",
+    "eas-build-pre-install": "node scripts/check-release-config.mjs --eas",
+    "test:release": "node --test scripts/release-*.test.mjs scripts/haptics.test.mjs scripts/store-metadata.test.mjs"
   },
   "dependencies": {
     "@react-native-async-storage/async-storage": "2.2.0",
     "@sinan/shared": "*",
     "expo": "57.0.14",
     "expo-constants": "57.0.12",
+    "expo-haptics": "57.0.1",
     "expo-image-picker": "~57.0.11",
     "expo-linking": "~57.0.6",
+    "expo-location": "57.0.11",
     "expo-router": "57.0.14",
     "expo-secure-store": "~57.0.1",
     "expo-status-bar": "~57.0.1",

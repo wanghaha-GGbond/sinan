@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import { and, eq, isNull, or } from "drizzle-orm"
 import { users } from "@/db/schema/users"
-import { verifyPassword, setAuthCookie } from "@/lib/server/auth"
+import { verifyPassword, setAuthCookie, signToken } from "@/lib/server/auth"
 import { checkAuthAccountLimit, checkAuthIpLimit } from "@/lib/server/auth-rate-limit"
 import { isDevAuthEnabled } from "@/lib/server/dev-auth"
 import { checkAuthWriteRequest } from "@/lib/server/auth-request"
@@ -10,6 +10,7 @@ export async function POST(request: NextRequest) {
   const denied = checkAuthWriteRequest(request)
   if (denied) return denied
   const nativeClient = request.headers.get("x-sinan-client") === "ios"
+  const issueSession = nativeClient ? signToken : setAuthCookie
   let body: Record<string, unknown>
   try {
     body = await request.json()
@@ -71,14 +72,14 @@ export async function POST(request: NextRequest) {
       email === developerEmail && password === "sinan-dev-2026"
 
     if (isDeveloperAccount) {
-      const token = await setAuthCookie({ userId: "dev-admin-001", role: "admin" })
+      const token = await issueSession({ userId: "dev-admin-001", role: "admin" })
       return NextResponse.json({
         user: {
           id: "dev-admin-001",
           displayName: "在场开发者",
           role: "admin",
         }, ...(nativeClient ? { token } : {}),
-      })
+      }, { headers: { "Cache-Control": "private, no-store" } })
     }
 
     const testEmail = "test@sinanapp.cn"
@@ -87,14 +88,14 @@ export async function POST(request: NextRequest) {
       (email === testEmail || phone === testPhone) && password === "test1234"
 
     if (isTestAccount) {
-      const token = await setAuthCookie({ userId: "dev-user-001", role: "user" })
+      const token = await issueSession({ userId: "dev-user-001", role: "user" })
       return NextResponse.json({
         user: {
           id: "dev-user-001",
           displayName: "指路人#042",
           role: "user",
         }, ...(nativeClient ? { token } : {}),
-      })
+      }, { headers: { "Cache-Control": "private, no-store" } })
     }
 
     return NextResponse.json(
@@ -147,7 +148,7 @@ export async function POST(request: NextRequest) {
       .set({ lastLoginAt: new Date() })
       .where(eq(users.id, user.id))
 
-    const token = await setAuthCookie({ userId: user.id, role: user.role, sessionVersion: user.sessionVersion })
+    const token = await issueSession({ userId: user.id, role: user.role, sessionVersion: user.sessionVersion })
 
     return NextResponse.json({
       user: {
@@ -155,7 +156,7 @@ export async function POST(request: NextRequest) {
         displayName: user.displayName,
         role: user.role,
       }, ...(nativeClient ? { token } : {}),
-    })
+    }, { headers: { "Cache-Control": "private, no-store" } })
   } catch {
     console.error(JSON.stringify({ event: "login_failed", release: process.env.APP_RELEASE }))
     return NextResponse.json(

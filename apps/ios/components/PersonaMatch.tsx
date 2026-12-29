@@ -87,7 +87,7 @@ function MatchPicker({ code, initialId }: { code: Code; initialId: string }) {
         return <Pressable key={item.id} accessibilityRole="button" accessibilityLabel={[name, detail].filter(Boolean).join("，")}
           onPress={() => { Keyboard.dismiss(); setId(item.id) }}
           style={({ pressed }) => [M.choice, pressed && M.pressed]}>
-          <CompanyMark id={item.id} name={name} size={30} />
+          <CompanyMark id={item.id} name={item.name} shortName={name} size={30} />
           <View style={M.grow}>
             <Text style={M.name}>{name}</Text>
             {!!detail && <Text style={S.meta}>{detail}</Text>}
@@ -113,7 +113,7 @@ function MatchResult({ code, item }: { code: Code; item: CompanyListItem }) {
 
   return <View style={M.stack}>
     <View style={S.row} accessibilityLiveRegion="polite">
-      <CompanyMark id={item.id} name={name} size={32} />
+      <CompanyMark id={item.id} name={item.name} shortName={name} size={32} />
       <Text accessibilityRole="header" style={[S.name, M.grow]}>{name}</Text>
       <Text style={M.link}>{match ? `${match.count} / 4 项一致` : unavailable}</Text>
     </View>

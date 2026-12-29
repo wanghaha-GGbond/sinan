@@ -6,7 +6,9 @@ The reviewed source URL, retrieval date, company ID/name, original SHA256 and si
 
 `CompanyLogo` only renders a bundled asset when both company ID and company name match that registry. Missing images fall back to the first character. Do not accept arbitrary remote `logoUrl` values or download assets at request time.
 
-Current coverage: all 20 companies in the initial production catalog, including Alibaba, NetEase, Ant Group, NIO and CATL. Newly submitted/unreviewed companies still use a text placeholder until their identities and assets are reviewed; additional curated company suggestions are not automatically published or seeded.
+Coverage includes the initial 20 companies and DJI's official 180px touch icon. Import identities are recorded in `src/data/directory-logos.json`. Newly submitted/unreviewed companies still use a text placeholder until their identities and assets are reviewed. Registering an icon does not publish a company.
+
+After changing either registry, run `node apps/ios/scripts/sync-company-logos.mjs` from the repository root with ImageMagick 7 and the workspace dependencies installed. Commit the generated map and local PNG conversions. CI verifies the identity map and asset digests with `--check` without contacting any third party.
 
 NetEase uses the icon linked by its official recruitment website (a small 16px original, pending a higher-resolution replacement). Ant Group uses the dark-on-light logo displayed by its official homepage after scrolling, not its white-on-transparent hero logo. Alibaba, NIO and CATL use the original SVGs from the Wikimedia Commons pages recorded in the registry, including those pages' public-domain labels. Restricted media-kit assets were not imported. Source attribution and those labels do not establish a blanket redistribution licence or remove trademark rights; review the source terms before adding or replacing an image, and replace/remove an asset if its use is not permitted.
 

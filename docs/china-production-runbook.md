@@ -89,13 +89,13 @@ INVITE_REQUIRED=true
 
 ## iOS 发布
 
-1. Web/API 稳定后配置真实 EAS `projectId`、App Store Connect `ascAppId`。
-2. 在 EAS Production 环境设置真实 `EXPO_PUBLIC_APP_FILING_NUMBER`。
-3. Preview 使用 `https://staging.sinanapp.cn`，Production 使用 `https://sinanapp.cn`。
-4. 运行类型检查、release config、Expo Doctor 和 production export。
-5. 构建 TestFlight，小范围验证全部首发流程。
-6. 核对隐私政策、支持 URL、App Privacy、审核账号、截图和 APP 备案信息。
-7. 创建指向 `main` 的 `ios-v*` 标签；GitHub 工作流构建并提交 TestFlight，审核通过后手动发布。
+1. Web/API 稳定后配置真实 EAS `projectId` 和 App Store Connect `ascAppId`，核对已使用的版本号、构建号和签名凭证。
+2. 按 [iOS 灰度发布清单](../apps/ios/RELEASE.md) 在 EAS production、GitHub production 和本地发布环境设置真实 `EXPO_PUBLIC_APP_FILING_NUMBER` 与支持邮箱。
+3. Preview 使用 `https://staging.sinanapp.cn`，Production 使用 `https://sinanapp.cn`。确认生产库不含演示数据。
+4. 运行类型检查、发布配置测试、正式配置检查、Expo Doctor 和 production export。
+5. 创建版本与应用一致且指向 main 历史提交的 `ios-vX.Y.Z` 标签。在 GitHub Actions 的 `main` 分支手动运行 **Build iOS for TestFlight** 并选择该标签。推送标签不会自动构建或上传。
+6. 默认只构建，明确勾选上传选项后才会提交当前校验通过的构建。在 TestFlight 小范围验证全部首发流程。
+7. 核对隐私政策、支持 URL、App Privacy、审核账号、截图和 APP 备案信息，单独提交 App Store 审核并在通过后手动发布。
 
 ## 监控与回滚
 

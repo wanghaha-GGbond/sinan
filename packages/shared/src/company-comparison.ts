@@ -66,7 +66,7 @@ function dimension(company: Company, key: ComparisonKey) {
   const value = company?.ratingBreakdown?.[key]
   const count = company?.ratingDimensionCounts?.[key]
   const total = company?.ratingCount
-  if (typeof value !== "number" || !Number.isFinite(value) || value < 1 || value > 5 ||
+  if (typeof value !== "number" || !Number.isFinite(value) || value < 0.5 || value > 5 ||
       (total !== undefined && !validCount(total)) ||
       (count !== undefined && (!validCount(count) || (total !== undefined && count > total)))) {
     return { value: null, count: null }

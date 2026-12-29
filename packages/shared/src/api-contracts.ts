@@ -107,6 +107,7 @@ export function isForumReadReceipt(data: unknown, id?: string): data is { ok: tr
   return id === undefined ? data.all === true && !("id" in data) : data.id === id && !("all" in data)
 }
 
+export const starValues = [0.5, 1, 1.5, 2, 2.5, 3, 3.5, 4, 4.5, 5] as const
 export const ratingDimensionKeys = ["pay_worth", "growth", "leader", "overtime_truth", "promise_delivery"] as const
 type RatingKey = (typeof ratingDimensionKeys)[number]
 export type RatingBreakdown = Partial<Record<RatingKey, number | null>>
@@ -309,11 +310,11 @@ export function isAuthApiResponse(value: unknown): value is AuthApiResponse {
 }
 
 // Aggregates may be fractional and older servers can omit the breakdown.
-// A personal rating always contains all five integer answers.
+// A personal rating always contains all five answers in half-star steps.
 function validBreakdown(value: Record<string, unknown>) {
   return ratingDimensionKeys.every(key => {
     const score = value[key]
-    return score == null || (isNumber(score) && score >= 1 && score <= 5)
+    return score == null || (isNumber(score) && score >= 0.5 && score <= 5)
   })
 }
 
@@ -329,8 +330,8 @@ function validDimensionCounts(counts: unknown, total: unknown, scores: unknown) 
   })
 }
 
-function isStar(value: unknown) {
-  return isNumber(value) && Number.isInteger(value) && value >= 1 && value <= 5
+export function isStar(value: unknown): value is number {
+  return starValues.some(stars => stars === value)
 }
 
 export function isCompanyRatingResult(value: unknown): value is CompanyRatingResult {
@@ -645,6 +646,6 @@ export function isMyRatingsPage(value: unknown): value is MyRatingsPage {
   return isRecord(value) && !("error" in value) && Array.isArray(value.ratings)
     && validHistoryCursor(value.nextCursor, value.ratings.length) && value.ratings.every(item =>
       isRecord(item) && isString(item.companyId) && !!item.companyId.trim() && isString(item.companyName)
-      && isNumber(item.stars) && Number.isInteger(item.stars) && item.stars >= 1 && item.stars <= 5
+      && isStar(item.stars)
       && isString(item.updatedAt) && Number.isFinite(Date.parse(item.updatedAt)))
 }

@@ -129,7 +129,7 @@ const reviewSubmissionSchema = z.object({
   title: z.string().trim().min(2).max(80),
   content: z.string().trim().min(20).max(3000),
   directionScore: score10,
-  departmentId: z.string().trim().min(1).max(120).nullable().optional(),
+  departmentId: z.uuid().nullable().optional(),
   recommendToJoin: z.boolean().nullable().optional(),
   employmentStatus: z.string().trim().max(40).nullable().optional(),
   jobTitle: z.string().trim().max(120).nullable().optional(),
@@ -197,6 +197,9 @@ export async function POST(request: NextRequest) {
   }
 
   const data = parsed.data
+  if (data.departmentId && !reviewRatingDimensionsSchema.required().safeParse(data.ratingDimensions).success) {
+    return NextResponse.json({ error: "部门评价需完成薪酬、成长、管理、加班和承诺五项评分" }, { status: 400 })
+  }
   const derivedRecommendToJoin = data.directionScore >= 7
   if (
     data.recommendToJoin != null &&

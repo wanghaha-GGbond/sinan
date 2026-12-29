@@ -486,3 +486,34 @@ test("skipping the four style questions keeps a submitted questionnaire distinct
   expect(writes[1]).toHaveProperty("workStyle", null)
   await expect(page.getByTestId("personal-work-style")).toHaveCount(0)
 })
+
+test("half stars remain editable by touch and keyboard after the web receipt", async ({ page }) => {
+  const fixture = await ratingFixture(page)
+  fixture.login()
+  fixture.retry()
+  await page.setViewportSize({ width: 320, height: 740 })
+  await page.goto(fixture.path)
+  const button = (name: string) => page.getByRole("button", { name, exact: true })
+  await button("实习生").click()
+  await button("总体评分 5 星").click({ position: { x: 10, y: 22 } })
+  await expect(button("总体评分 4.5 星")).toHaveAttribute("aria-pressed", "true")
+  for (const [index, name] of ["薪酬值得", "成长空间", "直属领导", "加班真实度", "承诺兑现"].entries()) {
+    const whole = button(name + " " + (index + 1) + " 星")
+    await whole.click({ position: { x: 33, y: 22 } })
+    await expect(whole).toHaveAttribute("aria-pressed", "true")
+    await whole.press("ArrowDown")
+    await expect(button(name + " " + (index + 0.5) + " 星")).toBeFocused()
+  }
+  await button("提交打分").click()
+  const table = page.getByRole("table", { name: "我的打分与公司均分" })
+  await expect(table.locator("tbody tr td:first-of-type")).toHaveText(["4.5", "0.5", "1.5", "2.5", "3.5", "4.5"])
+  expect(fixture.writes).toEqual([{
+    role: "intern", stars: 4.5,
+    dimensions: { pay_worth: 0.5, growth: 1.5, leader: 2.5, overtime_truth: 3.5, promise_delivery: 4.5 },
+  }])
+  await button("修改打分").click()
+  await button("总体评分 4.5 星").press("ArrowUp")
+  await expect(button("总体评分 5 星")).toHaveAttribute("aria-pressed", "true")
+  await expect(button("薪酬值得 0.5 星")).toHaveAttribute("aria-pressed", "true")
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+})

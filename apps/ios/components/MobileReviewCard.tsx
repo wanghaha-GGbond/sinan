@@ -169,8 +169,8 @@ export function MobileReviewCard({
         ) : null}
         {showDetailLink ? (
           <Link href={`/company/${companyId}/reviews/${review.id}`} asChild>
-            <TouchableOpacity accessibilityRole="link">
-              <Text style={S.linkText}>阅读全文</Text>
+            <TouchableOpacity accessibilityRole="link" style={{ minHeight: 44, justifyContent: "center" }}>
+              <Text style={S.linkText}>{remote ? "阅读全文与评论" : "阅读全文"}</Text>
             </TouchableOpacity>
           </Link>
         ) : null}

@@ -1,5 +1,6 @@
+import { ReviewComments } from "../../components/ReviewComments"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
-import { ActivityIndicator, Pressable, View, Text, StyleSheet, ScrollView, TouchableOpacity } from "react-native"
+import { ActivityIndicator, Platform, Pressable, View, Text, StyleSheet, ScrollView, TouchableOpacity } from "react-native"
 import { Link, router, useFocusEffect, useLocalSearchParams } from "expo-router"
 
 import { communityInsights, getCompany as getLocalCompany, getCompanyReviews as getLocalCompanyReviews, getReview as getLocalReview, type MobileReview } from "../../data"
@@ -31,6 +32,7 @@ export default function ReviewScreen() {
   const expectedCompany = reviewId ? id : companyId
   const isLocalFixture = process.env.EXPO_PUBLIC_LAUNCH_SCOPE_ONLY !== "true" && localReview.id === actualReviewId &&
     (!expectedCompany || expectedCompany === localReview.companyId)
+  const [detailsHidden, setDetailsHidden] = useState(false)
   const [remoteReview, setRemoteReview] = useState<ReviewListItem | null>(null)
   const [remoteCompany, setRemoteCompany] = useState<CompanyListItem | null>(null)
   const [loading, setLoading] = useState(!isLocalFixture)
@@ -47,6 +49,7 @@ export default function ReviewScreen() {
       setLoading(true)
       setError("")
       setRemoteReview(null)
+      setDetailsHidden(false)
       setRemoteCompany(null)
       try {
         const item = await getRemoteReview(actualReviewId)
@@ -73,6 +76,7 @@ export default function ReviewScreen() {
       account()
       setLoading(true)
       setRemoteReview(null)
+      setDetailsHidden(false)
       setRemoteCompany(null)
     }
   }, [actualReviewId, expectedCompany, isLocalFixture, retry]))
@@ -107,8 +111,16 @@ export default function ReviewScreen() {
   const [autoOpenComposer, setAutoOpenComposer] = useState(false)
   const discussionAnchorRef = useRef<View | null>(null)
   const scrollViewRef = useRef<ScrollView | null>(null)
+  const revealComments = useCallback((target?: View | null) => {
+    const node = scrollViewRef.current?.getInnerViewNode()
+    if (!node) return
+    const anchor = target ?? discussionAnchorRef.current
+    anchor?.measureLayout(node, (_x, y) => {
+      scrollViewRef.current?.scrollTo({ y: Math.max(0, y - 6), animated: false })
+    })
+  }, [])
   useEffect(() => {
-    if (focus !== "discussion" || isRemote) return
+    if (focus !== "discussion" || !isLocalFixture) return
     setAutoOpenComposer(true)
     const timer = setTimeout(() => {
       discussionAnchorRef.current?.measureLayout(
@@ -118,7 +130,7 @@ export default function ReviewScreen() {
       )
     }, 80)
     return () => clearTimeout(timer)
-  }, [focus, isRemote])
+  }, [focus, isLocalFixture])
 
   if (!isLocalFixture && (loading || (!error && (!remoteCompany || remoteReview?.id !== actualReviewId)))) {
     return (
@@ -151,7 +163,8 @@ export default function ReviewScreen() {
     <View style={S.container}>
       <SolidTopbar back title="评价详情" subtitle={`${companyName} · ${companyMeta}`} />
       {!isRemote && <IntelNav />}
-      <ScrollView ref={scrollViewRef} contentContainerStyle={S.content} keyboardShouldPersistTaps="handled">
+      <ScrollView ref={scrollViewRef} contentContainerStyle={S.content} keyboardShouldPersistTaps="handled"
+        automaticallyAdjustKeyboardInsets keyboardDismissMode={Platform.OS === "ios" ? "interactive" : "none"}>
         <Link push href={`/company/${company.id}`} asChild>
           <Pressable accessibilityRole="link" accessibilityLabel={`查看公司，${companyName}`}>
             {({ pressed }) => <View style={[S.returnBar, pressed && { opacity: 0.65 }]}>
@@ -165,7 +178,7 @@ export default function ReviewScreen() {
           <Text style={S.vibeText}>这家公司当前体感标签:<Text style={S.vibeStrong}>{vibe}</Text></Text>
         </SolidCard>}
 
-        <MobileReviewCard
+        {!detailsHidden && <MobileReviewCard
           key={review.id}
           review={review}
           onSessionChanged={reload}
@@ -175,8 +188,12 @@ export default function ReviewScreen() {
           showDetailLink={false}
           showDiscussionAction={!isRemote}
           onBlocked={() => router.replace(`/company/${company.id}`)}
-        />
+        />}
 
+        {isRemote && <View ref={discussionAnchorRef} collapsable={false}>
+          <ReviewComments key={"comments-" + review.id} setDetailsHidden={setDetailsHidden} id={review.id}
+            companyId={company.id} open={focus === "discussion"} onSessionChange={reload} reveal={revealComments} />
+        </View>}
         {isRemote ? <SolidButton title="去公司社区讨论" variant="secondary"
           onPress={() => router.push({ pathname: "/community", params: { companyId: company.id } })} />
         : <SolidCard variant="subtle" style={S.helpCard}>

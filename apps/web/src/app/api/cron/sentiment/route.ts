@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server"
 import { and, gte, inArray, isNull, sql } from "drizzle-orm"
+import { completeRating } from "@/lib/server/complete-rating"
 
 import { companySentimentDaily } from "@/db/schema/company-sentiment"
 import { reviews } from "@/db/schema/reviews"
@@ -33,7 +34,8 @@ export async function GET(request: Request) {
           gte(reviews.createdAt, since),
           inArray(reviews.status, ["visible", "limited_visible"]),
           isNull(reviews.deletedAt),
-          sql`${reviews.ratingDimensions} IS NOT NULL`
+          // A partial rating must not count as a zero or add to the sample.
+          completeRating
         )
       )
       .groupBy(reviews.companyId)

@@ -10,11 +10,13 @@ export type CompanyLeader = {
   cbtiProgress?: CBTIProgress
   id: string
   name: string
+  fullName: string
   city: string
   industry: string
   website: string | null
   logoUrl: string | null
   score: number | null
+  displayScore?: number
   reviewCount: number
 }
 
@@ -77,6 +79,8 @@ export async function getCompanyLeaderboard(): Promise<CompanyLeaderboardData> {
         industry: companies.industry,
         website: companies.website,
         logoUrl: companies.logoUrl,
+        // Round the original mean once. A JS conversion of 4.35 can render as 4.3.
+        displayScore: sql<number>`round(avg(${ratingSamples.score})::numeric, 1)::float`,
         score: sql<number>`round(avg(${ratingSamples.score})::numeric, 2)`,
         reviewCount: sql<number>`count(*)`,
       })
@@ -116,11 +120,13 @@ export async function getCompanyLeaderboard(): Promise<CompanyLeaderboardData> {
       ...styles.get(row.id),
       id: row.id,
       name: row.name ?? row.fullName,
+      fullName: row.fullName,
       city: row.city,
       industry: row.industry,
       website: row.website,
       logoUrl: row.logoUrl,
       score: Number(row.score),
+      displayScore: row.displayScore,
       reviewCount: Number(row.reviewCount),
     }))
 
@@ -131,6 +137,7 @@ export async function getCompanyLeaderboard(): Promise<CompanyLeaderboardData> {
         ...styles.get(row.id),
         id: row.id,
         name: row.name ?? row.fullName,
+        fullName: row.fullName,
         city: row.city,
         industry: row.industry,
         website: row.website,

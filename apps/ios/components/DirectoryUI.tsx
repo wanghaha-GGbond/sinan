@@ -1,5 +1,6 @@
 import { Pressable, StyleSheet, Text, type PressableProps } from "react-native"
 import { themed } from "./Appearance"
+import { pressStyle } from "../lib/haptics"
 
 type ButtonProps = Omit<PressableProps, "style"> & { label: string; active?: boolean; accent?: boolean; wide?: boolean }
 
@@ -7,7 +8,7 @@ export function Action({ label, active, accent, wide, ...props }: ButtonProps) {
   const S = useDirectoryStyles()
   return <Pressable accessibilityRole="button" aria-pressed={props.accessibilityState?.selected} {...props}
     accessibilityState={{ ...props.accessibilityState, disabled: !!props.disabled }}
-    style={({ pressed }) => [S.button, active && S.active, accent && S.accent, wide && { flexGrow: 1 }, (pressed || props.disabled) && { opacity: 0.55 }]}>
+    style={({ pressed }) => [S.button, active && S.active, accent && S.accent, wide && { flexGrow: 1 }, pressStyle(pressed, !!props.disabled)]}>
     <Text style={[S.action, active && S.selectedText, accent && S.accentText]}>{label}</Text>
   </Pressable>
 }

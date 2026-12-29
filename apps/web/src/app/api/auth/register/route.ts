@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto"
 import { and, eq, isNull } from "drizzle-orm"
 import { users } from "@/db/schema/users"
 import { registrationProfile } from "@/lib/profile-basics"
-import { hashPassword, setAuthCookie } from "@/lib/server/auth"
+import { hashPassword, setAuthCookie, signToken } from "@/lib/server/auth"
 import { checkAuthIpLimit } from "@/lib/server/auth-rate-limit"
 import { isNewPasswordValid } from "@/lib/server/password-recovery-policy"
 import {
@@ -22,6 +22,7 @@ export async function POST(request: NextRequest) {
   const denied = checkAuthWriteRequest(request)
   if (denied) return denied
   const nativeClient = request.headers.get("x-sinan-client") === "ios"
+  const issueSession = nativeClient ? signToken : setAuthCookie
   let body: Record<string, unknown>
   try {
     body = await request.json()
@@ -94,7 +95,7 @@ export async function POST(request: NextRequest) {
   // Explicit local-only preview mode. Never infer a bypass merely because a
   // deployed database variable is missing.
   if (isDevAuthEnabled()) {
-    const token = await setAuthCookie({ userId: "dev-user-001", role: "user" })
+    const token = await issueSession({ userId: "dev-user-001", role: "user" })
     return NextResponse.json(
       {
         user: {
@@ -103,7 +104,7 @@ export async function POST(request: NextRequest) {
           role: "user",
         }, ...(nativeClient ? { token } : {}),
       },
-      { status: 201 }
+      { status: 201, headers: { "Cache-Control": "private, no-store" } }
     )
 
   }
@@ -173,7 +174,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "验证码错误或已失效，请重新获取" }, { status: 400 })
     }
 
-    const token = await setAuthCookie({ userId: user.id, role: user.role, sessionVersion: user.sessionVersion })
+    const token = await issueSession({ userId: user.id, role: user.role, sessionVersion: user.sessionVersion })
 
     return NextResponse.json(
       {
@@ -183,7 +184,7 @@ export async function POST(request: NextRequest) {
           role: user.role,
         }, ...(nativeClient ? { token } : {}),
       },
-      { status: 201 }
+      { status: 201, headers: { "Cache-Control": "private, no-store" } }
     )
   } catch (error) {
     if (error instanceof Error && error.message === "INVITE_ALREADY_CONSUMED") {

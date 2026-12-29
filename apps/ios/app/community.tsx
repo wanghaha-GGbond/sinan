@@ -1,17 +1,26 @@
 import { isComparisonKey } from "@sinan/shared/company-comparison"
 import { conversationTopics } from "@sinan/shared/forum-discovery"
 import { useLocalSearchParams } from "expo-router"
+import { categories, type ForumPost } from "../lib/api"
+import { CommunityDirectory } from "../components/CommunityDirectory"
 import { CommunityFeed } from "../components/CommunityFeed"
 
 export default function CompanyCommunityScreen() {
-  const { companyId, name, compose, topic, feed, replyTo, replyId, ask } = useLocalSearchParams<{
-    ask?: string; companyId?: string; name?: string; compose?: string; topic?: string; feed?: string; replyTo?: string; replyId?: string
+  const { view: directory, category, companyId, name, compose, topic, feed, replyTo, replyId, quote, ask } = useLocalSearchParams<{
+    view?: string; category?: string; ask?: string; companyId?: string; name?: string; compose?: string; topic?: string; feed?: string; replyTo?: string; replyId?: string; quote?: string
   }>()
   if (typeof replyTo === "string" && replyTo) {
     const focus = typeof replyId === "string" && replyId ? replyId : undefined
     const fromCompany = typeof companyId === "string" ? companyId : undefined
-    return <CommunityFeed key={["reply", replyTo, focus, fromCompany].join("/")} replyTo={replyTo}
+    const quoting = quote === "1" && !!focus
+    return <CommunityFeed key={["reply", replyTo, focus, fromCompany, quoting].join("/")} replyTo={replyTo} quoting={quoting}
       replyId={focus} previewCompanyId={fromCompany} />
+  }
+  if (!companyId && !feed && !compose) {
+    if (directory === "companies") return <CommunityDirectory />
+    if (typeof category === "string" && Object.hasOwn(categories, category)) {
+      return <CommunityFeed key={category} category={category as ForumPost["category"]} />
+    }
   }
   const view = feed === "mine" || feed === "following" ? feed : undefined
   const starter = typeof topic === "string" && /^\d{1,2}$/.test(topic) && Number(topic) < conversationTopics.length &&

@@ -4,7 +4,9 @@ import { router, useFocusEffect, useIsFocused, useLocalSearchParams } from "expo
 import { Check, CheckCircle2, ChevronDown, ShieldCheck } from "lucide-react-native"
 import { themed, useColors } from "../components/Appearance"
 import { Action, useDirectoryStyles } from "../components/DirectoryUI"
+import { DepartmentPicker } from "../components/CompanySignals"
 import { TabNavigationGuard } from "../lib/tabNavigation"
+import { feedback, pressStyle } from "../lib/haptics"
 import { SolidInput } from "../components/SolidInput"
 import { SolidTopbar } from "../components/SinanPrimitives"
 import { ApiError, getCompany, getSession, onAccountChange, onExternalSessionChange, SessionChangedError, SessionVerificationError, searchCompanies, submitReview, type CompanyListItem } from "../lib/api"
@@ -23,6 +25,9 @@ const checks = [
   "没有出现真实姓名", "没有出现手机号、邮箱或住址", "没有出现直属领导姓名",
   "没有上传公司内部文件或截图", "没有泄露商业秘密或客户信息", "内容基于我的真实经历或合理主观感受",
 ]
+// Keep the original 0–10 answers alongside the half-star aggregates.
+const metricStars = (value: number) => Math.max(0.5, value / 2)
+
 const steps = ["公司与身份", "工作评分", "真实体验", "发布前确认"]
 function messageFor(error: unknown) {
   if (error instanceof ApiError) {
@@ -181,7 +186,8 @@ function ReviewForm({ owner, companyId, initialQuery, active, recheck, leaveRece
   const ready = company?.reviewStatus === "reviewable" && role !== undefined
   const validText = title.trim().length >= 2 && content.trim().length >= 20
   const safe = checks.every((_, i) => checked[i])
-  const canContinue = [ready, score !== undefined, validText, safe][step]
+  const missing = draft.department ? dimensions.filter(([key, , metric]) => metric && scores[key] === undefined) : []
+  const canContinue = [ready, score !== undefined && !missing.length, validText, safe][step]
 
   useEffect(() => {
     if (!active || company) return
@@ -192,6 +198,7 @@ function ReviewForm({ owner, companyId, initialQuery, active, recheck, leaveRece
       try {
         if (target) {
           const item = await getCompany(target)
+          if (item.id !== target) throw new Error("公司信息与所选公司不符")
           if (live) setCompany(item)
         } else {
           const items = await searchCompanies(query)
@@ -281,7 +288,7 @@ function ReviewForm({ owner, companyId, initialQuery, active, recheck, leaveRece
   }
 
   async function send() {
-    if (locked.current || !company || !ready || !role || score === undefined || !validText || !safe) return
+    if (locked.current || !company || !ready || !role || score === undefined || missing.length || !validText || !safe) return
     const revision = live.current
     locked.current = true
     setBusy(true)
@@ -289,19 +296,26 @@ function ReviewForm({ owner, companyId, initialQuery, active, recheck, leaveRece
     const ratingDimensions: Parameters<typeof submitReview>[0]["ratingDimensions"] = {}
     for (const [key, , metric] of dimensions) {
       const value = scores[key]
-      if (metric && value !== undefined) ratingDimensions[metric] = Math.max(1, Math.round(value / 2))
+      if (metric && value !== undefined) ratingDimensions[metric] = metricStars(value)
     }
     try {
-      await submitReview({
+      const { review } = await submitReview({
         companyId: company.id, authorRole: roles[role], title: title.trim(), content: content.trim(),
         directionScore: score, jobTitle: jobTitle.trim(), city: company.city, employmentStatus: role,
-        recommendToJoin: score >= 7, ratingDimensions,
+        recommendToJoin: score >= 7, ratingDimensions, departmentId: draft.department?.id,
         questionnaire: { ...scores, tags: draft.tags, salaryRange: salary.trim() || null },
       }, owner)
+      if (!review.id.trim() || review.companyId !== company.id || review.status !== "pending_review") {
+        if (revision === live.current) feedback("warning")
+        setError("未能确认这条评价的提交结果。请先在「我的长评价」中核对，避免重复提交。")
+        return
+      }
+      if (revision === live.current) feedback("success")
       setSent(true)
       setDraft(emptyDraft)
       setChecked([])
     } catch (cause) {
+      if (revision === live.current) feedback(cause instanceof ApiError && cause.status < 500 ? "warning" : "error")
       if (cause instanceof SessionChangedError || cause instanceof SessionVerificationError) {
         setError("本次评价尚未提交，请确认内容后重试。")
         if (live.current === revision) recheck(cause instanceof SessionVerificationError ? "failed" : cause.reason)
@@ -389,12 +403,18 @@ function ReviewForm({ owner, companyId, initialQuery, active, recheck, leaveRece
           <Text style={S.name}>你与这家公司的关系</Text>
           <View style={styles.choices}>
             {(Object.keys(roles) as Role[]).map(item => <Action key={item} label={item} active={role === item}
-              accessibilityState={{ selected: role === item }} onPress={() => update({ role: item })} testID={`submit-relation-${item}`} />)}
+              accessibilityState={{ selected: role === item }} onPress={() => {
+                if (role === item) return
+                update({ role: item })
+                feedback("selection")
+              }} testID={`submit-relation-${item}`} />)}
           </View>
           <Text style={S.name}>岗位（选填）</Text>
           <SolidInput value={jobTitle} onChangeText={value => update({ jobTitle: value })} maxLength={120} style={S.input}
             accessibilityLabel="岗位" placeholder="例如前端工程师" testID="submit-role-input" />
           <Text style={S.meta}>岗位会随评价公开。建议只写岗位类别，避免透露具体团队或项目。</Text>
+          <DepartmentPicker key={company.id} id={company.id} selected={draft.department}
+            onChange={department => update({ department })} />
         </>}
       </>}
       {step === 1 && <>
@@ -403,9 +423,15 @@ function ReviewForm({ owner, companyId, initialQuery, active, recheck, leaveRece
           <Text style={S.meta}>与五星打分分开统计。7 分及以上代表推荐加入。</Text>
           <Numbers label="方向分" value={score} onChange={value => update({ score: value })} prefix="submit-overall-score" />
         </View>
-        <Text style={S.name}>分项评价（选填）</Text>
-        <Text style={S.meta}>只评你了解的方面，未评分的项目不会计入统计。</Text>
-        <Dimensions scores={scores} onChange={values => update({ scores: values })} />
+        {draft.department ? <>
+          <Text style={S.name}>{draft.department.name} · 分项评价</Text>
+          <Text style={S.meta} accessibilityLiveRegion="polite">已评 {5 - missing.length} / 5 个必填项。不了解部门情况，可以回上一步移除部门。</Text>
+        </> : <>
+          <Text style={S.name}>分项评价（选填）</Text>
+          <Text style={S.meta}>只评你了解的方面，未评分的项目不会计入统计。</Text>
+        </>}
+        <Text style={S.meta}>分项按半星汇总，7 分对应 3.5 星，0 和 1 分均按 0.5 星计。</Text>
+        <Dimensions scores={scores} department={!!draft.department} onChange={values => update({ scores: values })} />
       </>}
       {step === 2 && <>
         <Text style={S.name}>一句话短评</Text>
@@ -425,6 +451,7 @@ function ReviewForm({ owner, companyId, initialQuery, active, recheck, leaveRece
           })}
         </View>
         <Text style={S.name}>薪资区间（选填）</Text>
+        <Text style={S.meta}>随评价问卷保存，不在单条评价中展示。请勿在正文中透露具体收入。</Text>
         <SolidInput accessibilityLabel="薪资区间" value={salary} maxLength={120} style={S.input}
           onChangeText={value => update({ salary: value })} placeholder="例如 15k–20k，避免填写精确数额" testID="submit-tags-salary-input" />
       </>}
@@ -432,10 +459,14 @@ function ReviewForm({ owner, companyId, initialQuery, active, recheck, leaveRece
         <View style={S.card}>
           <Text style={S.name}>{company?.name} · {score} / 10</Text>
           <Text style={S.meta}>{[role, jobTitle.trim(), salary.trim()].filter(Boolean).join(" · ")}</Text>
+          {!!draft.department && <Text style={S.meta}>仅用于汇总 · {draft.department.name}</Text>}
           <Text style={S.name}>{title.trim()}</Text>
           <Text style={S.text}>{content.trim()}</Text>
           {!!draft.tags.length && <Text style={S.meta}>{draft.tags.join(" · ")}</Text>}
-          {dimensions.map(([key, name]) => scores[key] !== undefined && <Text style={S.meta} key={key}>{name} {scores[key]} / 10</Text>)}
+          {dimensions.map(([key, name, metric]) => {
+            const value = scores[key]
+            return value !== undefined && <Text style={S.meta} key={key}>{name} {value} / 10{metric && ` · ${metricStars(value)} 星`}</Text>
+          })}
         </View>
         <View style={[S.row, { justifyContent: "flex-start" }]}>
           <ShieldCheck size={19} color={colors.primaryForeground} />
@@ -455,7 +486,10 @@ function ReviewForm({ owner, companyId, initialQuery, active, recheck, leaveRece
       <View style={[S.row, styles.wrap]}>
         {step > 0 && <Action label="上一步" disabled={busy} onPress={() => go(step - 1)} testID="submit-prev" />}
         <Action wide active label={step === 3 ? busy ? "提交中…" : "提交评价" : "下一步"}
-          disabled={!canContinue || busy || changing} onPress={() => step === 3 ? void send() : go(step + 1)} testID="submit-next" />
+          disabled={!canContinue || busy || changing} onPress={() => {
+            if (step === 3) void send()
+            else { go(step + 1); feedback("light") }
+          }} testID="submit-next" />
       </View>
     </ScrollView>
   </>
@@ -471,27 +505,32 @@ function Numbers({ label, value, prefix, onChange }: {
   const basis = width >= 628 ? "6%" : width >= 368 ? "14%" : "22%"
   return <View style={styles.choices}>
     {Array.from({ length: 11 }, (_, i) => <Pressable key={i} accessibilityRole="button" accessibilityLabel={`${label} ${i} 分`}
-      accessibilityState={{ selected: value === i }} aria-pressed={value === i} style={[styles.number, { flexBasis: basis }, value === i && S.active]}
-      testID={`${prefix}-${i}`} onPress={() => onChange(i)}>
+      accessibilityState={{ selected: value === i }} aria-pressed={value === i}
+      style={({ pressed }) => [styles.number, { flexBasis: basis }, value === i && S.active, pressStyle(pressed, false, 0.95)]}
+      testID={`${prefix}-${i}`} onPress={() => {
+        if (value !== i) feedback("selection")
+        onChange(i)
+      }}>
       <Text style={[S.action, value === i && S.selectedText]}>{i}</Text>
     </Pressable>)}
   </View>
 }
 
-function Dimensions({ scores, onChange }: { scores: Scores; onChange: (scores: Scores) => void }) {
+function Dimensions({ scores, department, onChange }: { scores: Scores; department: boolean; onChange: (scores: Scores) => void }) {
   const [expanded, setExpanded] = useState<string>()
   const S = useDirectoryStyles()
   const styles = useStyles()
   const colors = useColors()
   return <View style={S.card}>
-    {dimensions.map(([key, label]) => {
+    {dimensions.map(([key, label, metric]) => {
       const open = expanded === key
+      const value = scores[key]
       return <View key={key}>
-        <Pressable accessibilityRole="button" accessibilityLabel={label} aria-expanded={open}
+        <Pressable accessibilityRole="button" accessibilityLabel={department && metric ? label + "，必填" : label} aria-expanded={open}
           accessibilityState={{ expanded: open }} onPress={() => setExpanded(open ? undefined : key)} style={[S.row, styles.option]}>
           <Text style={[S.text, { flex: 1 }]}>{label}</Text>
-          <Text style={S.meta}>{scores[key] === undefined ? "未评" : scores[key] + " 分"}</Text>
-          <ChevronDown color={colors.muted} size={16} style={{ transform: [{ rotate: open ? "180deg" : "0deg" }] }} />
+          <Text style={S.meta}>{value === undefined ? department && metric ? "必填" : "未评" : metric ? `${value} 分 · ${metricStars(value)} 星` : value + " 分"}</Text>
+          <View style={{ transform: [{ rotate: open ? "180deg" : "0deg" }] }}><ChevronDown color={colors.muted} size={16} /></View>
         </Pressable>
         {open && <Numbers label={label} value={scores[key]} prefix={`submit-dim-${key}`}
           onChange={value => { onChange({ ...scores, [key]: value }); setExpanded(undefined) }} />}

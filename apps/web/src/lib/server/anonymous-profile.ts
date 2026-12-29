@@ -106,12 +106,13 @@ export async function getOrCreateAnonymousProfile(params: {
       )
     }
 
-    const [existing] = await db
+    const lookup = () => db
       .select()
       .from(anonymousProfiles)
       .where(and(...conditions))
       .limit(1)
 
+    const [existing] = await lookup()
     if (existing) {
       // Update lastUsedAt
       await db
@@ -139,14 +140,23 @@ export async function getOrCreateAnonymousProfile(params: {
         avatarSeed,
         isCurrent: true,
       })
+      .onConflictDoNothing()
       .returning()
 
+    // Concurrent first comments can create the same scoped identity. Read
+    // the winner with the original owner and scope filters after it commits.
+    if (!row) {
+      const [winner] = await lookup()
+      if (!winner) throw new Error("Unable to resolve the scoped anonymous profile")
+      return toAnonymousProfilePublicView(winner)
+    }
     return toAnonymousProfilePublicView(row)
   } catch (error) {
     // Never manufacture a UUID that is not present in the database. Callers
     // may persist the returned id as a foreign key, so a fake fallback turns
     // a recoverable lookup failure into a misleading insert failure.
-    console.error("[anonymous-profile] lookup/create failed:", error)
+    // Raw database errors can include user IDs, labels and fingerprints.
+    console.error("[anonymous-profile] lookup/create failed")
     throw error
   }
 }

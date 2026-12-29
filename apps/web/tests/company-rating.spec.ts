@@ -1,4 +1,5 @@
-import { isCompanyRatingResult, confirmsRating, ratingComparison } from "@sinan/shared"
+import { isCompanyRatingResult, isMyRatingsPage, confirmsRating, ratingComparison } from "@sinan/shared"
+import { starSchema, reviewRatingDimensionsSchema } from "../src/lib/review-ratings"
 import { currentChinaMonth, currentChinaYear } from "../src/lib/server/company-leaders"
 import { companyDisplayScore as employeeStars } from "../src/components/company/star-rating"
 import { expect, test } from "@playwright/test"
@@ -93,4 +94,38 @@ test("the work-style receipt must echo all four choices or an explicit removal",
   expect(confirmsRating(response(undefined), { ...vote, workStyle })).toBe(false)
   expect(confirmsRating(response(undefined), { ...vote, workStyle: null })).toBe(false)
   expect(confirmsRating(response(null), { ...vote, workStyle: null })).toBe(true)
+})
+
+test("half-star answers and history stay exact while averages keep arbitrary tenths", () => {
+  const summary = { count: 3, stars: 0.4, growth: 0.7, leader: 0.5 }
+  const response = (stars: unknown) => ({
+    summary, mine: { role: "intern", stars, dimensions: {
+      pay_worth: stars, growth: stars, leader: stars, overtime_truth: stars, promise_delivery: stars,
+    } },
+  })
+  const history = (stars: unknown) => ({
+    ratings: [{ companyId: "one", companyName: "示例", stars, updatedAt: "2026-01-01T00:00:00Z" }], nextCursor: null,
+  })
+  for (let n = 1; n <= 10; n++) {
+    const stars = n / 2
+    const result = response(stars)
+    expect(isCompanyRatingResult(result)).toBe(true)
+    expect(starSchema.safeParse(stars).success).toBe(true)
+    expect(reviewRatingDimensionsSchema.required().safeParse(result.mine.dimensions).success).toBe(true)
+    expect(isMyRatingsPage(history(stars))).toBe(true)
+  }
+  const vote = { role: "intern", stars: 4.5, dimensions: { pay_worth: 0.5, growth: 1.5, leader: 2.5, overtime_truth: 3.5, promise_delivery: 4.5 } }
+  expect(confirmsRating({ summary, mine: vote }, vote)).toBe(true)
+  expect(confirmsRating({ summary, mine: { ...vote, stars: 5 } }, vote)).toBe(false)
+  expect(confirmsRating({ summary, mine: { ...vote, dimensions: { ...vote.dimensions, leader: 3 } } }, vote)).toBe(false)
+  for (const bad of [0, 0.25, 1.2, 2.25, 4.49, 4.500000000000001, 5.5, "2.5", NaN, Infinity, null]) {
+    expect(starSchema.safeParse(bad).success).toBe(false)
+    expect(reviewRatingDimensionsSchema.safeParse({ growth: bad }).success).toBe(false)
+    expect(isCompanyRatingResult({ summary, mine: { ...vote, stars: bad } })).toBe(false)
+    expect(isCompanyRatingResult({ summary, mine: { ...vote, dimensions: { ...vote.dimensions, leader: bad } } })).toBe(false)
+    expect(isMyRatingsPage(history(bad))).toBe(false)
+  }
+  expect(reviewRatingDimensionsSchema.safeParse({ growth: 0.5 }).success).toBe(true)
+  expect(reviewRatingDimensionsSchema.required().safeParse({ growth: 0.5 }).success).toBe(false)
+  expect(isCompanyRatingResult({ ...response(1), summary: { ...summary, growth: 0.4 } })).toBe(false)
 })

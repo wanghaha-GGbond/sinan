@@ -93,13 +93,13 @@ function ReviewList({ owner, section, select, refresh }: {
     return () => controller.abort()
   }, [owner])
 
-  async function decide(id: string, decision: Decision) {
+  async function decide(id: string, decision: Decision, positionChecked?: true) {
     if (sending.current) return
     sending.current = true
     setBusy(true)
     setOpen(undefined)
     try {
-      const result = await forumFetch<{ id: string }>(endpoint, forumBody("PATCH", { id, decision }, owner))
+      const result = await forumFetch<{ id: string }>(endpoint, forumBody("PATCH", { id, decision, positionChecked }, owner))
       if (result.id !== id) throw new Error("暂时无法确认处理结果")
       refresh(`已处理 · ${actions[decision][0]}`)
     } catch (error) {
@@ -149,10 +149,12 @@ function ReviewActions({ section, owner, id, decide }: {
   section: keyof Queue
   owner: string
   id: string
-  decide: (id: string, decision: Decision) => void
+  decide: (id: string, decision: Decision, positionChecked?: true) => void
 }) {
   const [image, setImage] = useState("")
   const [loaded, setLoaded] = useState(false)
+  const [position, setPosition] = useState("")
+  const [checked, setChecked] = useState(false)
   const [error, setError] = useState("")
   const [decision, setDecision] = useState<Decision>()
   const needsProof = section === "applications"
@@ -162,10 +164,13 @@ function ReviewActions({ section, owner, id, decide }: {
     if (!needsProof) return
     const controller = new AbortController()
     const { signal } = controller
-    forumFetch<{ image: string }>(`${endpoint}?proof=${encodeURIComponent(id)}`, { headers: formHeaders(owner), signal })
+    forumFetch<{ image: string; position?: string | null }>(`${endpoint}?proof=${encodeURIComponent(id)}`, { headers: formHeaders(owner), signal })
       .then(data => {
         if (!/^data:image\/(jpeg|png|webp);base64,/.test(data.image)) throw new Error("证明格式异常，请重新加载队列")
-        if (!signal.aborted) setImage(data.image)
+        if (!signal.aborted) {
+          setPosition(data.position ?? "")
+          setImage(data.image)
+        }
       })
       .catch(err => { if (!signal.aborted) setError(err instanceof Error ? err.message : "无法读取证明") })
     return () => controller.abort()
@@ -180,15 +185,21 @@ function ReviewActions({ section, owner, id, decide }: {
         className="w-full rounded-xl object-contain" onLoad={() => setLoaded(true)}
         onError={() => { setImage(""); setError("无法显示证明，请重新加载队列") }} />
     )}
+    {needsProof && loaded && (position ? <label className="flex min-h-11 items-center gap-3 text-sm">
+      <input type="checkbox" checked={checked} onChange={event => setChecked(event.target.checked)} />
+      <span className="[overflow-wrap:anywhere]">已核对证明中的职位与「{position}」一致</span>
+    </label> : <p className="text-sm">本次仅核实任职关系，不认证职位。</p>)}
     {(!needsProof || loaded) && (decision ? <>
       <p role="status" className="text-sm leading-6">{actions[decision][1]}</p>
       <div className="flex flex-wrap gap-2">
         <WebButton variant="secondary" onClick={() => setDecision(undefined)}>取消</WebButton>
         <WebButton variant={["verify", "restore"].includes(decision) ? "primary" : "danger"}
-          onClick={() => decide(id, decision)}>确认{actions[decision][0]}</WebButton>
+          disabled={decision === "verify" && !!position && !checked}
+          onClick={() => decide(id, decision, decision === "verify" && checked ? true : undefined)}>确认{actions[decision][0]}</WebButton>
       </div>
     </> : <div className="flex flex-wrap gap-2">{choices.map(choice =>
       <WebButton key={choice} variant={["verify", "restore"].includes(choice) ? "primary" : "danger"}
+        disabled={choice === "verify" && !!position && !checked}
         onClick={() => setDecision(choice)}>{actions[choice][0]}</WebButton>)}</div>)}
   </div>
 }

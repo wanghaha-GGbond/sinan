@@ -1,7 +1,7 @@
 import { useState } from "react"
 import { Pressable, StyleSheet, Text, View } from "react-native"
 import { Link, router } from "expo-router"
-import { ArrowUpRight, ChevronDown } from "lucide-react-native"
+import { ArrowUpRight, ChevronDown, ChevronUp } from "lucide-react-native"
 import { describeWorkStyle, isCBTIProfile, isCBTIProgress, workStyleQuestions, type CBTIProfile, type CBTIProgress, type WorkStyle } from "@sinan/shared"
 import { themed, useColors } from "./Appearance"
 
@@ -28,6 +28,7 @@ export function CompanyCulture({ company }: { company: Culture & { id: string } 
   const profile = published(company.cbti)
   const progress = isCBTIProgress(company.cbtiProgress) ? company.cbtiProgress : undefined
   const [open, setOpen] = useState(false)
+  const ExpandIcon = open ? ChevronUp : ChevronDown
   const minimum = progress?.minimum
   const count = workStyleQuestions.filter(q => progress?.ready?.[q.key] === true).length
   const note = profile?.summary || (progress?.tied
@@ -37,7 +38,7 @@ export function CompanyCulture({ company }: { company: Culture & { id: string } 
     <Pressable accessibilityRole="button" accessibilityLabel="公司 MBTI 详情" accessibilityState={{ expanded: open }}
       aria-expanded={open} onPress={() => setOpen(!open)} style={S.toggle}>
       <Text style={[S.companyTitle, S.grow]}>{profile?.title || (progress?.tied ? "工作风格 · 意见相持" : "工作风格征集中")}</Text>
-      <ChevronDown size={16} color={colors.muted} accessible={false} style={{ transform: [{ rotate: open ? "180deg" : "0deg" }] }} />
+      <ExpandIcon size={16} color={colors.muted} accessible={false} />
     </Pressable>
     <Text style={S.summary}>{note}</Text>
     {open && <View style={S.grid}>

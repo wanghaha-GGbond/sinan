@@ -1,4 +1,12 @@
 import { expect, test } from "@playwright/test"
+import { sanitizePublicQuestionnaire } from "../src/lib/review-questionnaire"
+
+test("private compensation details stay out of individual public reviews", () => {
+  const review = { salaryRange: "15k–20k", salaryScore: 8, tags: ["成长快"] }
+  expect(sanitizePublicQuestionnaire(review)).toEqual({ salaryScore: 8, tags: ["成长快"] })
+  expect(sanitizePublicQuestionnaire({ salaryRange: review.salaryRange })).toBeNull()
+  expect(review.salaryRange).toBe("15k–20k")
+})
 
 import {
   anonymizeAuthorLabel,
