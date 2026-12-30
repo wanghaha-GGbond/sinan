@@ -136,7 +136,7 @@ export function Atlas({ company, examples }: { company?: string; examples?: Exam
       {result && <div ref={dock} className="orb-dock">
         <nav aria-label="测试之后">{panels.map(tab=><button key={tab} aria-pressed={tab === panel}
           onClick={()=>moveToPanel(tab)}>{tab}</button>)}</nav>
-        <div hidden={panel !== "公司匹配"}><Match code={code} company={company} examples={examples} active={panel === "公司匹配"} selected={setTarget}
+        <div hidden={panel !== "公司匹配"}><Match key={company} code={code} company={company} examples={examples} active={panel === "公司匹配"} selected={setTarget}
           discuss={i=>{ setTopic(i); moveToPanel("聊一聊") }}/></div>
         {panel === "好友对比" && <Friends me={code} friend={picked ?? invitation} choose={pick} invite={openInvite}
           talk={i=>{ setTopic(i); moveToPanel("聊一聊") }}/>}

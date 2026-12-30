@@ -89,6 +89,28 @@ test("guests can explore the atlas, revise an answer and restart without saving 
   await expect(page).toHaveURL(/\/cbti$/)
 })
 
+test("mobile quiz keeps the first answer when company context arrives after starting", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 630 })
+  await page.route("**/api/auth/me", route => route.fulfill({ json: { user: null } }))
+  await page.goto("/me")
+  await page.getByRole("link", { name: "测测我的工位人设" }).click()
+  await page.getByRole("button", { name: "开始测试" }).click()
+  await page.locator(".orb-option").last().click()
+  const progress = page.getByRole("progressbar")
+  await expect(progress).toHaveAttribute("value", "2")
+
+  // Deliver a late query update through the App Router without a timed sleep.
+  await page.evaluate(company => history.replaceState(null, "", "?company=" + company), id)
+  await expect(page.getByRole("link", { name: "返回公司" })).toHaveAttribute("href", "/company/" + id + "#cbti")
+  await expect(progress).toHaveAttribute("value", "2")
+  await page.getByRole("button", { name: "上一题" }).click()
+  await expect(page.locator(".orb-option").last()).toHaveAttribute("aria-pressed", "true")
+
+  await page.evaluate(company => history.replaceState(null, "", "?company=" + company + "&company=" + company), id)
+  await expect(page.getByRole("link", { name: "返回我的" })).toBeVisible()
+  await expect(page.locator(".orb-option").last()).toHaveAttribute("aria-pressed", "true")
+})
+
 test("company round trip restores the work style panel with a single fragment", async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 680 })
   const response = await page.request.get("/api/companies/search?page=1")
@@ -135,6 +157,9 @@ test("a private invitation compares all four axes and opens an editable, scoped 
   const talk = page.getByRole("link",{name:"聊这个"})
   await expect(talk).toHaveAttribute("href","/company/"+id+"/community?compose=1&cbtiTopic=collaboration#forum-composer")
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true)
+  await page.evaluate(() => history.replaceState(null, "", "/cbti" + location.hash))
+  await expect(page.getByRole("link", { name: "返回我的" })).toBeVisible()
+  await expect(talk).toHaveAttribute("href", "/community?compose=1&cbtiTopic=collaboration#forum-composer")
 })
 
 test("malformed or ambiguous invitation cannot inject a friend",async ({page})=>{
