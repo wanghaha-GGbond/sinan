@@ -4,12 +4,19 @@ import { expect, test } from "@playwright/test"
 test("Zaichang uses its people and workplace mark across navigation and install icons without publishing the slogan", async ({ page, request }) => {
   await page.goto("/community?view=companies")
   await expect(page).toHaveTitle("在场")
-  await expect(page.getByRole("link", { name: "返回在场首页" }).locator("img")).toHaveAttribute("src", "/brand-orbit.svg")
+  const brand = page.getByRole("link", { name: "返回在场首页" }).getByRole("img", { name: "在场" })
+  for (const width of [320, 360, 375, 390, 1280]) {
+    await page.setViewportSize({ width, height: 800 })
+    await expect.poll(() => brand.evaluate((img: HTMLImageElement) =>
+      img.complete && img.naturalWidth > 0 && new URL(img.currentSrc).pathname
+    )).toBe(width > 360 ? "/brand-nav.svg" : "/brand-orbit.svg")
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  }
   await expect(page.locator("body")).not.toContainText("永远在场，永远连接")
   const manifest = await (await request.get("/manifest.webmanifest")).json()
   expect(manifest.name).toBe("在场")
   expect(manifest.icons.every((icon: { src: string }) => icon.src === "/icon.png")).toBe(true)
-  for (const path of ["/icon.png", "/apple-icon.png", "/favicon.ico", "/brand-orbit.svg"]) {
+  for (const path of ["/icon.png", "/apple-icon.png", "/favicon.ico", "/brand-orbit.svg", "/brand-z.svg", "/brand-nav.svg", "/brand-nav-white.svg"]) {
     const response = await request.get(path)
     expect(response.status()).toBe(200)
     expect(response.headers()["content-type"]).toMatch(/^image\//)

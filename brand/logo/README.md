@@ -34,4 +34,4 @@
 
 [历史归档](archive/)按原设计包保留 Z 字标、蓝绿版、橙色及绿色版、调整中文字体前的黑白版。当前黑白版请使用上表中的文件。
 
-此目录用于设计交付，网页和 iOS 客户端继续使用各自项目内的资源。
+Web 使用这里的 `Nav-Black`、`Nav-White`、`Mark-Black` 和 `App-White` SVG。修改后在仓库根目录运行 `node tools/generate-brand-assets.mjs --web-only`，提交生成的导航、分享和安装图标。此命令不修改 iOS 资源。
