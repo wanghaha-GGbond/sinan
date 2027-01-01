@@ -1,6 +1,7 @@
 "use client"
 
 import Link from "next/link"
+import Image from "next/image"
 import { useState, useRef, useSyncExternalStore } from "react"
 import { ArrowLeft, ArrowRight, ArrowUpRight, RotateCcw, Share2 } from "lucide-react"
 import { axes, badgeRows, codes, planets, trait, type Code } from "@sinan/shared/src/cbti-atlas"
@@ -72,7 +73,9 @@ export function Atlas({ company, examples }: { company?: string; examples?: Exam
   const q = step !== null && !done ? questions[step] : null
   const button = <button className="orb-action" onClick={start}>{invitation ? "测一测，看看多合拍" : "开始测试"} <ArrowRight size={18}/></button>
   return <div className="orb-atlas" ref={top} tabIndex={-1}>
-    <div className="orb-top"><span>在场　/　CBTI</span>
+    <div className="orb-top"><span className="inline-flex items-center gap-2">
+      <Image src="/brand-nav.svg" alt="在场" width={70} height={24} className="brand-orbit" unoptimized /> / CBTI
+    </span>
       {/* Let the browser resolve this fragment. Reusing a cached App Router
           entry after /company/:id#cbti can otherwise append the hash twice. */}
       {examples ? <span>本地预览 · 0.0.19</span> : company ? (
@@ -136,7 +139,7 @@ export function Atlas({ company, examples }: { company?: string; examples?: Exam
       {result && <div ref={dock} className="orb-dock">
         <nav aria-label="测试之后">{panels.map(tab=><button key={tab} aria-pressed={tab === panel}
           onClick={()=>moveToPanel(tab)}>{tab}</button>)}</nav>
-        <div hidden={panel !== "公司匹配"}><Match code={code} company={company} examples={examples} active={panel === "公司匹配"} selected={setTarget}
+        <div hidden={panel !== "公司匹配"}><Match key={company} code={code} company={company} examples={examples} active={panel === "公司匹配"} selected={setTarget}
           discuss={i=>{ setTopic(i); moveToPanel("聊一聊") }}/></div>
         {panel === "好友对比" && <Friends me={code} friend={picked ?? invitation} choose={pick} invite={openInvite}
           talk={i=>{ setTopic(i); moveToPanel("聊一聊") }}/>}

@@ -44,6 +44,9 @@ export function Match({ code, company, examples, active, selected, discuss }: {
     setWaiting(true)
   }
   const skip = !id && !active
+  // A new company scope must not keep the previous company's discussion
+  // link while its replacement profile is pending or unavailable.
+  useEffect(() => { selected(undefined) }, [selected])
   useEffect(() => {
     if (skip) return
     const controller = new AbortController()

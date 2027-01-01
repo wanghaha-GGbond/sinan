@@ -2,18 +2,20 @@ import { useEffect, useRef, useState } from "react"
 import { Copy, Download, Share2, X } from "lucide-react"
 import { badgeRows, planets, type Code } from "@sinan/shared/src/cbti-atlas"
 import { planetUrl } from "@sinan/shared/src/cbti-planet"
+import { drawShareBrand, loadShareBrand } from "@/lib/share-brand"
 
 async function draw(canvas: HTMLCanvasElement, code: Code) {
   const art = new Image()
   art.src = planetUrl(code)
-  await art.decode()
+  const [logo] = await Promise.all([loadShareBrand(), art.decode()])
   const g = canvas.getContext("2d")
   if (!g) throw Error("canvas")
   g.fillStyle = "#111214"
   g.fillRect(0,0,1080,1350)
   g.fillStyle = "#ffffff"
   g.font = "600 40px sans-serif"
-  g.fillText("在场   /   CBTI",74,105)
+  drawShareBrand(g, logo, 74, 54, 60)
+  g.fillText("/  CBTI",270,100)
   g.textAlign = "right"
   g.font = "32px monospace"
   g.fillText("zaichang.space/cbti",1006,105)

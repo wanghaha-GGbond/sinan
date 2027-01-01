@@ -10,7 +10,6 @@ import { cn } from "@/lib/utils"
 export type WebNavLink = { href: string; label: string; active?: boolean }
 
 export function WebNav({
-  brand = "在场",
   links = [],
   searchHref = "/companies",
   showSearch = true,
@@ -18,7 +17,6 @@ export function WebNav({
   className,
   water = false,
 }: {
-  brand?: string
   links?: WebNavLink[]
   searchHref?: string
   showSearch?: boolean
@@ -30,8 +28,10 @@ export function WebNav({
     <header role="banner" data-water={water ? "bar" : undefined} className={cn("web-nav", className)}>
       <div className="web-nav-inner">
         <Link prefetch={false} href="/" className="web-brand" aria-label="返回在场首页">
-          <Image src="/brand-orbit.svg" alt="" width={31} height={31} className="brand-orbit" loading="eager" unoptimized />
-          <span className="max-[360px]:hidden">{brand}</span>
+          <picture>
+            <source media="(min-width: 361px)" srcSet="/brand-nav.svg" />
+            <Image src="/brand-orbit.svg" alt="在场" width={30} height={30} className="brand-orbit h-[30px] w-[30px] min-[361px]:w-[87.5px]" loading="eager" unoptimized />
+          </picture>
         </Link>
 
         {showSearch ? <Link prefetch={false} href={searchHref} className="web-nav-search" aria-label="搜索公司">

@@ -2,7 +2,7 @@
 
 import { useRef, useState } from "react"
 import { useQuery } from "@tanstack/react-query"
-import { brandMark } from "@sinan/shared"
+import { drawShareBrand, loadShareBrand } from "@/lib/share-brand"
 import { toQR } from "toqr"
 import { WebButton } from "@/components/ui/web-button"
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog"
@@ -10,7 +10,7 @@ import { forumFetch } from "./forum-client"
 
 type Card = { title: string; company: string }
 
-function renderCard(canvas: HTMLCanvasElement, card: Card, url: string) {
+function renderCard(canvas: HTMLCanvasElement, card: Card, url: string, logo: HTMLImageElement | null) {
   const ctx = canvas.getContext("2d")
   if (!ctx) throw new Error("图片生成失败")
   const sky = ctx.createRadialGradient(930, 0, 0, 930, 0, 780)
@@ -26,16 +26,9 @@ function renderCard(canvas: HTMLCanvasElement, card: Card, url: string) {
     ctx.ellipse(964, 100, 312, 92, angle, 0, Math.PI * 2)
     ctx.stroke()
   }
-  ctx.translate(106, 96)
-  ctx.scale(1.4, 1.4)
-  ctx.translate(-32, -32)
-  ctx.fillStyle = "#F8FAFF"
-  ctx.fill(new Path2D(brandMark.buildings))
-  ctx.fill(new Path2D(brandMark.person))
   ctx.restore()
-  ctx.font = "bold 44px sans-serif"
+  drawShareBrand(ctx, logo, 68, 57, 76)
   ctx.fillStyle = "#fafafa"
-  ctx.fillText("在场", 162, 109)
   ctx.textAlign = "right"
   ctx.font = "32px sans-serif"
   ctx.fillText("公司讨论", 1010, 102)
@@ -50,15 +43,16 @@ function renderCard(canvas: HTMLCanvasElement, card: Card, url: string) {
   ctx.font = "bold 58px sans-serif"
   let line = "", y = 391
   for (const ch of Array.from(card.title.replace(/\s+/g, " "))) {
-    if (ctx.measureText(line + ch).width > 856) {
+    // Keep trailing punctuation with the preceding word, even at the wrap point.
+    if (ctx.measureText(line + ch).width > 856 && !/[，。！？、：；）”」!?.,]/u.test(ch)) {
       if (y >= 550) { line = Array.from(line).slice(0, -2).join("") + "…"; break }
-      ctx.fillText(line, 110, y)
+      ctx.fillText(line, 110, y, 856)
       y += 81
       line = ""
     }
     line += ch
   }
-  ctx.fillText(line, 110, y)
+  ctx.fillText(line, 110, y, 856)
   ctx.fillStyle = "#333"
   ctx.font = "bold 36px sans-serif"
   ctx.fillText("扫码参与讨论 ↗", 110, 713)
@@ -82,6 +76,7 @@ export function ShareDialog({ postId, close }: { postId: string; close: () => vo
   const url = window.location.origin + base + "/community/" + encodeURIComponent(postId)
   const canvas = useRef<HTMLCanvasElement | null>(null)
   const [feedback, setFeedback] = useState("")
+  const brand = useQuery({ queryKey: ["share-brand"], queryFn: loadShareBrand, staleTime: Infinity })
   const card = useQuery({
     queryKey: ["forum", "share", postId], gcTime: 0, retry: false,
     queryFn: async ({ signal }) => {
@@ -90,7 +85,7 @@ export function ShareDialog({ postId, close }: { postId: string; close: () => vo
       return value
     },
   })
-  const available = card.data && !card.isError && !card.isFetching
+  const available = card.data && !card.isError && !card.isFetching && !brand.isPending
   async function copy() {
     try { await navigator.clipboard.writeText(url); setFeedback("链接已复制") }
     catch { setFeedback("请长按下方链接复制") }
@@ -100,7 +95,7 @@ export function ShareDialog({ postId, close }: { postId: string; close: () => vo
     if (fresh.isError || !canvas.current) return
     try {
       if (!fresh.data) return
-      renderCard(canvas.current, fresh.data, url)
+      renderCard(canvas.current, fresh.data, url, brand.data ?? null)
       const link = document.createElement("a")
       link.href = canvas.current.toDataURL("image/png")
       link.download = "在场-公司讨论.png"
@@ -110,13 +105,13 @@ export function ShareDialog({ postId, close }: { postId: string; close: () => vo
   return <Dialog open onOpenChange={open => { if (!open) close() }}>
     <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-md">
       <DialogTitle>分享讨论</DialogTitle>
-      {card.isError ? <p role="alert">{card.error.message}</p> : card.data ? <>
+      {card.isError ? <p role="alert">{card.error.message}</p> : card.data && !brand.isPending ? <>
         <DialogDescription className="sr-only">{card.data.company} · {card.data.title}</DialogDescription>
         <canvas width={1080} height={900} className="w-full rounded-xl" role="img" aria-label={card.data.company + " · " + card.data.title}
           ref={node => {
             canvas.current = node
             if (node && card.data) {
-              try { renderCard(node, card.data, url) } catch { setFeedback("图片生成失败，请复制链接") }
+              try { renderCard(node, card.data, url, brand.data ?? null) } catch { setFeedback("图片生成失败，请复制链接") }
             }
           }} />
         <div className="grid grid-cols-2 gap-2">
